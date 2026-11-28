@@ -2,11 +2,13 @@ import { AccessDeclarationSchema } from "../types/accessDeclaration.js";
 // sites-pinned: tests/shared/step-contract-writer.test.ts
 // (THE boundary every step renderer's prompt passes through: dropping the body
 // normalization puts a backslashed path back into every rendered prompt)
-import { mkdir, writeFile, readFile, readdir, stat, rm } from "node:fs/promises";
+// sites-pinned: tests/locked-json-publication.test.mjs
+import { lstat, mkdir, writeFile, readFile, readdir, stat, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { stepsDir } from "./auditToolsPaths.js";
 import { FileLockOwnershipLostError } from "./fileLock.js";
 import { errorMessage, writeJsonFile } from "./json.js";
+import { assertLifecycleHold, assertOutsideAuthoritativeGuards, withExclusiveLifecycle, withRetiredAuthoritativeParent, type ExclusiveLifecycleHold } from "./processFileMutex.js";
 import {
   normalizePromptBodyPaths,
   toPromptPathToken,
@@ -140,56 +142,63 @@ async function resolveOwnerPid(slot: string, agentName: string): Promise<number 
   return parseAgentIdPid(agentName);
 }
 
+
+/** A path alias must not turn a managed slot into another physical tree. */
+async function inspectOwnedStepsDirectory(path: string): Promise<boolean> {
+  const entry = await lstat(path);
+  return entry.isDirectory() && !entry.isSymbolicLink();
+}
+
+async function staleSlot(path: string, name: string, report: boolean): Promise<{ ownerPid: number | null } | undefined> {
+  try {
+    if (!await inspectOwnedStepsDirectory(path)) return undefined;
+    const marker = await lstat(join(path, "current-step.json"));
+    if (!marker.isFile() || marker.isSymbolicLink() || Date.now() - marker.mtimeMs <= STEP_SLOT_TTL_MS) return undefined;
+    const ownerPid = await resolveOwnerPid(path, name);
+    if (ownerPid !== null && isProcessLive(ownerPid)) {
+      if (report) emitSlotGc({ slot: path, reason: "kept_live_peer", detail: `owner pid ${ownerPid} alive past TTL` });
+      return undefined;
+    }
+    return { ownerPid };
+  } catch (error) {
+    if (report) emitSlotGc({ slot: path, reason: "unreadable_marker", detail: errorMessage(error) });
+    return undefined;
+  }
+}
+
+async function retireSlot(path: string, hold: ExclusiveLifecycleHold): Promise<void> {
+  await assertOutsideAuthoritativeGuards(path);
+  if (!await inspectOwnedStepsDirectory(path)) return;
+  await withRetiredAuthoritativeParent(path, hold, () => rm(path, { recursive: true, force: true }));
+}
+
 async function gcStaleAgentSlots(stepsDirPath: string, keepAgentId: string): Promise<void> {
   try {
-    const entries = await readdir(stepsDirPath, { withFileTypes: true });
-    const now = Date.now();
-    await Promise.all(
-      entries
-        .filter((e) => e.isDirectory() && e.name !== keepAgentId)
-        .map(async (e) => {
-          const slot = join(stepsDirPath, e.name);
-          try {
-            const st = await stat(join(slot, "current-step.json"));
-            // Young slots are the common case: silently kept, never spammed.
-            if (now - st.mtimeMs <= STEP_SLOT_TTL_MS) {
-              return;
-            }
-            // Past-TTL age alone never removes a slot: confirm the owner is
-            // actually gone first. An idle-but-live peer keeps its slot.
-            const ownerPid = await resolveOwnerPid(slot, e.name);
-            if (ownerPid !== null && isProcessLive(ownerPid)) {
-              emitSlotGc({
-                slot,
-                reason: "kept_live_peer",
-                detail: `owner pid ${ownerPid} alive past TTL`,
-              });
-              return;
-            }
-            await rm(slot, { recursive: true, force: true });
-            emitSlotGc({
-              slot,
-              reason: "stale_and_owner_dead",
-              detail:
-                ownerPid === null
-                  ? "past TTL, no identifiable live owner"
-                  : `past TTL, owner pid ${ownerPid} not running`,
-            });
-          } catch (error) {
-            emitSlotGc({
-              slot,
-              reason: "unreadable_marker",
-              detail: errorMessage(error),
-            });
-          }
-        }),
-    );
-  } catch (error) {
-    emitSlotGc({
-      slot: stepsDirPath,
-      reason: "steps_dir_unreadable",
-      detail: errorMessage(error),
+    if (!await inspectOwnedStepsDirectory(stepsDirPath)) return;
+    const slots = (await readdir(stepsDirPath, { withFileTypes: true }))
+      .filter(e => e.isDirectory() && e.name !== keepAgentId);
+    const candidates = await Promise.all(slots.map(e => staleSlot(join(stepsDirPath, e.name), e.name, true)));
+    if (!candidates.some(Boolean)) return;
+    await withExclusiveLifecycle(async hold => {
+      if (!await inspectOwnedStepsDirectory(stepsDirPath)) return;
+      await assertOutsideAuthoritativeGuards(stepsDirPath);
+      const current = await readdir(stepsDirPath, { withFileTypes: true });
+      for (const e of current) {
+        if (!e.isDirectory() || e.name === keepAgentId) continue;
+        const slot = join(stepsDirPath, e.name);
+        const stale = await staleSlot(slot, e.name, false);
+        if (!stale) continue;
+        try {
+          await retireSlot(slot, hold);
+          emitSlotGc({ slot, reason: "stale_and_owner_dead",
+            detail: stale.ownerPid === null ? "past TTL, no identifiable live owner" : `past TTL, owner pid ${stale.ownerPid} not running` });
+        } catch (error) {
+          emitSlotGc({ slot, reason: "unreadable_marker", detail: errorMessage(error) });
+        }
+      }
     });
+  } catch (error) {
+    emitSlotGc({ slot: stepsDirPath, reason: "steps_dir_unreadable", detail: errorMessage(error) });
   }
 }
 
@@ -402,31 +411,30 @@ export async function writeStepContract<
  * Best-effort and idempotent: an already-absent contract is not an error, and a
  * recovery must never fail because it could not clean up a stale prompt.
  */
-export async function invalidateStepContracts(artifactsDir: string): Promise<void> {
+
+export async function invalidateStepContracts(artifactsDir: string, held?: ExclusiveLifecycleHold): Promise<void> {
   const stepsDirPath = stepsDir(artifactsDir);
-  let slots: string[];
-  try {
-    const entries = await readdir(stepsDirPath, { withFileTypes: true });
-    slots = entries
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name);
-  } catch {
-    // No steps dir at all: nothing was ever persisted, so nothing is stale.
-    return;
-  }
-  // The path helpers take the ARTIFACTS dir (plus an optional agent id) and
-  // derive `steps/` themselves — passing them a steps dir would silently build
-  // `steps/steps/current-step.json` and delete nothing, which is exactly the
-  // bug this function shipped with until a test asserted the files were gone.
   const sharedTargets = [currentStepPath(artifactsDir), currentPromptPath(artifactsDir)];
-  await Promise.all([
-    ...sharedTargets.map((path) => rm(path, { force: true }).catch(() => undefined)),
-    // Whole slot DIRECTORY, not its two files: see the header. Best-effort and
-    // idempotent like the rest of this function (a vanished slot is not an error).
-    ...slots.map((slot) =>
-      rm(join(stepsDirPath, slot), { recursive: true, force: true }).catch(() => undefined),
-    ),
-  ]);
+  try {
+    if (!await inspectOwnedStepsDirectory(stepsDirPath)) return;
+    const entries = await readdir(stepsDirPath, { withFileTypes: true });
+    if (!entries.some(e => e.isDirectory() || sharedTargets.includes(join(stepsDirPath, e.name)))) return;
+    const retire = async (hold: ExclusiveLifecycleHold): Promise<void> => {
+      assertLifecycleHold(hold);
+      if (!await inspectOwnedStepsDirectory(stepsDirPath)) return;
+      await assertOutsideAuthoritativeGuards(stepsDirPath);
+      const current = await readdir(stepsDirPath, { withFileTypes: true });
+      // Shared files have no standalone authority over a directory.
+      await Promise.all(sharedTargets.map(path => rm(path, { force: true }).catch(() => undefined)));
+      for (const entry of current) {
+        if (entry.isDirectory()) await retireSlot(join(stepsDirPath, entry.name), hold).catch(() => undefined);
+      }
+    };
+    if (held) await retire(held);
+    else await withExclusiveLifecycle(retire);
+  } catch {
+    // As before, invalidation is idempotent and does not roll back accepted work.
+  }
 }
 
 /**
