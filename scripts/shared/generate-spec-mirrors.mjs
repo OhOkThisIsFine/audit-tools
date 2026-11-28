@@ -654,6 +654,16 @@ export function runGenerator({
 const invokedDirectly =
   process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
 
+// sites-pinned: tests/spec-mirror-generator-cli.test.mjs
 if (invokedDirectly) {
-  process.exit(runGenerator({ check: process.argv.includes("--check") }));
+  const args = process.argv.slice(2);
+  const usage = "Usage: node scripts/shared/generate-spec-mirrors.mjs [--check | --help | -h]";
+  if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
+    console.log(usage);
+  } else if (args.length === 0 || (args.length === 1 && args[0] === "--check")) {
+    process.exitCode = runGenerator({ check: args.length === 1 });
+  } else {
+    console.error(`Invalid arguments.\n${usage}`);
+    process.exitCode = 2;
+  }
 }

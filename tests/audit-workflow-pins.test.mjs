@@ -9,6 +9,12 @@ import {
   prepareConceptualDispatch,
   resolveConceptualReviewSettings,
 } from "../dist/audit/cli/conceptualDispatch.js";
+import { handleDesignReviewBranch, tryConsumeSubmission } from "../dist/audit/cli/nextStepHelpers.js";
+import { closeDispatchedLaneOutcomes, GATE_LANES, laneSubmissionPath, recordDispatchedLanes } from "../dist/audit/cli/laneSubmissions.js";
+import { commitFold, createFoldTransaction, recoverFoldReceipt } from "../dist/audit/cli/foldTransaction.js";
+import { foldReceiptPath } from "../dist/audit/io/foldReceiptPath.js";
+import { renderAuditReportMarkdown } from "../dist/audit/reporting/synthesis.js";
+import { readSubmissionLedger } from "../dist/shared/submission/submissionLedger.js";
 import { EXECUTOR_REGISTRY } from "../dist/audit/orchestrator/executors.js";
 import { decideNextStep, findObligation, PRIORITY } from "../dist/audit/orchestrator/nextStep.js";
 
@@ -115,6 +121,126 @@ test("deep dispatch binds independent context and resumes only pending perspecti
   const readyText = ready.instructionLines.join("\n");
   assert.match(readyText, /nothing to execute here/);
   assert.doesNotMatch(readyText, /result not received/);
+});
+
+test("conceptual judge delivery follows the emitted binding through refusal, replay, and shallow transition", async t => {
+  const root = await mkdtemp(join(tmpdir(), "audit-judge-delivery-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const artifactsDir = join(root, "audit");
+  const bundle = { intent_checkpoint: asCheckpoint(confirmedAt), design_assessment: {} };
+  const settings = resolveConceptualReviewSettings(bundle);
+  const lane = GATE_LANES.design_review_conceptual;
+  const issue = (reReviewSection, depth = "deep") => prepareConceptualDispatch({
+    artifactsDir, sourceRoot: root, bundle, settings: { ...settings, conceptual_depth: depth }, reReviewSection,
+  });
+  const ledger = async () => (await readSubmissionLedger(artifactsDir)).filter(event => event.lane === lane);
+  const rows = async () => (await ledger()).filter(event => event.kind === "dispatched");
+  async function envelope(promptPath, result) {
+    const prompt_sha256 = (await readFile(promptPath, "utf8")).match(/"prompt_sha256": "([a-f0-9]{64})"/)?.[1];
+    assert.ok(prompt_sha256);
+    return { contract_version: "review-submission/v1", prompt_sha256, review: { mode: "independent", reason: "Synthetic independent fixture." }, result };
+  }
+  async function submit(slot, value) {
+    await mkdir(dirname(slot), { recursive: true });
+    await writeFile(slot, JSON.stringify(value));
+  }
+  function report(events) {
+    return renderAuditReportMarkdown({
+      findings: [], work_blocks: [],
+      summary: { finding_count: 0, work_block_count: 0, severity_breakdown: {}, audited_file_count: 0, excluded_file_count: 0 },
+    }, { submission_ledger: events });
+  }
+
+  const first = await issue();
+  await issue();
+  assert.equal((await rows()).length, 1, "same-binding re-poll does not redispatch");
+  const firstJudge = first.workload.judge;
+  const second = await issue("Synthetic revised review scope.");
+  const secondJudge = second.workload.judge;
+  assert.equal(firstJudge.result_path, secondJudge.result_path, "artifact route is stable");
+  assert.notEqual(firstJudge.prompt_path, secondJudge.prompt_path);
+  const [a, b] = await rows();
+  assert.equal(a.submission_id, b.submission_id);
+  assert.notEqual(a.round_id, b.round_id);
+  assert.notEqual(a.delivery_observation_id, b.delivery_observation_id);
+
+  const invalid = await envelope(secondJudge.prompt_path, {});
+  await submit(secondJudge.result_path, await envelope(firstJudge.prompt_path, {}));
+  await handleDesignReviewBranch({ artifactsDir }, bundle, {}, createFoldTransaction());
+  assert.equal((await ledger()).filter(row => row.kind === "rejected").at(-1).delivery_observation_id, null, "stale binding is not credited");
+
+  await submit(secondJudge.result_path, invalid);
+  await handleDesignReviewBranch({ artifactsDir }, bundle, {}, createFoldTransaction());
+  assert.equal((await ledger()).filter(row => row.kind === "rejected").at(-1).delivery_observation_id, b.delivery_observation_id);
+  assert.ok(report(await ledger()).includes(`round \`${a.round_id}\`: 0 of 1 delivered (not_run 1)`));
+  assert.ok(report(await ledger()).includes(`round \`${b.round_id}\`: 1 of 1 delivered (findings 1)`));
+
+  for (const perspective of second.workload.pending_perspectives) {
+    await submit(perspective.result_path, await envelope(perspective.prompt_path, { findings: [] }));
+  }
+  const valid = await envelope(secondJudge.prompt_path, {
+    round_id: b.round_id, findings: [], candidate_dispositions: [], final_finding_shares: [],
+  });
+  await submit(secondJudge.result_path, valid);
+  const tx = createFoldTransaction();
+  const consumed = await handleDesignReviewBranch({ artifactsDir }, bundle, {}, tx);
+  assert.equal(consumed.action, "continue");
+  assert.equal(tx.staged[0].deliveryObservationId, b.delivery_observation_id);
+
+  let holdChecks = 0;
+  await assert.rejects(commitFold(artifactsDir, consumed.bundle, tx, async () => {
+    if (++holdChecks === 2) throw new Error("fixture interrupted after receipt");
+  }), /fixture interrupted after receipt/);
+  const receiptPath = foldReceiptPath(artifactsDir);
+  const receipt = await readFile(receiptPath, "utf8");
+  assert.equal(JSON.parse(receipt).applied[0].deliveryObservationId, b.delivery_observation_id);
+  // Change the active binding before applying the persisted acceptance; the
+  // receipt (not the then-current binding) owns attribution.
+  const shallow = await issue(undefined, "shallow");
+  assert.equal(shallow.deep, false);
+  const shallowRow = (await rows()).at(-1);
+  assert.equal(shallowRow.round_id, undefined);
+  assert.notEqual(shallowRow.delivery_observation_id, b.delivery_observation_id);
+  assert.equal(await recoverFoldReceipt(artifactsDir, async () => {}), true);
+  await writeFile(receiptPath, receipt);
+  assert.equal(await recoverFoldReceipt(artifactsDir, async () => {}), true);
+  const acceptance = (await ledger()).filter(event => event.kind === "accepted");
+  assert.equal(acceptance.length, 1);
+  assert.equal(acceptance[0].delivery_observation_id, b.delivery_observation_id);
+  assert.equal(acceptance[0].acceptance_id, JSON.parse(receipt).applied[0].acceptanceId);
+  assert.match(report(await ledger()), /gate lanes: 0 of 1 delivered \(not_run 1\)/);
+
+  const strip = ({ delivery_observation_id: ignored, ...row }) => row;
+  const legacyA = (await ledger()).filter(event => event.round_id === a.round_id).map(strip);
+  const legacyB = (await ledger()).filter(event => event.kind === "prompt_bound" && event.round_id === b.round_id).map(strip);
+  assert.match(report([...legacyA, strip(acceptance[0])]), /1 of 1 delivered/);
+  assert.match(report([...legacyA, ...legacyB, strip(acceptance[0])]), /0 of 1 delivered \(unknown 1\)/);
+  assert.match(report([...legacyA, ...legacyB, b, acceptance[0]]), /0 of 1 delivered \(unknown 1\)/);
+
+  // Ordinary lanes keep their ID-only dispatch and observation behavior.
+  const ordinary = GATE_LANES.analyzer_consent;
+  await recordDispatchedLanes(artifactsDir, a.run_id, [ordinary], "ordinary-first");
+  await recordDispatchedLanes(artifactsDir, a.run_id, [ordinary], "ordinary-second");
+  const ordinarySlot = laneSubmissionPath(artifactsDir, ordinary);
+  await submit(ordinarySlot, []);
+  assert.equal((await tryConsumeSubmission(artifactsDir, ordinary)).status, "ok");
+  await closeDispatchedLaneOutcomes(artifactsDir, { lanes: [ordinary] });
+  const ordinaryEvents = (await readSubmissionLedger(artifactsDir)).filter(event => event.lane === ordinary);
+  assert.deepEqual(ordinaryEvents.map(event => [event.kind, event.delivery_observation_id]), [["dispatched", undefined], ["lane_outcome", undefined]]);
+  assert.match(report(ordinaryEvents), /ordinary-first`: 1 of 1 delivered \(clean 1\)/);
+
+  // An unapplied staging conflict records the staged binding, never the
+  // replacement at the same path or the binding that is active at cleanup.
+  const shallowSlot = laneSubmissionPath(artifactsDir, lane);
+  await submit(shallowSlot, await envelope(shallow.artifactPaths.conceptual_prompt, { findings: [] }));
+  const pending = createFoldTransaction();
+  assert.equal((await tryConsumeSubmission(artifactsDir, lane, pending)).status, "ok");
+  const replacement = await issue("Synthetic third revision.");
+  await submit(shallowSlot, await envelope(replacement.workload.judge.prompt_path, {}));
+  await commitFold(artifactsDir, consumed.bundle, pending, async () => {});
+  const superseded = (await ledger()).filter(event => event.kind === "rejected").at(-1);
+  assert.equal(superseded.delivery_observation_id, shallowRow.delivery_observation_id);
+  assert.match(superseded.message, /newer one arrived/);
 });
 
 test("next-step priority selects an actionable obligation with exactly one registered executor", () => {

@@ -9,6 +9,67 @@ import { pathToFileURL } from "node:url";
 const checkout = resolve(process.env.AUDIT_TOOLS_TRIAL_CHECKOUT ?? process.cwd());
 const load = file => import(pathToFileURL(join(checkout, "dist", file)).href);
 
+test("closeout matches archived obligation IDs regardless of order, including a later writer", async t => {
+  const temp = await realpath(tmpdir());
+  const root = await mkdtemp(join(temp, "plan-obligations-"));
+  t.after(async () => {
+    const name = relative(temp, await realpath(root));
+    assert.ok(name.startsWith("plan-obligations-") && !isAbsolute(name) && !name.includes(sep));
+    await rm(root, { recursive: true, force: true });
+  });
+  const artifactsDir = join(root, ".audit-tools", "remediation");
+  const { contentSha256 } = await load("shared/index.js");
+  const { refreshReplannedHostConformance } = await load("remediate/phases/triageConformance.js");
+  const { conformanceReviewPaths, conformanceSubjectsDir } = await load("remediate/steps/dispatch/contractConformanceReview.js");
+  const git = (...args) => execFileSync("git", args, { cwd: root, windowsHide: true, encoding: "utf8" }).trim();
+  git("init", "--template=", "-q");
+  const record = async value => {
+    await writeFile(join(root, "title.txt"), value);
+    git("add", "title.txt");
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--no-gpg-sign", "-qm", value);
+    return git("rev-parse", "HEAD");
+  };
+  await record("original");
+  const first = await record("first reviewed change");
+  const second = await record("second reviewed change");
+  const unit = id => ({
+    id, requirement_ids: [id + "-z", id + "-a"], allowed_files: ["title.txt"], addresses_counterexample_ids: [],
+  });
+  const units = [unit("reader"), unit("writer")];
+  const plan = { plan_id: "obligation-order", review_revision_sha256: "1".repeat(64), units,
+    requirements: units.flatMap(item => item.requirement_ids.map(id => ({ id }))) };
+  const declaration = { mode: "independent", reason: "Synthetic independent review fixture." };
+  const state = { plan, conformance_review: { enabled: true }, items: {} };
+  const subjects = conformanceSubjectsDir(artifactsDir);
+  await mkdir(subjects, { recursive: true });
+  const archive = async (item, landed_commit, obligation_ids) => {
+    const content = { repository_root: root, run_id: plan.plan_id, work_item_id: item.id, unit: item,
+      review_revision_sha256: plan.review_revision_sha256,
+      requirements: plan.requirements.filter(entry => item.requirement_ids.includes(entry.id)),
+      accepted_counterexamples: [], obligation_ids, result: { landed_commit } };
+    const binding = contentSha256(content);
+    const response = { schema_version: "contract-conformance-review/v1", binding,
+      declaration, verdict: "pass", summary: "Fixture obligations verified.",
+      obligations: item.requirement_ids.map(obligation_id => ({ obligation_id, verdict: "satisfied", evidence: ["title.txt"] })) };
+    await writeFile(join(subjects, binding + ".json"), JSON.stringify({ binding, content }));
+    await writeFile(join(subjects, binding + ".review.json"), JSON.stringify(response));
+    state.items[item.id] = { status: "resolved", host_landed_commit: landed_commit, host_landed_files: ["title.txt"],
+      conformance_review: { requirement: "independent", binding, review: declaration, summary: response.summary } };
+  };
+  await archive(units[0], first, [...units[0].requirement_ids].reverse());
+  await archive(units[1], second, [...units[1].requirement_ids].reverse());
+  const issues = await refreshReplannedHostConformance(root, artifactsDir, state);
+  assert.deepEqual(issues.map(({ code, work_item_id }) => [code, work_item_id]), [["conformance_review_required", "reader"]]);
+  const paths = conformanceReviewPaths(artifactsDir, plan.plan_id, "reader");
+  const request = JSON.parse(await readFile(paths.request, "utf8"));
+  assert.equal(request.content.scope_transitions[0].landed_commit, second);
+  for (const invalid of [["writer-a"], ["writer-a", "writer-a"], ["writer-a", "other"], ["writer-a", "writer-z", "other"]]) {
+    await archive(units[1], second, invalid);
+    assert.ok((await refreshReplannedHostConformance(root, artifactsDir, state)).some(
+      issue => issue.work_item_id === "writer" && issue.code === "conformance_review_insufficient"));
+  }
+});
+
 test("a plan replays without change and closes only after approval and a verified fixture edit", async t => {
   const temp = await realpath(tmpdir());
   const root = await mkdtemp(join(temp, "plan-contract-"));

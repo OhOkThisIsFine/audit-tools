@@ -1,6 +1,7 @@
+// sites-pinned: tests/repo-root-artifact-suffix.test.mjs
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, parse, resolve, sep } from "node:path";
 import { AUDIT_TOOLS_DIRNAME } from "./auditToolsPaths.js";
 import { AUDIT_TOOLS_CALLER_CWD_ENV } from "./nodeWorktreeGuard.js";
 
@@ -30,15 +31,16 @@ export function resolveRepoRoot(rawRoot: string): string {
 /**
  * If `p` lies inside a `.audit-tools/` tree, return the path truncated to the
  * parent of the OUTERMOST `.audit-tools` segment; otherwise return `p` resolved
- * unchanged. Works on win32 (drive-letter) and posix paths; degenerate inputs
- * (a `.audit-tools` at the filesystem/drive root) fall through unchanged.
+ * unchanged. A match immediately below a drive, UNC share or POSIX root
+ * returns that absolute root.
  */
 export function climbOutOfAuditTools(p: string): string {
   const resolved = resolve(p);
-  const segments = resolved.split(sep);
+  const { root } = parse(resolved);
+  const segments = resolved.slice(root.length).split(sep);
   const idx = segments.indexOf(AUDIT_TOOLS_DIRNAME);
-  if (idx <= 0) return resolved;
-  return segments.slice(0, idx).join(sep) || resolved;
+  if (idx < 0) return resolved;
+  return root + segments.slice(0, idx).join(sep);
 }
 
 /**

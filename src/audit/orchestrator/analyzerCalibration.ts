@@ -1,12 +1,13 @@
+// sites-pinned: tests/review-evidence.test.mjs
 import { join, normalize } from "node:path";
 import { readOptionalJsonFile } from "../../shared/io/json.js";
-import { analyzerRuntimeOverrides, AnalyzerSelectionSchema, runtimeOverrideFields, validRuntimeOverride } from "./analyzerSelection.js";
+import { analyzerRuntimeOverrides, AnalyzerSelectionSchema, CODEBASE_MEMORY, isReservedSupplementalLabel, runtimeOverrideFields, validRuntimeOverride } from "./analyzerSelection.js";
 import { z } from "zod";
 import { hashContent, stableStringify, type ExistingAnalyzerRuntime } from "audit-tools/shared";
 import type { ArtifactBundle } from "../io/artifacts.js";
 import { ExternalAnalyzerToolStatusSchema, isDegradedExternalAnalyzerStatus, type ExternalAnalyzerToolStatus } from "../../shared/analyzers/types.js";
 
-export const CODEBASE_MEMORY = "codebase-memory-mcp";
+export { CODEBASE_MEMORY } from "./analyzerSelection.js";
 // sites-pinned: tests/audit-smoke.test.mjs, tests/review-evidence.test.mjs
 type CalibrationRunner = "registered" | "host" | "indexer";
 const measuredSyntax = z.object({ tool_statuses: z.array(ExternalAnalyzerToolStatusSchema) });
@@ -52,37 +53,65 @@ export function analyzerCalibrationRequest(bundle: ArtifactBundle, selection: un
     ? new Set(parsedSelection.data.decisions.filter(row => row.action === "run").map(row => row.tool))
     : new Set<string>();
   const acquisition = bundle.external_analyzer_acquisition;
-  const statuses = new Map<string, { row: ExternalAnalyzerToolStatus; runner: CalibrationRunner; requestedScope?: string }>();
+  type Status = { row: ExternalAnalyzerToolStatus; runner: CalibrationRunner; requestedScope?: string; measuredAs?: string; supplementalAs?: string };
+  const statuses = new Map<string, Status>();
   const absent = (tool: string): ExternalAnalyzerToolStatus => ({ tool, status: "not_resolved", resolved: false });
+  const automatic = new Map<string, Status>();
+  for (const row of acquisition?.tool_statuses ?? []) {
+    if (row.status !== "skipped" || selectedTools.has(row.tool)) automatic.set(row.tool, { row, runner: "registered" });
+  }
+  for (const tool of selectedTools) {
+    if (!automatic.has(tool)) automatic.set(tool, { row: absent(tool), runner: "registered" });
+  }
+  const graph = acquisition?.codebase_memory;
+  if (graph) automatic.set(CODEBASE_MEMORY, { runner: "indexer", row: {
+    tool: CODEBASE_MEMORY, status: graph.status, resolved: graph.status !== "not_resolved", error: graph.error,
+  } });
+
   const syntax = measuredSyntax.safeParse(bundle.syntax_resolution_status);
   for (const row of syntax.success ? syntax.data.tool_statuses : []) {
     if (row.status !== "skipped") statuses.set(row.tool, { row, runner: "host" });
   }
   for (const report of bundle.external_analyzer_results ?? []) {
+    // This shared collection also holds automatic results and imports. A shared
+    // report cannot establish a separate same-name host measurement; the
+    // dedicated syntax status above has independent provenance.
     if (report.tool_statuses?.length) {
       for (const row of report.tool_statuses) {
-        if (row.status !== "skipped" && !statuses.has(row.tool)) statuses.set(row.tool, { row, runner: "host" });
+        if (row.status !== "skipped" && !statuses.has(row.tool) && !automatic.has(row.tool)) {
+          statuses.set(row.tool, { row, runner: "host" });
+        }
       }
-    } else if (report.tool !== "syntax_resolution_executor" && !statuses.has(report.tool)) {
+    } else if (report.tool !== "syntax_resolution_executor" && !automatic.has(report.tool) && !statuses.has(report.tool)) {
       statuses.set(report.tool, { row: absent(report.tool), runner: "host" });
     }
   }
-  for (const check of parsedSelection.success ? parsedSelection.data.additional_checks : []) {
-    statuses.set(check.tool, { row: statuses.get(check.tool)?.row ?? absent(check.tool),
-      runner: "host", requestedScope: check.scope });
+
+  const checks = parsedSelection.success ? parsedSelection.data.additional_checks : [];
+  const occupied = new Set([...statuses.keys(), ...automatic.keys(), ...checks.map(check => check.tool)]);
+  const relabeled: [string, string][] = [];
+  const distinctHostLabel = (original: string, suffix: string) => {
+    const base = `${original} (${suffix})`;
+    let name = base;
+    for (let n = 2; occupied.has(name) || isReservedSupplementalLabel(name); n++) name = `${base} ${n}`;
+    occupied.add(name);
+    relabeled.push([original, name]);
+    return name;
+  };
+  // A recorded host result carrying the raw registered ID is not the registered
+  // run, nor is it proof of the separately requested scope.
+  for (const [tool, status] of statuses) {
+    if (!automatic.has(tool)) continue;
+    const name = distinctHostLabel(tool, "recorded host check");
+    statuses.delete(tool);
+    statuses.set(name, { ...status, row: { ...status.row, tool: name }, measuredAs: tool });
   }
-  for (const row of acquisition?.tool_statuses ?? []) {
-    if (row.status !== "skipped" || selectedTools.has(row.tool)) {
-      statuses.set(row.tool, { row, runner: "registered", requestedScope: statuses.get(row.tool)?.requestedScope });
-    }
+  for (const check of checks) {
+    const tool = isReservedSupplementalLabel(check.tool) || automatic.has(check.tool)
+      ? distinctHostLabel(check.tool, "supplemental host check") : check.tool;
+    statuses.set(tool, { row: statuses.get(tool)?.row ?? absent(tool), runner: "host", requestedScope: check.scope, supplementalAs: tool !== check.tool ? check.tool : undefined });
   }
-  for (const tool of selectedTools) {
-    if (!statuses.has(tool)) statuses.set(tool, { row: absent(tool), runner: "registered" });
-  }
-  const graph = acquisition?.codebase_memory;
-  if (graph) statuses.set(CODEBASE_MEMORY, { runner: "indexer", row: {
-    tool: CODEBASE_MEMORY, status: graph.status, resolved: graph.status !== "not_resolved", error: graph.error,
-  } });
+  for (const [tool, status] of automatic) statuses.set(tool, status);
   const runtimes = new Map(Object.entries(analyzerRuntimeOverrides(parsedSelection.success ? parsedSelection.data.decisions : [])));
   const previousRetries = new Map<string, Set<string>>();
   const latestRetry = new Map<string, string>();
@@ -103,19 +132,22 @@ export function analyzerCalibrationRequest(bundle: ArtifactBundle, selection: un
     files: bundle.repo_manifest?.files, disposition: bundle.file_disposition?.files,
     selection: parsedSelection.success ? parsedSelection.data.input_sha256 : null,
   }));
-  const tools = [...statuses.values()].map(({ row, runner, requestedScope }) => {
+  const tools = [...statuses.values()].map(({ row, runner, requestedScope, measuredAs, supplementalAs }) => {
     const admittedSkipped = row.reported_coverage?.skipped.filter(path => admitted.has(path)) ?? [];
     const measurementAttempt = runner === "host" ? hashContent(stableStringify({
       tool: row.tool, scope: requestedScope, measurementScope,
+      ...(measuredAs && { measuredAs }), ...(supplementalAs && { supplementalAs }),
       retry: latestRetry.get(row.tool),
     })) : undefined;
     return { ...row, runner, requestedScope, measurementAttempt, admittedSkipped,
       incomplete: isDegradedExternalAnalyzerStatus(row) || Boolean(row.source_read_failures) || admittedSkipped.length > 0,
-      findings: bundle.external_analyzer_results?.find(entry => entry.tool === row.tool)?.results.length ?? 0 };
+      findings: measuredAs || supplementalAs ? 0 :
+        bundle.external_analyzer_results?.find(entry => entry.tool === row.tool)?.results.length ?? 0 };
   });
   const input_sha256 = hashContent(stableStringify({
     manifest: bundle.repo_manifest?.files, disposition: bundle.file_disposition?.files,
     acquisition, syntax: bundle.syntax_resolution_status, results: bundle.external_analyzer_results, selection,
+    ...(relabeled.length && { relabeled }),
   }));
   return { input_sha256, tools, runtimes, previousRetries };
 }

@@ -1,9 +1,15 @@
-// sites-pinned: tests/audit/analyzer-selection.test.ts
+// sites-pinned: tests/review-evidence.test.mjs
 import { z } from "zod";
 import { EXTERNAL_ANALYZER_CANDIDATES, hashContent, stableStringify } from "audit-tools/shared";
 import type { AnalyzerSetting } from "audit-tools/shared";
 import type { ArtifactBundle } from "../io/artifacts.js";
 import { analyzerSelectionContext } from "./acquisitionExecutor.js";
+
+export const CODEBASE_MEMORY = "codebase-memory-mcp";
+const reservedSupplementalLabels = new Set([CODEBASE_MEMORY, ...EXTERNAL_ANALYZER_CANDIDATES.map(({ id }) => id)]);
+export function isReservedSupplementalLabel(label: string) {
+  return reservedSupplementalLabels.has(label);
+}
 
 const rationale = z.string().trim().min(1).max(2000);
 const localPath = z.string().min(1).max(4096);
@@ -44,13 +50,14 @@ export function analyzerSelectionRequest(bundle: ArtifactBundle, sourceRoot: str
 
 export type AnalyzerSelectionRequest = ReturnType<typeof analyzerSelectionRequest>;
 
-export function currentAnalyzerSelection(value: unknown, request: AnalyzerSelectionRequest) {
+export function currentAnalyzerSelection(value: unknown, request: AnalyzerSelectionRequest, origin: "persisted" | "incoming") {
   const answer = AnalyzerSelectionSchema.safeParse(value);
   if (!answer.success || answer.data.input_sha256 !== request.input_sha256) return;
   const actual = new Set(answer.data.decisions.map(row => row.tool));
   const additional = answer.data.additional_checks.map(check => check.tool);
   if (new Set(additional).size !== additional.length ||
-      additional.includes("codebase-memory-mcp") ||
+      additional.includes(CODEBASE_MEMORY) ||
+      (origin === "incoming" && additional.some(isReservedSupplementalLabel)) ||
       answer.data.decisions.some(row => !validRuntimeOverride(row, row.action === "run")) ||
       actual.size !== answer.data.decisions.length || actual.size !== request.candidates.length ||
       request.candidates.some(candidate => !actual.has(candidate.id))) return;

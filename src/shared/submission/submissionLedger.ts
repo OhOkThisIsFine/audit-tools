@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/review-submission.test.ts, tests/audit/submission-staging.test.ts, tests/audit/host-handoff-unaccept-results.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 /**
  * The append-only record of what happened to each submission.
  *
@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { open, readFile } from "node:fs/promises";
 
 import { errorMessage, isFileMissingError } from "../io/json.js";
-// sites-pinned: tests/audit/review-submission.test.ts, tests/audit/submission-staging.test.ts, tests/audit/host-handoff-unaccept-results.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 import { isRecord } from "../validation/basic.js";
 import { siblingLockPath } from "../io/lockedJsonStore.js";
 import { withFileLock } from "../io/fileLock.js";
@@ -193,6 +193,8 @@ export interface SubmissionLedgerEvent<
   readonly content_sha256?: string;
   /** Tool-minted identity of a staged acceptance; stable during receipt replay. */
   readonly acceptance_id?: string;
+  /** Delivery-only identity for a reused lane; null explicitly means unattributable. */
+  readonly delivery_observation_id?: string | null;
   /** ISO-8601. A faithful event record is allowed to say when. */
   readonly recorded_at: string;
 }
@@ -298,6 +300,10 @@ export function validateSubmissionLedgerEvent(
       return { ok: false, reason: `"${field}" is present but is not a string` };
     }
   }
+  const deliveryId = record["delivery_observation_id"];
+  if (deliveryId !== undefined && deliveryId !== null && typeof deliveryId !== "string") {
+    return { ok: false, reason: '"delivery_observation_id" is not a string or null' };
+  }
   if (!(SUBMISSION_EVENT_KINDS as readonly string[]).includes(record["kind"] as string)) {
     return {
       ok: false,
@@ -347,7 +353,7 @@ export async function appendSubmissionEvent<
   );
 }
 
-// sites-pinned: tests/audit/review-submission.test.ts, tests/audit/submission-staging.test.ts, tests/audit/host-handoff-unaccept-results.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 /** Why one ledger line did not become an event. */
 export type SubmissionLedgerDropReason =
   /** The line is not JSON — a torn write, typically a crash mid-append. */

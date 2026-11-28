@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/submission-staging.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 /**
  * The `next-step` fold's TRANSACTION — the mechanics of ONE CORE WRITE BOUNDARY
  * under ONE artifact-tree hold (CX-02 landings 2 and 3).
@@ -51,7 +51,7 @@ import {
 } from "audit-tools/shared";
 // sites-pinned: tests/audit-evidence-retention.test.mjs
 import { writeFileAtomic } from "../../shared/io/json.js";
-// sites-pinned: tests/audit/submission-staging.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 import { applyCoreArtifactPlan, planCoreArtifacts, type ArtifactBundle, type CoreArtifactPlan } from "../io/artifacts.js";
 import { assertNoPendingFoldReceipt, foldReceiptPath } from "../io/foldReceiptPath.js";
 import {
@@ -94,6 +94,8 @@ export interface StagedSubmission {
   contentHash: string;
   /** Distinguishes a newly staged occurrence from a replay of its durable receipt. */
   acceptanceId: string;
+  /** Exact delivery account, independent of the acceptance occurrence. */
+  deliveryObservationId?: string;
   /** True once the fold has landed the submission's effect on the carried bundle. */
   applied: boolean;
   /** Optional message for the deferred `accepted` ledger event. */
@@ -218,7 +220,7 @@ export async function quarantineSubmissionFile(
   return { quarantinePath, sourceSurvived: false };
 }
 
-// sites-pinned: tests/audit/submission-staging.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 /**
  * Rename with a copy+unlink fallback for cross-device artifact mounts.
  *
@@ -353,6 +355,7 @@ async function restoreStagedSubmission(
   lane: string,
   stagingPath: string,
   boundPath: string,
+  deliveryObservationId?: string,
 ): Promise<void> {
   try {
     await linkStagedWithoutReplacing(stagingPath, boundPath);
@@ -382,6 +385,7 @@ async function restoreStagedSubmission(
       await recordLaneOutcome(artifactsDir, lane, {
         kind: "rejected",
         issueCode: "submission_rejected",
+        deliveryObservationId,
         message:
           `a fold held this submission staged while a newer one arrived at the bound path; ` +
           `the staged copy is ${quarantineLocationPhrase(quarantine)} and the newer submission is ` +
@@ -401,7 +405,7 @@ async function restoreStagedSubmission(
 }
 
 /** Fold-start recovery under the hold, before the staged input can be consumed. */
-// sites-pinned: tests/audit/next-step-question-workload.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 export async function recoverStagedSubmissions(
   artifactsDir: string,
   recoverLane: (lane: string) => boolean = () => true,
@@ -446,6 +450,7 @@ const ReceiptSchema = z.object({
     submissionId: z.string(),
     contentHash: z.string().regex(/^[a-f0-9]{64}$/),
     acceptanceId: z.string().uuid().optional(),
+    deliveryObservationId: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     acceptedMessage: z.string().optional(),
   }).strict()),
 }).strict();
@@ -454,7 +459,7 @@ type FoldReceipt = {
   version: 1;
   core: CoreArtifactPlan;
   snapshots: DesignReviewSnapshot[];
-  applied: Array<Pick<StagedSubmission, "lane" | "contentHash" | "acceptedMessage"> & {
+  applied: Array<Pick<StagedSubmission, "lane" | "contentHash" | "acceptedMessage" | "deliveryObservationId"> & {
     submissionId: string; acceptanceId?: string;
   }>;
 };
@@ -500,6 +505,7 @@ async function applyFoldReceipt(
         kind: "accepted",
         ...(staged.acceptedMessage ? { message: staged.acceptedMessage } : {}),
         ...(staged.acceptanceId !== undefined ? { acceptanceId: staged.acceptanceId } : {}),
+        deliveryObservationId: staged.deliveryObservationId,
       }, history);
     }
   }
@@ -531,8 +537,8 @@ export async function commitFold(
     version: 1,
     core: planCoreArtifacts(bundle, true),
     snapshots: tx.pendingSnapshots,
-    applied: tx.staged.filter(staged => staged.applied).map(({ lane, contentHash, acceptedMessage, acceptanceId }) => ({
-      lane, contentHash, acceptedMessage, acceptanceId, submissionId: laneSubmissionId(lane, AUDIT_GATE_SUBMISSION_SCOPE),
+    applied: tx.staged.filter(staged => staged.applied).map(({ lane, contentHash, acceptedMessage, acceptanceId, deliveryObservationId }) => ({
+      lane, contentHash, acceptedMessage, acceptanceId, deliveryObservationId, submissionId: laneSubmissionId(lane, AUDIT_GATE_SUBMISSION_SCOPE),
     })),
   };
   await assertOwnership();
@@ -542,7 +548,7 @@ export async function commitFold(
   for (const staged of tx.staged) {
     if (!staged.applied) {
       await assertOwnership();
-      await restoreStagedSubmission(artifactsDir, staged.lane, staged.stagingPath, staged.boundPath);
+      await restoreStagedSubmission(artifactsDir, staged.lane, staged.stagingPath, staged.boundPath, staged.deliveryObservationId);
     }
   }
   tx.staged.length = 0;

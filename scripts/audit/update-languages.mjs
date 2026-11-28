@@ -1,3 +1,4 @@
+// sites-pinned: tests/update-languages-counts.test.mjs
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -54,19 +55,28 @@ function generateLanguageMap() {
   return { map, conflictCount };
 }
 
-function readPriorExtensionCount() {
-  if (!fs.existsSync(LANGUAGE_MAP_FILE)) {
-    return 0;
-  }
+function readPriorExtensionKeys() {
+  let prior;
   try {
-    const prior = fs.readFileSync(LANGUAGE_MAP_FILE, "utf-8");
-    const match = prior.match(
-      /LANGUAGE_BY_EXTENSION: Record<string, string> = (\{[\s\S]*?\});/,
-    );
-    if (!match) return 0;
-    return Object.keys(JSON.parse(match[1])).length;
+    prior = fs.readFileSync(LANGUAGE_MAP_FILE, "utf-8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return new Set();
+    return null;
+  }
+
+  const match = prior.match(
+    /^export const LANGUAGE_BY_EXTENSION: Record<string, string> = ([\s\S]*?);\r?$/m,
+  );
+  if (!match) return null;
+  try {
+    const map = JSON.parse(match[1]);
+    if (!map || typeof map !== "object" || Array.isArray(map) ||
+        Object.values(map).some((value) => typeof value !== "string")) {
+      return null;
+    }
+    return new Set(Object.keys(map));
   } catch {
-    return 0;
+    return null;
   }
 }
 
@@ -75,7 +85,7 @@ function updateFile(map, conflictCount, t0) {
   const endMarker = "// --- AUTO-GENERATED LANGUAGE MAP END ---";
   const mapString = JSON.stringify(map, null, 2);
 
-  const priorCount = readPriorExtensionCount();
+  const priorKeys = readPriorExtensionKeys();
 
   const content =
     `// AUTO-GENERATED FILE — DO NOT EDIT BY HAND.\n` +
@@ -88,11 +98,15 @@ function updateFile(map, conflictCount, t0) {
   fs.writeFileSync(LANGUAGE_MAP_FILE, content, "utf-8");
 
   const elapsedMs = Date.now() - t0;
-  const newCount = Object.keys(map).length;
-  const added = Math.max(0, newCount - priorCount);
-  const removed = Math.max(0, priorCount - newCount);
+  const newKeys = new Set(Object.keys(map));
+  let summary = "(prior unavailable) - added/removed unavailable";
+  if (priorKeys !== null) {
+    const added = [...newKeys].filter((key) => !priorKeys.has(key)).length;
+    const removed = [...priorKeys].filter((key) => !newKeys.has(key)).length;
+    summary = `(was ${priorKeys.size}) - +${added} added, -${removed} removed`;
+  }
   console.log(
-    `Updated ${LANGUAGE_MAP_FILE}: ${newCount} extensions (was ${priorCount}) — +${added} added, -${removed} removed, ${conflictCount} conflicts resolved. (${elapsedMs}ms)`,
+    `Updated ${LANGUAGE_MAP_FILE}: ${newKeys.size} extensions ${summary}, ${conflictCount} conflicts resolved. (${elapsedMs}ms)`,
   );
 }
 

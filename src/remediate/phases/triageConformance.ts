@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/phase-triage.test.ts, tests/remediate/host-handoff-corroboration-obligations.test.ts
+// sites-pinned: tests/plan-authority.test.mjs
 import { join, relative } from "node:path";
 import { z } from "zod";
 import { readFile, readdir, lstat, readlink } from "node:fs/promises";
@@ -8,7 +8,7 @@ import { headCommit } from "../../shared/git.js";
 import { AUDIT_TOOLS_DIRNAME, compareCodeUnits, contentSha256, readOptionalJsonFile, writeJsonFile, parseCommandString, resolveWithinRoot, runTrackedAsync, uniqueSorted, TRACKED_CHILD_DEADLINE_MS } from "audit-tools/shared";
 import type { RemediationState } from "../state/store.js";
 import { worktreeContentId } from "../steps/gateCommands.js";
-import { checkConformanceSubject, conformanceIssue, conformanceObligationsMatch, conformanceReviewPaths, conformanceSubjectsDir, parseConformanceResponse, type ConformanceReviewCheck, type ConformanceReviewIssue } from "../steps/dispatch/contractConformanceReview.js";
+import { checkConformanceSubject, conformanceIssue, conformanceObligationIdsMatch, conformanceObligationsMatch, conformanceReviewPaths, conformanceSubjectsDir, parseConformanceResponse, type ConformanceReviewCheck, type ConformanceReviewIssue } from "../steps/dispatch/contractConformanceReview.js";
 import { readSubmissionDocument } from "../../shared/submission/submissionClassifier.js";
 
 
@@ -181,7 +181,7 @@ function closeoutScope(root: string, artifactsDir: string, state: RemediationSta
       if (!archived || !content || archived.binding !== receipt.binding || contentSha256(content) !== receipt.binding ||
           content.repository_root !== root || content.run_id !== plan.plan_id || content.work_item_id !== unit.id ||
           result?.landed_commit !== writer || stableStringify(content.unit) !== stableStringify(unit) ||
-          stableStringify(content.obligation_ids) !== stableStringify(unit.requirement_ids) ||
+          !conformanceObligationIdsMatch(content.obligation_ids, unit.requirement_ids) ||
           stableStringify(content.requirements) !== stableStringify(plan.requirements.filter(req => unit.requirement_ids.includes(req.id))) ||
           stableStringify(content.accepted_counterexamples) !== stableStringify((plan.review_counterexamples ?? []).filter(example => unit.addresses_counterexample_ids.includes(example.id)))) return;
       const response = parseConformanceResponse(await readOptionalJsonFile<unknown>(subjectPath + ".review.json"), receipt.binding);
@@ -234,7 +234,7 @@ export async function refreshReplannedHostConformance(root: string, artifactsDir
     if (prior.repository_root !== root || prior.run_id !== plan.plan_id || prior.work_item_id !== unit.id ||
         stableStringify(prior.unit) !== stableStringify(unit) || stableStringify(prior.requirements) !== stableStringify(requirements) ||
         stableStringify(prior.accepted_counterexamples) !== stableStringify(examples) ||
-        stableStringify(prior.obligation_ids) !== stableStringify(unit.requirement_ids) || result?.landed_commit !== landed ||
+        !conformanceObligationIdsMatch(prior.obligation_ids, unit.requirement_ids) || result?.landed_commit !== landed ||
         !scope) {
       reject("The prior conformance receipt cannot be refreshed: its contract or landed scope differs. Reconcile this unit against the current approved plan before closing.");
       continue;

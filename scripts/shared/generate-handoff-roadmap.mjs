@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/handoff-roadmap.test.ts
+// sites-pinned: tests/handoff-roadmap-cli.test.mjs
 //   The entry parsers' title/line/body shape and the generated blocks are pinned there.
 // Regenerate the generated section of `docs/HANDOFF.md`: the ordered ROADMAP
 // from the split backlog (`docs/backlog/*.md`).
@@ -54,6 +54,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { rebaseRelativeLinks } from "./rebase-relative-links.mjs";
+import { isHelpFlag, USAGE_EXIT } from "./argvGuard.mjs";
 import { parseBacklogDocument } from "./backlog-entry-grammar.mjs";
 import { spliceGeneratedBlock as sharedSpliceGeneratedBlock } from "./generatedArtifacts.mjs";
 
@@ -576,5 +577,15 @@ const invokedDirectly =
   process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (invokedDirectly) {
-  process.exit(runGenerator({ check: process.argv.includes("--check") }));
+  const args = process.argv.slice(2);
+  if (args.length === 0 || (args.length === 1 && args[0] === "--check")) {
+    process.exit(runGenerator({ check: args.length === 1 }));
+  }
+  const usage = "usage: node scripts/shared/generate-handoff-roadmap.mjs [--check | --help | -h]";
+  if (args.length === 1 && isHelpFlag(args[0])) {
+    console.log(usage);
+  } else {
+    console.error(`Invalid arguments. ${usage}`);
+    process.exitCode = USAGE_EXIT;
+  }
 }

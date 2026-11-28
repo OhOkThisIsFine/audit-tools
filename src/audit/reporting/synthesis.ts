@@ -33,6 +33,7 @@ import {
   type MeasuredOutcome,
 } from "audit-tools/shared";
 import type { WorkBlock } from "./workBlocks.js";
+import { GATE_LANES } from "../cli/laneSubmissions.js";
 import {
   type QuestionReviewReport,
   canonicalQuestionFindingId, questionClaimKey, questionPartHasSupport,
@@ -464,14 +465,32 @@ function renderLaneDeliverySection(
 ): string[] {
   const dispatched = events.filter((event) => event.kind === "dispatched");
   if (dispatched.length === 0) return [];
+  const isConceptual = (event: SubmissionLedgerEvent) => event.lane === GATE_LANES.design_review_conceptual;
+  const legacyConceptual = new Map<string, { dispatches: number; exact: boolean; bindings: Map<string, string | undefined>; unknown: boolean }>();
   const outcomeById = new Map<string, MeasuredOutcome>();
   for (const event of events) {
+    if (isConceptual(event)) {
+      let history = legacyConceptual.get(event.submission_id);
+      if (!history) legacyConceptual.set(event.submission_id, history = { dispatches: 0, exact: false, bindings: new Map(), unknown: false });
+      if (event.kind === "dispatched") history.dispatches++;
+      if (typeof event.delivery_observation_id === "string") history.exact = true;
+      if (event.delivery_observation_id === null) history.unknown = true;
+      if (event.kind === "prompt_bound") {
+        if (event.prompt_sha256 && event.review_requirement) {
+          history.bindings.set(JSON.stringify([event.round_id, event.prompt_sha256, event.review_requirement]), event.round_id);
+        } else {
+          history.unknown = true;
+        }
+      }
+    }
+    if (event.delivery_observation_id === null && isConceptual(event)) continue;
+    const key = isConceptual(event) ? event.delivery_observation_id ?? event.submission_id : event.submission_id;
     if (event.kind === "lane_outcome" && event.outcome !== undefined) {
-      outcomeById.set(event.submission_id, event.outcome);
-    } else if (isIngestEvent(event.kind) && !outcomeById.has(event.submission_id)) {
+      outcomeById.set(key, event.outcome);
+    } else if (isIngestEvent(event.kind) && !outcomeById.has(key)) {
       // The tool ingested it, so it was delivered; the ledger does not record
       // how much was in it, and this must not invent a count.
-      outcomeById.set(event.submission_id, "findings");
+      outcomeById.set(key, "findings");
     }
   }
   const byRound = new Map<string, SubmissionLedgerEvent[]>();
@@ -484,20 +503,29 @@ function renderLaneDeliverySection(
   const lines = [
     "### Lane dispatch and delivery",
     "",
-    `${dispatched.length} lane(s) were dispatched this run. A dispatched lane that wrote nothing at the bound path the tool declared is recorded \`not_run\` — the absence is the record, not an inference.`,
+    `${dispatched.length} lane(s) were dispatched this run. No delivery for a dispatch is recorded as \`not_run\`. Ambiguous legacy judge history is \`unknown\`.`,
     "",
   ];
   // Sorted by content, never arrival: a derived summary may sort; the ledger
   // file it derives from may not.
   for (const round of [...byRound.keys()].sort(compareCodeUnits)) {
     const rows = byRound.get(round)!;
-    const outcomes = rows.map(
-      (event) => outcomeById.get(event.submission_id) ?? "not_run",
-    );
+    const outcomes = rows.map((event): MeasuredOutcome | "unknown" => {
+      if (!isConceptual(event)) return outcomeById.get(event.submission_id) ?? "not_run";
+      if (event.delivery_observation_id) return outcomeById.get(event.delivery_observation_id) ?? "not_run";
+      // An ID-only dispatch is attributable only if the entire old history
+      // has one dispatch and one binding from that same round, with no newer
+      // accounting rows or explicit unknown observations to muddy the join.
+      const history = legacyConceptual.get(event.submission_id)!;
+      const [bindingRound] = history.bindings.values();
+      if (history.exact || history.unknown || history.dispatches !== 1 || history.bindings.size !== 1 ||
+          bindingRound !== event.round_id) return "unknown";
+      return outcomeById.get(event.submission_id) ?? "not_run";
+    });
     const delivered = outcomes.filter(
-      (outcome) => outcome !== "not_run",
+      (outcome) => outcome !== "not_run" && outcome !== "unknown",
     ).length;
-    const tally = new Map<MeasuredOutcome, number>();
+    const tally = new Map<MeasuredOutcome | "unknown", number>();
     for (const outcome of outcomes) {
       tally.set(outcome, (tally.get(outcome) ?? 0) + 1);
     }

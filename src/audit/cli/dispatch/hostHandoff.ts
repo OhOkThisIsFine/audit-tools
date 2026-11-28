@@ -1,6 +1,7 @@
 // sites-pinned: tests/audit-smoke.test.mjs
-import { readFile, stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { constants } from "node:fs";
+import { access, lstat, readFile, stat } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import {
@@ -424,20 +425,47 @@ export async function readAuditQuestionWorkload(params: QuestionBoundary) {
   return withFileLock(paths.acceptedLockPath, () => readQuestionWorkload(paths));
 }
 
+function issuedQuestionResultPath(paths: ResolvedBoundaryPaths, item: QuestionWorkload["work_items"][number]): string {
+  return resolveContainedPath(paths.root, item.result_path, "issued question result path");
+}
+
+async function questionResultReadiness(paths: ResolvedBoundaryPaths, item: QuestionWorkload["work_items"][number]) {
+  try {
+    const path = issuedQuestionResultPath(paths, item);
+    const entry = await lstat(path).catch((error: unknown) => {
+      if (isFileMissingError(error)) return undefined;
+      throw error;
+    });
+    if (!entry) return "missing" as const;
+    if (!entry.isFile()) return "unavailable" as const;
+    await access(path, constants.R_OK);
+    return "saved" as const;
+  } catch {
+    return "unavailable" as const;
+  }
+}
+
 /** Inspect the current published work and ledger without consuming queued results. */
-export async function inspectAuditQuestionHandoff(params: QuestionBoundary) {
+export async function inspectAuditQuestionHandoff(params: QuestionBoundary & {
+  expectedWorkloadPath: string;
+  expectedQuestionCount: number | undefined;
+  isCurrentQuestion: (question: ReviewQuestion) => boolean;
+}) {
   const paths = resolveBoundaryPaths(params);
   return withFileLock(paths.acceptedLockPath, async () => {
     const { path, workload } = await readQuestionPublication(paths);
     const ledger = await readQuestionLedger(paths);
     const acceptedIds = new Set(ledger.answers.map(row => row.submission.assignment_id));
     const epochs = questionReopenDependencies(ledger.reopens);
-    return {
-      path,
-      questions: workload.work_items.map(item => item.binding.question),
-      stale: workload.work_items.some(item => !isCurrentQuestionEpoch(item.binding, epochs)),
-      pending: workload.work_items.filter(item => !acceptedIds.has(item.binding.assignment.assignment_id)).length,
-    };
+    const stale = resolve(path) !== resolve(params.expectedWorkloadPath) ||
+      workload.work_items.length !== params.expectedQuestionCount ||
+      workload.work_items.some(({ binding }) => !params.isCurrentQuestion(binding.question) || !isCurrentQuestionEpoch(binding, epochs));
+    const pending = workload.work_items.filter(item => !acceptedIds.has(item.binding.assignment.assignment_id));
+    const readiness = { saved: 0, missing: 0, unavailable: 0 };
+    if (!stale) {
+      for (const item of pending) readiness[await questionResultReadiness(paths, item)]++;
+    }
+    return { stale, pending: pending.length, readiness };
   });
 }
 
@@ -651,7 +679,7 @@ export async function ingestAuditQuestionResults(params: QuestionBoundary, curre
       const reject = (reason: string) => issues.push({ assignment_id: assignmentId, reason });
       let raw: unknown;
       try {
-        raw = await readJsonFile<unknown>(resolveContainedPath(paths.root, item.result_path, "issued question result path"));
+        raw = await readJsonFile<unknown>(issuedQuestionResultPath(paths, item));
       } catch (error) {
         if (isJsonParseError(error)) reject("Invalid JSON. Rewrite the result file as a single JSON object.");
         else if (!isFileMissingError(error)) reject("Unreadable result file. Check that the issued result path is a readable file.");

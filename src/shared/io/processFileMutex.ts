@@ -1,3 +1,4 @@
+// sites-pinned: tests/locked-json-publication.test.mjs
 import { constants as fsConstants } from "node:fs";
 import { lstat, mkdir, open, realpath, statfs, unlink } from "node:fs/promises";
 import { userInfo, constants as osConstants } from "node:os";
@@ -243,8 +244,22 @@ async function nearestRealPath(input: string): Promise<{ existing: string; candi
   const physical = await realpath(path);
   return { existing: physical, candidate: join(physical, ...tail) };
 }
+type StorageRole = "account-home guard" | "authoritative destination";
+function qualificationFailure(role: StorageRole, path: string, error: unknown): Error {
+  const action = role === "account-home guard"
+    ? "Use supported backing storage for the account home or guard directory with account-owned, private guard components; changing HOME does not redirect the guard."
+    : "Place the destination on supported backing storage.";
+  const reason = error instanceof Error ? error.message : String(error);
+  return new Error("Authoritative JSON " + role + " qualification failed at " + path + ": " + reason + ". " + action, { cause: error });
+}
+async function qualifyStorage(driver: Backend, path: string, role: StorageRole): Promise<void> {
+  try { await driver.qualify(path); }
+  catch (error) { throw qualificationFailure(role, path, error); }
+}
 async function guardPath(): Promise<string> {
-  return join(await realpath(userInfo().homedir), SUBDIR, GUARD_DIR);
+  const home = userInfo().homedir;
+  try { return join(await realpath(home), SUBDIR, GUARD_DIR); }
+  catch (error) { throw qualificationFailure("account-home guard", home, error); }
 }
 export async function assertOutsideAuthoritativeGuards(path: string): Promise<void> {
   const guard = await guardPath();
@@ -253,29 +268,38 @@ export async function assertOutsideAuthoritativeGuards(path: string): Promise<vo
     throw new Error("Audit target overlaps the authoritative JSON lock namespace: " + path);
   }
   const driver = await backend();
-  await driver.qualify(existing);
+  await qualifyStorage(driver, existing, "authoritative destination");
   for (const directory of [dirname(guard), guard]) await verifyGuardDirectory(directory, guard, driver);
 }
-async function verifyGuardDirectory(path: string, guard: string, driver: Backend): Promise<void> {
-  const entry = await existing(path);
-  if (!entry) return;
-  if (!entry.isDirectory() || entry.isSymbolicLink() ||
-      (process.platform !== "win32" && (entry.uid !== userInfo().uid || (entry.mode & (path === guard ? 0o077 : 0o022)) !== 0))) {
-    throw new Error("Untrusted authoritative JSON lock directory: " + path);
-  }
-  driver.qualifyPrivate?.(path);
+async function verifyGuardDirectory(path: string, guard: string, driver: Backend): Promise<boolean> {
+  try {
+    const entry = await existing(path);
+    if (!entry) return false;
+    if (!entry.isDirectory() || entry.isSymbolicLink() ||
+        (process.platform !== "win32" && (entry.uid !== userInfo().uid || (entry.mode & (path === guard ? 0o077 : 0o022)) !== 0))) {
+      throw new Error("Untrusted authoritative JSON lock directory");
+    }
+    driver.qualifyPrivate?.(path);
+    return true;
+  } catch (error) { throw qualificationFailure("account-home guard", path, error); }
 }
 async function prepareNamespace(): Promise<string> {
   const guard = await guardPath();
   const driver = await backend();
-  // The audit-tools parent may already exist. Inspect each component before
-  // descending so a configured artifacts symlink is never used as authority.
+  // Inspect existing guard components before descending. If a component is
+  // missing, qualify its actual parent mount before creating anything there.
   for (const path of [dirname(guard), guard]) {
+    if (await verifyGuardDirectory(path, guard, driver)) continue;
+    await qualifyStorage(driver, await realpath(dirname(path)), "account-home guard");
     try { await mkdir(path, { mode: 0o700 }); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        throw qualificationFailure("account-home guard", path, error);
+      }
+    }
     await verifyGuardDirectory(path, guard, driver);
   }
-  await driver.qualify(guard);
+  await qualifyStorage(driver, guard, "account-home guard");
   return guard;
 }
 async function trustedMarker(path: string, driver: Backend) {
@@ -370,10 +394,10 @@ async function canonicalStore(destination: string): Promise<{ canonical: string;
   const driver = await backend();
   let existingParent = parent;
   while (!await existing(existingParent)) existingParent = dirname(existingParent);
-  await driver.qualify(await realpath(existingParent));
+  await qualifyStorage(driver, await realpath(existingParent), "authoritative destination");
   await mkdir(parent, { recursive: true });
   const realParent = await realpath(parent);
-  await driver.qualify(realParent);
+  await qualifyStorage(driver, realParent, "authoritative destination");
   const original = join(realParent, basename(resolve(destination)));
   if (process.platform === "win32" && /[. ]$|[:<>|?*"]/u.test(basename(original))) {
     throw new Error("Ambiguous Windows authoritative JSON filename: " + destination);

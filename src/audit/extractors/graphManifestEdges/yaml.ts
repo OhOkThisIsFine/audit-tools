@@ -1,3 +1,4 @@
+// sites-pinned: tests/yaml-graph-scalar-walk.test.mjs
 import { parse as parseYaml } from "yaml";
 
 /**
@@ -35,12 +36,18 @@ export function yamlRootObject(content: string): Record<string, unknown> | undef
  * Nested structures the line scanner could not reach are now included.
  */
 export function collectYamlStringScalars(value: unknown, out: string[] = []): string[] {
-  if (typeof value === "string") {
-    out.push(value);
-  } else if (Array.isArray(value)) {
-    for (const item of value) collectYamlStringScalars(item, out);
-  } else if (value && typeof value === "object") {
-    for (const v of Object.values(value)) collectYamlStringScalars(v, out);
+  const visited = new WeakSet<object>();
+  const pending = [value];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (typeof current === "string") {
+      out.push(current);
+    } else if (current !== null && typeof current === "object" && !visited.has(current)) {
+      visited.add(current);
+      const values: readonly unknown[] = Array.isArray(current) ? current : Object.values(current);
+      // Reverse-push so the LIFO stack preserves depth-first encounter order.
+      for (let i = values.length - 1; i >= 0; i--) pending.push(values[i]);
+    }
   }
   return out;
 }

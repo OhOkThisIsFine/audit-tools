@@ -75,6 +75,17 @@ slash-command assets for supported hosts (Claude, Codex, OpenCode, Antigravity, 
 Running `/audit-code` inside a repo then bootstraps any remaining per-repo host files
 (e.g. VS Code's prompt/agent/instructions).
 
+**Storage for writes:** Authoritative JSON writes need two independently supported
+locations: the physical destination parent and the lock namespace at
+`.audit-tools/authoritative-store-locks-v1` beneath the real account home returned by
+Node's `os.userInfo().homedir`. Setting `HOME` does not redirect the guard. Both can
+be on different mounts, and guard directories must pass ownership and privacy checks.
+
+Linux accepts ext, tmpfs, XFS and Btrfs (not OverlayFS); tmpfs loses state on reboot.
+macOS requires a local mount, and Windows requires a local fixed NTFS volume. In a
+container, use supported backing storage for both locations, not just the workspace.
+Installation and reads do not verify that either location can be used for writes.
+
 ## Usage
 
 The tools are meant to be run as slash-commands inside a host agent. Just invoke the
@@ -89,8 +100,8 @@ conversing with works through the persisted workflow and stops only for a real d
 /audit-code
 ```
 
-You'll confirm scope, depth, and which lenses to apply (security, correctness, reliability,
-data_integrity, etc.), then it runs autonomously to completion and leaves
+You'll confirm scope, depth, and which review lenses to apply (for example, `behavior`, `security`, or
+`performance`), then it runs autonomously to completion and leaves
 `audit-findings.json` + `audit-report.md` in `.audit-tools/`.
 
 Every finding is re-verified against the source on disk before the report is written. A finding a

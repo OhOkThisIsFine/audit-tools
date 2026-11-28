@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
 const checkout = resolve(process.env.AUDIT_TOOLS_TRIAL_CHECKOUT ?? process.cwd());
 const load = file => import(pathToFileURL(join(checkout,"dist",file)).href);
@@ -27,6 +29,202 @@ test("selected analyzers that did not run cannot be credited as covering source"
   const changed = analyzerCalibrationRequest({...bundle,external_analyzer_results:[{tool:"semgrep",results:[]}]},selection);
   assert.notEqual(changed.input_sha256, request.input_sha256);
   assert.equal(currentAnalyzerCalibration(answer("limited"),changed),undefined);
+});
+
+const supplemental = (tool, scope = "src/only.js") => ({tool,scope,reason:"Measure a separate invocation."});
+
+test("only a current, structurally valid accepted selection can retain a reserved supplemental label", async () => {
+  const { currentAnalyzerSelection } = await load("audit/orchestrator/analyzerSelection.js");
+  const { EXTERNAL_ANALYZER_CANDIDATES } = await load("shared/index.js");
+  const input_sha256 = "a".repeat(64);
+  const request = {input_sha256,candidates:[{id:"semgrep"}]};
+  const selection = {input_sha256,decisions:[{tool:"semgrep",action:"run",reason:"Applicable."}],
+    additional_checks:[supplemental("semgrep")],gaps:[]};
+  assert.deepEqual(currentAnalyzerSelection(selection,request,"persisted"),selection);
+  assert.equal(currentAnalyzerSelection(selection,request,"incoming"),undefined);
+  for (const id of EXTERNAL_ANALYZER_CANDIDATES.map(row=>row.id)) {
+    const notOffered = {...request,candidates:[]};
+    const response = {...selection,decisions:[],additional_checks:[supplemental(id)]};
+    assert.equal(currentAnalyzerSelection(response,notOffered,"incoming"),undefined,id);
+    assert.deepEqual(currentAnalyzerSelection(response,notOffered,"persisted"),response,id);
+  }
+  const explicitDistinct = {...selection,additional_checks:[supplemental("Semgrep")]};
+  assert.deepEqual(currentAnalyzerSelection(explicitDistinct,request,"incoming"),explicitDistinct);
+  for (const invalid of [
+    {...selection,input_sha256:"b".repeat(64)},
+    {...selection,decisions:[]},
+    {...selection,decisions:[{...selection.decisions[0],tool:"other"}]},
+    {...selection,decisions:[...selection.decisions,...selection.decisions]},
+    {...selection,decisions:[{...selection.decisions[0],local_rules:"without-executable.yml"}]},
+    {...selection,additional_checks:[supplemental("semgrep"," ")]},
+    {...selection,additional_checks:[{...supplemental("semgrep"),unexpected:true}]},
+    {...selection,additional_checks:[supplemental("semgrep"),supplemental("semgrep","src/other.js")]},
+    {...selection,additional_checks:[supplemental("codebase-memory-mcp")]},
+  ]) {
+    assert.equal(currentAnalyzerSelection(invalid,request,"persisted"),undefined,JSON.stringify(invalid));
+    assert.equal(currentAnalyzerSelection(invalid,request,"incoming"),undefined,JSON.stringify(invalid));
+  }
+});
+
+test("registered findings do not create or credit a separate host measurement", async () => {
+  const { analyzerCalibrationRequest, currentAnalyzerCalibration } = await load("audit/orchestrator/analyzerCalibration.js");
+  const { hashContent, stableStringify } = await load("shared/index.js");
+  const registered = {tool:"semgrep",status:"success",resolved:true,version:"registered"};
+  const acquisition = {enabled:true,tool_statuses:[registered]};
+  const selection = {input_sha256:"a".repeat(64),decisions:[{tool:"semgrep",action:"run",reason:"Applicable."}],
+    additional_checks:[],gaps:[]};
+  const finding = {id:"fixture-1",category:"maintainability",severity:"low",path:"src/value.js",summary:"Fixture finding"};
+  for (const report of [{tool:"semgrep",results:[finding]}, {tool:"semgrep",results:[finding],tool_statuses:[registered]}]) {
+    const bundle = {external_analyzer_acquisition:acquisition,external_analyzer_results:[report]};
+    const ordinary = analyzerCalibrationRequest(bundle,selection);
+    assert.deepEqual(ordinary.tools.map(({tool,runner,findings})=>({tool,runner,findings})),
+      [{tool:"semgrep",runner:"registered",findings:1}]);
+    const oldDigest = hashContent(stableStringify({acquisition,results:[report],selection}));
+    assert.equal(ordinary.input_sha256,oldDigest);
+    const oldReceipt = {input_sha256:oldDigest,decisions:[{tool:"semgrep",action:"accept",reason:"Measured.",coverage:"Fixture scope."}],unresolved:[]};
+    assert.deepEqual(currentAnalyzerCalibration(oldReceipt,ordinary),oldReceipt);
+
+    const lookalike = {...bundle,external_analyzer_results:[report,{tool:"syntax_resolution_executor",results:[],tool_statuses:[registered]}]};
+    assert.equal(analyzerCalibrationRequest(lookalike,selection).tools.length,1);
+    const syntax = {...bundle,syntax_resolution_status:{tool_statuses:[{...registered,version:"actual host"}]}};
+    const separate = analyzerCalibrationRequest(syntax,{...selection,additional_checks:[supplemental("semgrep")]});
+    assert.deepEqual(separate.tools.map(({runner,status,version,findings})=>({runner,status,version,findings})),[
+      {runner:"host",status:"success",version:"actual host",findings:0},
+      {runner:"host",status:"not_resolved",version:undefined,findings:0},
+      {runner:"registered",status:"success",version:"registered",findings:1},
+    ]);
+  }
+});
+
+test("colliding scopes require independent calibration in the active obligation and coverage gaps", async t => {
+  const { analyzerCalibrationRequest, currentAnalyzerCalibration, readAnalyzerCoverageGaps } =
+    await load("audit/orchestrator/analyzerCalibration.js");
+  const { buildAuditObligations } = await load("audit/cli/nextStepHelpers.js");
+  const { hashContent, stableStringify } = await load("shared/index.js");
+  const dir = await mkdtemp(join(tmpdir(),"audit-calibration-evidence-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const input_sha256 = "a".repeat(64);
+  const registered = {tool:"semgrep",status:"success",resolved:true,version:"registered"};
+  const acquired = {enabled:true,tool_statuses:[registered],codebase_memory:{status:"success"}};
+  const bundle = {external_analyzer_acquisition:acquired};
+  const selection = {input_sha256,decisions:[{tool:"semgrep",action:"run",reason:"Applicable."}],
+    additional_checks:[supplemental("semgrep")],gaps:["Explicit uncovered scope."]};
+  const oldDigest = hashContent(stableStringify({acquisition:acquired,selection}));
+  const receipt = (digest, decisions) => ({input_sha256:digest,decisions,unresolved:[]});
+  const accept = tool => ({tool,action:"accept",reason:"Measured.",coverage:"Fixture scope."});
+  const registeredAndIndexer = [accept("semgrep"),accept("codebase-memory-mcp")];
+  const old = receipt(oldDigest,registeredAndIndexer);
+  const request = analyzerCalibrationRequest(bundle,selection);
+  const host = request.tools.find(row=>row.runner==="host");
+  assert.equal(request.tools.length,3);
+  assert.match(host.tool,/semgrep.*supplemental/);
+  assert.equal(host.requestedScope,"src/only.js");
+  assert.equal(host.status,"not_resolved");
+  assert.equal(request.tools.find(row=>row.runner==="registered").requestedScope,undefined);
+  assert.notEqual(request.input_sha256,oldDigest);
+  assert.equal(currentAnalyzerCalibration(old,request),undefined);
+  assert.equal(currentAnalyzerCalibration(receipt(request.input_sha256,registeredAndIndexer),request),undefined);
+  assert.equal(currentAnalyzerCalibration(receipt(request.input_sha256,[...registeredAndIndexer,accept(host.tool)]),request),undefined);
+  const measured = row => ({...accept(row.tool),measurement:{
+    attempt_sha256:row.measurementAttempt,outcome:"complete",evidence:"Fixture invocation output.",
+  }});
+  const correct = receipt(request.input_sha256,[...registeredAndIndexer,measured(host)]);
+  assert.deepEqual(currentAnalyzerCalibration(correct,request),correct);
+  const inputs = {selection,receipt:old};
+  const obligation = buildAuditObligations(inputs).find(row=>row.id==="analyzer_calibration_current");
+  assert.equal(obligation.derive(bundle),"missing");
+  assert.equal(obligation.derive({...bundle,audit_state:{status:"complete"}}),"satisfied");
+  await writeFile(join(dir,"analyzer-selection.json"),JSON.stringify(selection));
+  await writeFile(join(dir,"analyzer-calibration.json"),JSON.stringify(old));
+  assert.deepEqual(await readAnalyzerCoverageGaps(dir,bundle),[]);
+  inputs.receipt = correct;
+  assert.equal(obligation.derive(bundle),"satisfied");
+  await writeFile(join(dir,"analyzer-calibration.json"),JSON.stringify(correct));
+  assert.deepEqual(await readAnalyzerCoverageGaps(dir,bundle),selection.gaps);
+
+  const changed = {...selection,additional_checks:[supplemental("semgrep","src/different.js")]};
+  const changedRequest = analyzerCalibrationRequest(bundle,changed);
+  assert.equal(currentAnalyzerCalibration({...correct,input_sha256:changedRequest.input_sha256},changedRequest),undefined);
+  const unique = {...selection,additional_checks:[supplemental("separately scoped check")]};
+  const uniqueRequest = analyzerCalibrationRequest(bundle,unique);
+  assert.equal(uniqueRequest.input_sha256,hashContent(stableStringify({acquisition:acquired,selection:unique})));
+  const uniqueHost = uniqueRequest.tools.find(row=>row.runner==="host");
+  assert.equal(uniqueHost.tool,"separately scoped check");
+  assert.equal(currentAnalyzerCalibration(receipt(uniqueRequest.input_sha256,[...registeredAndIndexer,accept(uniqueHost.tool)]),uniqueRequest),undefined);
+  assert.ok(currentAnalyzerCalibration(receipt(uniqueRequest.input_sha256,[...registeredAndIndexer,measured(uniqueHost)]),uniqueRequest));
+
+  const measuredBundle = {...bundle,syntax_resolution_status:{tool_statuses:[
+    {...registered,version:"host"},
+    {...registered,tool:host.tool,version:"explicit prior host"},
+    {...registered,tool:"codebase-memory-mcp",version:"separate recorded host"},
+  ]}};
+  const withExplicit = {...selection,additional_checks:[...selection.additional_checks,supplemental(host.tool,"src/explicit.js")]};
+  const occupied = analyzerCalibrationRequest(measuredBundle,withExplicit);
+  assert.equal(new Set(occupied.tools.map(row=>row.tool)).size,occupied.tools.length);
+  assert.equal(occupied.tools.find(row=>row.runner==="registered").version,"registered");
+  assert.equal(occupied.tools.find(row=>row.runner==="indexer").tool,"codebase-memory-mcp");
+  assert.equal(occupied.tools.find(row=>row.version==="host").runner,"host");
+  assert.equal(occupied.tools.find(row=>row.version==="separate recorded host").runner,"host");
+  assert.equal(occupied.tools.find(row=>row.tool===host.tool).version,"explicit prior host");
+  const split = occupied.tools.find(row=>row.requestedScope==="src/only.js");
+  assert.notEqual(split.tool,host.tool);
+  assert.equal(split.status,"not_resolved");
+  assert.equal(split.version,undefined);
+  assert.notEqual(split.measurementAttempt,host.measurementAttempt);
+});
+
+test("resumed external acquisition reuses a previously accepted legacy selection, not the same incoming answer", async t => {
+  const root = await mkdtemp(join(await realpath(tmpdir()),"audit-legacy-selection-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const { persistAnalyzerSettings } = await load("shared/analyzerPolicy.js");
+  const { EXTERNAL_ANALYZER_CANDIDATES } = await load("shared/index.js");
+  await persistAnalyzerSettings(root,Object.fromEntries([...EXTERNAL_ANALYZER_CANDIDATES.map(row=>row.id),
+    "typescript","python","css","html","sql"].map(id=>[id,"skip"])));
+  await mkdir(join(root,"src"));
+  await writeFile(join(root,"src/value.ts"),"export function total(a: number,b: number) { return a+b; }\n");
+  await writeFile(join(root,"src/app.ts"),"import {total} from './value.js';\nexport const price=total(2,3);\n");
+  const env = {...process.env,PATH:[dirname(process.execPath),...(process.env.SystemRoot?[join(process.env.SystemRoot,"System32")]:[])].join(delimiter),
+    AUDIT_CODE_STATE_DIR:join(root,"state")};
+  delete env.AUDIT_TOOLS_CBM_BIN;
+  const next = async () => JSON.parse((await promisify(execFile)(process.execPath,
+    [join(checkout,"audit-code.mjs"),"next-step","--root",root],{cwd:root,env,windowsHide:true,timeout:15000})).stdout);
+  const first = await next();
+  assert.equal(first.step_kind,"functional_preflight");
+  const save = (path,value) => writeFile(path,JSON.stringify(value));
+  await save(first.artifact_paths.functional_preflight,{
+    contract_version:"audit-functional-preflight/v1",run_id:first.run_id,repository_root:root,
+    source_inspection:{available:true,evidence:"export function total(a: number,b: number) { return a+b; }"},
+    relationship_inspection:{available:true,evidence:"import {total} from './value.js';"},decision:"ready",
+  });
+  const intake = await next();
+  assert.equal(intake.step_kind,"analyzer_selection",await readFile(intake.prompt_path,"utf8"));
+  const prompt = await readFile(intake.prompt_path,"utf8");
+  assert.match(prompt,/unique descriptive label/);
+  const input_sha256 = prompt.match(/"input_sha256": "([0-9a-f]{64})"/)?.[1];
+  assert.ok(input_sha256);
+  const scope = "src/value.ts only";
+  const legacy = {input_sha256,decisions:[],additional_checks:[supplemental("semgrep",scope)],gaps:[]};
+  const stored = join(dirname(intake.artifact_paths.repo_manifest),"analyzer-selection.json");
+  await save(intake.artifact_paths.analyzer_selection,legacy);
+  const rejected = await next();
+  assert.equal(rejected.step_kind,"analyzer_selection");
+  await assert.rejects(readFile(stored,"utf8"),{code:"ENOENT"});
+  for (const invalid of [{...legacy,input_sha256:"0".repeat(64)},
+    {...legacy,additional_checks:[supplemental("semgrep"," ")]}]) {
+    await save(stored,invalid);
+    assert.equal((await next()).step_kind,"analyzer_selection");
+  }
+  await save(stored,legacy);
+  const resumed = await next();
+  assert.equal(resumed.step_kind,"analyzer_calibration");
+  const calibration = await readFile(resumed.prompt_path,"utf8");
+  assert.match(calibration,/semgrep \(supplemental host check\)/);
+  assert.match(calibration,/src\/value\.ts only/);
+  assert.match(calibration,/codebase-memory-mcp/);
+  const acquisition = JSON.parse(await readFile(resumed.artifact_paths.analyzer_acquisition,"utf8"));
+  assert.ok(acquisition.tool_statuses.every(row=>row.status==="skipped"));
+  assert.equal(acquisition.codebase_memory.status,"not_resolved");
+  assert.deepEqual(JSON.parse(await readFile(stored,"utf8")),legacy);
 });
 
 test("an admitted review is replayable but is not silently replaced", async () => {

@@ -1,5 +1,5 @@
 import { parseReviewSubmissionEnvelope, ReviewRequirementSchema } from "../../shared/types/reviewIndependence.js";
-// sites-pinned: tests/audit/next-step-helpers.test.ts, tests/audit/charter-emit-order.test.ts, tests/audit/executor-registry-sync.test.ts, tests/audit/pipeline-integration.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 /**
  * The audit draw of the shared submission core: how a GATE lane's bound path is
  * computed, and where the expected-set / ledger for those lanes are persisted.
@@ -444,9 +444,9 @@ export async function recordExpectedLanes(
  *
  * Called from the ONE materializing boundary, from the caller's whole lane list
  * — on the other side of the `expected !== false` filter, which is untouched.
- * Deduped per submission id so a re-emitted round (the K-of-N resume path
- * rewrites a still-pending lane's prompt on every call) records the dispatch
- * once rather than once per poll.
+ * A re-emitted lane is recorded once, not once per poll. The conceptual gate
+ * reuses its artifact across rounds, so its accounting identity is separate
+ * from the stable submission ID used for admission and expectations.
  */
 export async function recordDispatchedLanes(
   artifactsDir: string,
@@ -457,22 +457,44 @@ export async function recordDispatchedLanes(
 ): Promise<void> {
   if (lanes.length === 0) return;
   const events = await readSubmissionLedger(artifactsDir);
-  const alreadyDispatched = new Set(events.filter(event => event.kind === "dispatched").map(event => event.submission_id));
-  const currentBindings = new Map(events.filter(event => event.kind === "prompt_bound").map(event => [event.submission_id, `${event.prompt_sha256}:${event.review_requirement}`]));
+  const alreadyDispatched = new Set(events.filter(event => event.kind === "dispatched").map(event => event.delivery_observation_id ?? event.submission_id));
+  const currentBindings = new Map(events.filter(event => event.kind === "prompt_bound").map(event => [event.submission_id, event.delivery_observation_id ?? `${event.prompt_sha256}:${event.review_requirement}`]));
   for (const lane of lanes) {
     const submissionId = laneSubmissionId(lane, runId);
-    const common = { contract_version: SUBMISSION_LEDGER_EVENT_CONTRACT_VERSION, run_id: runId, submission_id: submissionId, lane, ...(roundId === undefined ? {} : { round_id: roundId }), recorded_at: new Date().toISOString() };
-    if (!alreadyDispatched.has(submissionId)) {
-      alreadyDispatched.add(submissionId);
+    const binding = bindings?.get(lane);
+    const deliveryId = lane === GATE_LANES.design_review_conceptual && binding
+      ? hashContent(JSON.stringify([submissionId, roundId ?? null, binding.promptSha256, binding.reviewRequirement]))
+      : undefined;
+    const common = { contract_version: SUBMISSION_LEDGER_EVENT_CONTRACT_VERSION, run_id: runId, submission_id: submissionId, lane, ...(roundId === undefined ? {} : { round_id: roundId }), ...(deliveryId === undefined ? {} : { delivery_observation_id: deliveryId }), recorded_at: new Date().toISOString() };
+    const dispatchKey = deliveryId ?? submissionId;
+    if (!alreadyDispatched.has(dispatchKey)) {
+      alreadyDispatched.add(dispatchKey);
       await appendSubmissionEvent(artifactsDir, { ...common, kind: "dispatched" });
     }
-    const binding = bindings?.get(lane);
-    const key = `${binding?.promptSha256}:${binding?.reviewRequirement}`;
+    const key = deliveryId ?? `${binding?.promptSha256}:${binding?.reviewRequirement}`;
     if (binding && currentBindings.get(submissionId) !== key) {
       currentBindings.set(submissionId, key);
       await appendSubmissionEvent(artifactsDir, { ...common, kind: "prompt_bound", prompt_sha256: binding.promptSha256, prompt_path: binding.promptPath, review_requirement: binding.reviewRequirement });
     }
   }
+}
+
+/** Resolve an accounting ID from the current authority's exact digest, never from the result path. */
+export async function conceptualDeliveryObservationId(
+  artifactsDir: string,
+  promptSha256: string,
+  reviewRequirement: string,
+): Promise<string | undefined> {
+  const submissionId = laneSubmissionId(GATE_LANES.design_review_conceptual);
+  const events = await readSubmissionLedger(artifactsDir);
+  const bindings = events.filter(event =>
+    event.kind === "prompt_bound" && event.submission_id === submissionId &&
+    event.prompt_sha256 === promptSha256 && event.review_requirement === reviewRequirement);
+  const rounds = new Set(bindings.map(event => event.round_id));
+  const exactIds = new Set(bindings.flatMap(event => event.delivery_observation_id ? [event.delivery_observation_id] : []));
+  // Legacy re-polls can restate the same round with an exact key. More than one
+  // matching round or exact ID would make the result ambiguous.
+  return rounds.size === 1 && exactIds.size === 1 ? [...exactIds][0] : undefined;
 }
 
 /** What the bytes at a lane's bound path say it delivered. */
@@ -549,7 +571,9 @@ export async function closeDispatchedLaneOutcomes(
   }
   for (const lane of params.lanes) {
     const submissionId = laneSubmissionId(lane, runId);
-    if (!dispatched.has(submissionId) || terminated.has(submissionId)) continue;
+    // Only staged ingestion can attribute the reusable conceptual result to
+    // an exact binding. This raw observer is for the round-specific lanes.
+    if (lane === GATE_LANES.design_review_conceptual || !dispatched.has(submissionId) || terminated.has(submissionId)) continue;
     terminated.add(submissionId);
     await appendSubmissionEvent(artifactsDir, {
       contract_version: SUBMISSION_LEDGER_EVENT_CONTRACT_VERSION,
@@ -615,13 +639,13 @@ export function renderLaneShortfallLines(
 export async function recordLaneOutcome(
   artifactsDir: string,
   lane: string,
-  outcome:
+  outcome: { readonly deliveryObservationId?: string } & (
     | { readonly kind: "accepted"; readonly message?: string; readonly acceptanceId?: string }
     | {
         readonly kind: "rejected";
         readonly issueCode: SubmissionIssueCode;
         readonly message: string;
-      },
+      }),
   history?: SubmissionIngestHistory,
 ): Promise<void> {
   // ONE derivation of the scope: the id and the event's run field are the same
@@ -647,6 +671,8 @@ export async function recordLaneOutcome(
       submission_id: submissionId,
       lane,
       kind: outcome.kind,
+      ...(lane === GATE_LANES.design_review_conceptual
+        ? { delivery_observation_id: outcome.deliveryObservationId ?? null } : {}),
       ...(outcome.kind === "rejected"
         ? { issue_code: outcome.issueCode, message: outcome.message }
         : {}),

@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/host-handoff-corroboration-obligations.test.ts
+// sites-pinned: tests/plan-authority.test.mjs
 import type { ConformanceReviewIssueCode, RemediationHostResult, RemediationHostDecision, RemediationHostWorkItem } from "./hostContracts.js";
 import { readSubmissionDocument } from "../../../shared/submission/submissionClassifier.js";
 import { join, resolve } from "node:path";
@@ -29,8 +29,13 @@ export function parseConformanceResponse(value: unknown, binding: string) {
 }
 
 export function conformanceObligationsMatch(review: { obligations: readonly { obligation_id: string }[] }, expected: readonly string[]): boolean {
-  const ids = review.obligations.map(entry => entry.obligation_id);
-  return ids.length === new Set(ids).size && ids.length === expected.length && ids.every(id => expected.includes(id));
+  return conformanceObligationIdsMatch(review.obligations.map(entry => entry.obligation_id), expected);
+}
+
+/** Obligation identity is exact membership, not the order used by a producer. */
+export function conformanceObligationIdsMatch(ids: unknown, expected: readonly string[]): boolean {
+  return Array.isArray(ids) && ids.length === new Set(ids).size &&
+    ids.length === expected.length && ids.every(id => typeof id === "string" && expected.includes(id));
 }
 
 export function conformanceSubjectsDir(artifactsDir: string): string {

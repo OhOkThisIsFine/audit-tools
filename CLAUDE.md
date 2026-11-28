@@ -115,7 +115,10 @@ Synthesis emits `audit-findings.json` (machine contract); `audit-report.md` is i
 
 **Schemas** (`schemas/`): `AuditResult` contract (`schemas/audit_result.schema.json`) — `task_id`, `unit_id`, `pass_id`, `lens` must match assigned task; `file_coverage[].total_lines` must match actual line counts.
 
-**Lenses:** the eleven-lens vocabulary is single-sourced in `src/shared/types/lens.ts` (`LensSchema`) — read it there, never from a copy.
+**Scope confirmation lenses:** the [checkpoint renderer](src/audit/cli/confirmIntentStep.ts)
+uses `BUILT_IN_REVIEW_LENSES` from [reviewQuestion.ts](src/shared/types/reviewQuestion.ts).
+`ReviewLensSchema` in that file validates the checkpoint's built-in IDs and `custom:<slug>` IDs.
+The separate shared [LensSchema](src/shared/types/lens.ts) is not the checkpoint vocabulary.
 
 ## remediate-code architecture
 

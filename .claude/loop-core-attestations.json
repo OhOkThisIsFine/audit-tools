@@ -264,6 +264,30 @@
         "src/shared/submission/submissionLedger.ts": "0221f60ef5945609fa7959d80815de757d6078ef"
       }
     },
+    "25937b59112c3661": {
+      "reviewed_by": "dot + independent conformance reviewers",
+      "attester_class": "agent",
+      "checked": "Independent source reviews checked stale question publications before any metadata probes and distinguished direct acceptance from historical refusals; checked judge rounds and receipt replay, legacy ambiguity and stable admission identity; caught and corrected a phantom host obligation and duplicate registered-result credit, then verified ordinary receipt compatibility; checked both archived obligation membership paths. The new two-writer regression failed on the pre-fix build and passed with the fix while rejecting missing, duplicate, substituted and extra IDs. Release source is identical to the reviewed candidate except test-pin comments and version metadata.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "9847711dcde1fe7ad9f828dfb9d7506f23a0d398",
+        "ran_at": "2026-11-28T23:55:39.753Z"
+      },
+      "attested_at": "2026-11-28T23:55:52.250Z",
+      "vouches": {
+        "src/audit/cli/dispatch/hostHandoff.ts": "acf057022d9d9e335a011c19af7752c8d379fd79",
+        "src/audit/cli/foldTransaction.ts": "da97d17ef11deeec1bf957cd617584a4c152dacd",
+        "src/audit/cli/laneSubmissions.ts": "df18c65977991527ccd373ec0557e8ec8b00594a",
+        "src/audit/cli/nextStepCommand.ts": "6e88afe3630a016813a4956aa1d95f674bb58d86",
+        "src/audit/cli/nextStepHelpers.ts": "a57f564b407dfbfba0ae8943ee6b42407257e348",
+        "src/audit/orchestrator/analyzerCalibration.ts": "f935b1daced6947dadfefdab3251f3e49463cac1",
+        "src/audit/orchestrator/analyzerSelection.ts": "65231e9588cc5a7807e16f7e1632d22d2e5c6e79",
+        "src/remediate/steps/dispatch/contractConformanceReview.ts": "8cae7b208b1cb307c593505d933580b4ee539e14",
+        "src/shared/submission/submissionLedger.ts": "b9143a5ecd46e4db9338f9ea6c3ede8815f9a786"
+      }
+    },
     "380a3e547fdf760b": {
       "reviewed_by": "audit-tools-independent-security-review-v0579",
       "attester_class": "agent",
@@ -1091,7 +1115,7 @@
       "review": "05f8b80e6a4a4b67"
     },
     "src/audit/cli/dispatch/hostHandoff.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "25937b59112c3661"
     },
     "src/audit/cli/dispatch/questionReviewAcceptance.ts": {
       "review": "05f8b80e6a4a4b67"
@@ -1100,19 +1124,19 @@
       "review": "d9632808536dd1ea"
     },
     "src/audit/cli/foldTransaction.ts": {
-      "review": "125df8465e603407"
+      "review": "25937b59112c3661"
     },
     "src/audit/cli/laneSubmissions.ts": {
-      "review": "d9632808536dd1ea"
+      "review": "25937b59112c3661"
     },
     "src/audit/cli/laneValidators.ts": {
       "review": "a712756e4b77a26a"
     },
     "src/audit/cli/nextStepCommand.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "25937b59112c3661"
     },
     "src/audit/cli/nextStepHelpers.ts": {
-      "review": "125df8465e603407"
+      "review": "25937b59112c3661"
     },
     "src/audit/cli/prompts.ts": {
       "review": "a712756e4b77a26a"
@@ -1145,10 +1169,10 @@
       "review": "aca87556da5ba611"
     },
     "src/audit/orchestrator/analyzerCalibration.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "25937b59112c3661"
     },
     "src/audit/orchestrator/analyzerSelection.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "25937b59112c3661"
     },
     "src/audit/orchestrator/artifactMetadata.ts": {
       "review": "e36223304299f9c6"
@@ -1376,7 +1400,7 @@
       "review": "05f8b80e6a4a4b67"
     },
     "src/remediate/steps/dispatch/contractConformanceReview.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "25937b59112c3661"
     },
     "src/remediate/steps/dispatch/hostContracts.ts": {
       "review": "e27b7c336e51764b"
@@ -1448,7 +1472,7 @@
       "review": "0c6c1b84455cdb39"
     },
     "src/shared/submission/submissionLedger.ts": {
-      "review": "125df8465e603407"
+      "review": "25937b59112c3661"
     },
     "src/shared/submission/submissionScan.ts": {
       "review": "e501ffc69df5ac27"

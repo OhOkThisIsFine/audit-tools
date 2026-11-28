@@ -68,33 +68,47 @@ async function questionHandoff(artifactsDir: string, plan: ReviewPlan, runId: st
         step.status !== "ready" || !boundPath ||
         resolve(step.artifacts_dir) !== resolve(artifactsDir)) return { state: "stale" };
     const boundary = { root: step.repo_root, artifactsDir, runId };
-    const issued = await inspectAuditQuestionHandoff(boundary);
+    // Deriving the full-file plan reads the ledger itself. Do that outside
+    // the handoff inspection lock, then validate the final publication there.
+    const workload = await readAuditQuestionWorkload(boundary);
     let effectivePlan = plan;
-    if (issued.questions.some(question => question.question_id.startsWith(FILE_INSPECTION_PREFIX))) {
+    if (workload.work_items.some(({ binding }) => binding.question.question_id.startsWith(FILE_INSPECTION_PREFIX))) {
       const bundle = await loadBundle();
-      const workload = await readAuditQuestionWorkload(boundary);
       const sourceRoot = await readRunSourceRoot(step.repo_root, artifactsDir);
       const cycle = await deriveQuestionCycleUnlocked({ ...boundary, bundle, sourceRoot,
         readOnlyRunId: runId, verifiedSourceFiles: workload.source_files });
       effectivePlan = cycle.effectivePlan;
     }
     const revisions = new Map(effectivePlan.questions.map(question => [question.question_id, question.revision_id]));
-    if (resolve(issued.path) !== resolve(boundPath) || issued.stale || issued.questions.some(question =>
-      question.snapshot_id !== plan.snapshot_id || revisions.get(question.question_id) !== question.revision_id
-    ) || step.progress?.pending_tasks !== issued.questions.length) return { state: "stale" };
+    const issued = await inspectAuditQuestionHandoff({
+      ...boundary, expectedWorkloadPath: boundPath, expectedQuestionCount: step.progress?.pending_tasks,
+      isCurrentQuestion: question => question.snapshot_id === plan.snapshot_id &&
+        revisions.get(question.question_id) === question.revision_id,
+    });
+    if (issued.stale) return { state: "stale" };
 
-    const rejectedAtPublication = step.progress.rejected_tasks;
+    const rejectedAtPublication = step.progress?.rejected_tasks;
+    const { saved, missing, unavailable } = issued.readiness;
+    const allSaved = issued.pending > 0 && saved === issued.pending;
+    const counts = `${saved} saved but unaccepted, ${missing} confirmed missing, ${unavailable} unusable or unavailable.`;
     // Acceptance can advance after publication. The old count and summary
     // cannot tell us which of the currently pending answers need correction.
     return {
-      state: "current", action: issued.pending === 0 ? "continue" : "await_results",
+      state: "current", action: issued.pending === 0 || (!alongsideChallenge && allSaved) ? "continue" : "await_results",
       workload_path: boundPath, pending_answers: issued.pending,
+      saved_answers: saved, missing_answers: missing, unavailable_answers: unavailable,
       ...(rejectedAtPublication === undefined ? {} : { previous_publication_rejections: rejectedAtPublication }),
       summary: issued.pending === 0
         ? alongsideChallenge
           ? "Issued answers are accepted. The published systemic challenge is a separate lane."
           : "Issued answers are accepted. Run next-step to continue."
-        : "Waiting for " + issued.pending + (issued.pending === 1 ? " question answer." : " question answers."),
+        : unavailable
+          ? counts + " Check the issued answer destinations."
+          : allSaved
+            ? counts + (alongsideChallenge
+              ? " The published systemic challenge is a separate lane."
+              : " Run next-step to accept the answers or diagnose any invalid files.")
+            : counts + " Waiting for the missing question answers.",
     };
   } catch {
     return { state: "unavailable" };

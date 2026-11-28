@@ -1,7 +1,8 @@
 import test from "node:test";
+import { syncBuiltinESMExports } from "node:module";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, readdir, realpath, rename, stat, symlink, writeFile } from "node:fs/promises";
-import { tmpdir, userInfo } from "node:os";
+import fs, { mkdir, mkdtemp, rm, readdir, realpath, rename, stat, symlink, writeFile } from "node:fs/promises";
+import os, { tmpdir, userInfo } from "node:os";
 import { join, toNamespacedPath } from "node:path";
 import { createHash } from "node:crypto";
 import { fork } from "node:child_process";
@@ -81,6 +82,64 @@ async function temp(t) {
   t.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
+// Fault the native storage probe for one physical path in a child only.
+async function refuseStorage(path) {
+  if (process.platform === "linux") {
+    const statfs = fs.statfs;
+    test.mock.method(fs, "statfs", async checked =>
+      checked === path ? { type: 0x794c7630 } : statfs(checked));
+    syncBuiltinESMExports();
+    return /Unsupported filesystem/;
+  }
+  const { default: koffi } = await import("koffi");
+  const load = koffi.load;
+  const probe = process.platform === "win32" ? "GetVolumePathNameW" : "getattrlist";
+  const nativePath = process.platform === "win32" ? toNamespacedPath(path) : path;
+  test.mock.method(koffi, "load", name => {
+    const library = load(name);
+    const func = library.func.bind(library);
+    return { func(...args) {
+      const native = func(...args);
+      if (!args[0].includes(probe)) return native;
+      return (checked, ...rest) => checked === nativePath
+        ? (process.platform === "win32" ? 0 : -1) : native(checked, ...rest);
+    } };
+  });
+  return new RegExp(probe + " failed");
+}
+async function qualificationFixture(mode, root) {
+  const physical = await realpath(root);
+  const home = join(physical, "account");
+  const other = join(physical, "ignored-home");
+  const destinationParent = join(physical, "artifacts");
+  const destination = join(destinationParent, "new", "state.json");
+  const account = userInfo();
+  await Promise.all([home, other, destinationParent].map(path => mkdir(path, { mode: 0o700 })));
+  process.env.HOME = other;
+  process.env.USERPROFILE = other;
+  const guardRefused = mode === "qualification-guard";
+  if (guardRefused) {
+    test.mock.method(os, "userInfo", () => ({ ...account, homedir: home }));
+    syncBuiltinESMExports();
+  }
+  const finalParent = mode === "qualification-final-parent";
+  const checked = guardRefused ? home : finalParent ? join(destinationParent, "new") : destinationParent;
+  const reason = await refuseStorage(checked);
+  assert.equal(await store(destination).read(), 0);
+  await assert.rejects(store(destination).mutate(() => assert.fail("entered mutation")), error => {
+    assert.ok(error.message.includes(checked), error.message);
+    assert.match(error.message, reason);
+    assert.match(error.message, /supported backing storage/);
+    assert.match(error.message, guardRefused ? /account-home guard.*HOME does not redirect/ : /authoritative destination/);
+    assert.match(error.cause.message, reason);
+    return true;
+  });
+  if (finalParent) assert.deepEqual(await readdir(checked), []);
+  else assert.deepEqual(await readdir(destinationParent), []);
+  assert.deepEqual(await readdir(other), []);
+  if (guardRefused) assert.deepEqual(await readdir(home), []);
+  assert.equal(await store(destination).read(), 0);
+}
 if (process.env.AUDIT_JSON_FIXTURE_CHILD === "1") {
   const [mode, path] = process.argv.slice(2);
   const tell = message => new Promise((resolve, reject) => process.send(message, e => e ? reject(e) : resolve()));
@@ -92,6 +151,8 @@ if (process.env.AUDIT_JSON_FIXTURE_CHILD === "1") {
         await once(process, "message");
         return current + 1;
       });
+    } else if (mode.startsWith("qualification-")) {
+      await qualificationFixture(mode, path);
     } else if (mode === "replace") {
       await tell("started");
       await store(path).replace(4);
@@ -121,6 +182,13 @@ if (process.env.AUDIT_JSON_FIXTURE_CHILD === "1") {
     assert.equal(await b.receive(), "committed");
     assert.equal(await store(dest).read(), 4);
   });
+
+  for (const role of ["guard", "destination", "final-parent"]) {
+    test("qualification refuses unsupported " + role + " before publication", async t => {
+      const dir = await temp(t);
+      assert.equal(await worker(t, "qualification-" + role, dir).receive(), "committed");
+    });
+  }
 
   test("local nesting, alias, timeout, no-op and exception release", { timeout: 10_000 }, async t => {
     const dir = await temp(t);

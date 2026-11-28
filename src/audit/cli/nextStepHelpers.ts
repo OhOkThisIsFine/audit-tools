@@ -8,6 +8,7 @@ import { assertNoPendingFoldReceipt, hasPendingFoldReceipt } from "../io/foldRec
 import { assertQualifiedReviewObligation, assertQualifiedReviewStillCurrent, deriveQuestionCycleUnlocked } from "./questionReviewCycle.js";
 import { publishAuditEvidenceGraph, publishAuditQuestionWorkload } from "./dispatch/hostHandoff.js";
 import type { SpawnDeadline } from "../../shared/tooling/exec.js";
+import { readAuditReviewBinding } from "./auditReviewBindings.js";
 import { designReviewInputRevision } from "../orchestrator/designReviewProjection.js";
 import { decodeAuditReviewSubmission, readAuditReviewSubmission, currentAuditReviewInputRevision, auditLaneReviewRequirement, type CurrentReviewInputRevision } from "./reviewSubmission.js";
 /**
@@ -183,6 +184,7 @@ import {
   charterExtractionLane,
   charterExtractionPacketFilename,
   closeDispatchedLaneOutcomes,
+  conceptualDeliveryObservationId,
   laneSubmissionPath,
   laneSubmissionId,
   recordLaneOutcome,
@@ -228,7 +230,20 @@ export async function tryConsumeSubmission<T>(
     if (stagedResult.status === "absent") return { status: "absent" };
     const { stagingPath, contentHash } = stagedResult.staged;
     try {
-      const decoded = await decodeAuditReviewSubmission(artifactsDir, lane, await readJsonFile<unknown>(stagingPath), currentInputRevision);
+      const raw = await readJsonFile<unknown>(stagingPath);
+      const decoded = await decodeAuditReviewSubmission(artifactsDir, lane, raw, currentInputRevision);
+      if (lane === GATE_LANES.design_review_conceptual) {
+        // A refusal can be attributed only if its envelope names the current
+        // authoritative binding. Do not infer it from the reused result path.
+        const requirement = auditLaneReviewRequirement(lane);
+        let digest = decoded.ok ? decoded.prompt_sha256 : undefined;
+        if (!decoded.ok && isRecord(raw) && raw.contract_version === "review-submission/v1" && typeof raw.prompt_sha256 === "string") {
+          // Additional bookkeeping must not interfere with the refusal itself.
+          const binding = await readAuditReviewBinding(artifactsDir, lane).catch(() => undefined);
+          if (binding?.requirement === requirement && raw.prompt_sha256 === binding.promptSha256) digest = binding.promptSha256;
+        }
+        if (digest !== undefined) stagedResult.staged.deliveryObservationId = await conceptualDeliveryObservationId(artifactsDir, digest, requirement);
+      }
       if (!decoded.ok) return { status: "malformed", path: stagingPath, reason: decoded.issue, issueCode: "submission_contract_invalid" };
       return { status: "ok", value: decoded.result as T, path: stagingPath, contentHash };
     } catch (error) {
@@ -900,6 +915,10 @@ type ConsumeArraySubmissionResult<T> =
  * caller, which records it on `rejected_submissions`. Two spellings would make
  * the notice the host reads disagree with the record the run keeps.
  */
+function stagedDeliveryObservationId(tx: FoldTransaction | undefined, path: string): string | undefined {
+  return tx?.staged.find(staged => staged.stagingPath === path)?.deliveryObservationId;
+}
+
 function describeSubmissionFailure(error: ZodError | string): string {
   return typeof error === "string" ? error : describeZodIssues(error);
 }
@@ -923,6 +942,7 @@ async function quarantineMisshapedSubmission(
   error: ZodError | string,
   options?: {
     includeRepairSource?: boolean;
+    deliveryObservationId?: string;
     /**
      * Override the classification a bare string reason otherwise implies. A
      * string used to mean "the bytes were not JSON at all"; the item-contract
@@ -945,6 +965,7 @@ async function quarantineMisshapedSubmission(
     issueCode:
       options?.issueCode ??
       (typeof error === "string" ? "submission_malformed" : "submission_contract_invalid"),
+    deliveryObservationId: options?.deliveryObservationId,
     message: reason + quarantineSurvivalNote(quarantine) +
       (options?.includeRepairSource && quarantine.quarantinePath
         ? `\nRepair the existing findings from ${quarantine.quarantinePath}; retain their substance and correct the reported contract failures.`
@@ -1003,6 +1024,7 @@ export async function consumeArraySubmission<T>(
     await recordLaneOutcome(artifactsDir, lane, {
       kind: "rejected",
       issueCode: incoming.issueCode ?? "submission_malformed",
+      deliveryObservationId: stagedDeliveryObservationId(tx, incoming.path),
       message: incoming.reason + quarantineSurvivalNote(quarantine),
     });
     return {
@@ -1022,7 +1044,7 @@ export async function consumeArraySubmission<T>(
         path,
         lane,
         parsed.reason,
-        { includeRepairSource: true, issueCode: "submission_contract_invalid" },
+        { includeRepairSource: true, issueCode: "submission_contract_invalid", deliveryObservationId: stagedDeliveryObservationId(tx, path) },
       );
       return { status: "quarantined", quarantinePath, lane, reason: parsed.reason };
     }
@@ -1035,6 +1057,7 @@ export async function consumeArraySubmission<T>(
   await recordLaneOutcome(artifactsDir, lane, {
     kind: "rejected",
     issueCode: "submission_contract_invalid",
+    deliveryObservationId: stagedDeliveryObservationId(tx, path),
     message: unwrapped.reason + quarantineSurvivalNote(quarantine),
   });
   return {
@@ -1086,6 +1109,7 @@ export async function consumeObjectSubmission(
     await recordLaneOutcome(artifactsDir, lane, {
       kind: "rejected",
       issueCode: incoming.issueCode ?? "submission_malformed",
+      deliveryObservationId: stagedDeliveryObservationId(tx, incoming.path),
       message: incoming.reason + quarantineSurvivalNote(quarantine),
     });
     return {
@@ -1108,6 +1132,7 @@ export async function consumeObjectSubmission(
   await recordLaneOutcome(artifactsDir, lane, {
     kind: "rejected",
     issueCode: "submission_contract_invalid",
+    deliveryObservationId: stagedDeliveryObservationId(tx, path),
     message: reason + quarantineSurvivalNote(quarantine),
   });
   return {
@@ -1172,6 +1197,7 @@ async function consumeConceptualSubmission(
   if (incoming.status === "quarantined") {
     return { ...incoming, lane };
   }
+  const delivery = { deliveryObservationId: stagedDeliveryObservationId(tx, incoming.path) };
   // BEFORE the schema parse, deliberately. The schema omits
   // `verification_status` from every submitted finding, so a supplied value is
   // stripped SILENTLY by the parse below — and the check that names the field
@@ -1186,6 +1212,7 @@ async function consumeConceptualSubmission(
       incoming.path,
       lane,
       suppliedStatus,
+      delivery,
     );
     return {
       status: "quarantined",
@@ -1201,6 +1228,7 @@ async function consumeConceptualSubmission(
       incoming.path,
       lane,
       parsed.error,
+      delivery,
     );
     return {
       status: "quarantined",
@@ -1220,7 +1248,7 @@ async function consumeConceptualSubmission(
     for (const failure of error.failures) {
       await quarantineMisshapedSubmission(artifactsDir, failure.path, failure.lane, failure.reason, { includeRepairSource: true });
     }
-    const quarantinePath = await quarantineMisshapedSubmission(artifactsDir, incoming.path, lane, error.message);
+    const quarantinePath = await quarantineMisshapedSubmission(artifactsDir, incoming.path, lane, error.message, delivery);
     return { status: "quarantined", quarantinePath, lane, reason: error.message };
   }
   try {
@@ -1277,6 +1305,7 @@ async function consumeConceptualSubmission(
       incoming.path,
       lane,
       reason,
+      delivery,
     );
     return { status: "quarantined", quarantinePath, lane, reason };
   }
@@ -1599,6 +1628,7 @@ export async function handleDesignReviewBranch(
     await recordLaneOutcome(params.artifactsDir, lane, {
       kind: "rejected",
       issueCode: "submission_rejected",
+      deliveryObservationId: stagedDeliveryObservationId(tx, path),
       message: `${pass} pass: ${reason}` + quarantineSurvivalNote(quarantine),
     });
   };
@@ -2938,13 +2968,13 @@ export function buildAuditObligations(
         const request = analyzerSelectionRequest(bundle, requireSourceRoot(ctx.params), ctx.params.analyzers);
         const storedPath = join(ctx.params.artifactsDir, "analyzer-selection.json");
         let selection;
-        try { selection = currentAnalyzerSelection(await readJsonFile(storedPath), request); }
+        try { selection = currentAnalyzerSelection(await readJsonFile(storedPath), request, "persisted"); }
         catch (error) { if (!isFileMissingError(error)) throw error; }
         if (!selection) {
           const lane = GATE_LANES.analyzer_selection;
           const incoming = await consumeObjectSubmission(ctx.params.artifactsDir, lane, ctx.tx);
           if (incoming.status === "ok") {
-            selection = currentAnalyzerSelection(incoming.value, request);
+            selection = currentAnalyzerSelection(incoming.value, request, "incoming");
             if (selection) {
               await writeJsonFile(storedPath, selection);
               markSubmissionApplied(ctx.tx, incoming.path);
@@ -2952,7 +2982,7 @@ export function buildAuditObligations(
               const quarantine = await quarantineSubmissionFile(ctx.params.artifactsDir, incoming.path, lane);
               await recordLaneOutcome(ctx.params.artifactsDir, lane, {
                 kind: "rejected", issueCode: "submission_contract_invalid",
-                message: "Selection must name every offered tool exactly once and match the current intake fingerprint." + quarantineSurvivalNote(quarantine),
+                message: "Selection must name every offered tool exactly once and match the current intake fingerprint. Use a unique descriptive label, not a registered analyzer or Codebase Memory ID, for each separately authorized supplemental invocation." + quarantineSurvivalNote(quarantine),
               });
             }
           }
