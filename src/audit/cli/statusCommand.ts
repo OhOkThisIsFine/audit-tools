@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/status-command.test.ts
+// sites-pinned: tests/audit-status-handoff.test.mjs
 import { access, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
@@ -41,6 +41,23 @@ async function readCurrentStep(path: string) {
   } catch (error) {
     return { state: isFileMissingError(error) ? "absent" : "unavailable" } as const;
   }
+}
+
+function recordedBlockedPublication(artifactsDir: string, step: StepArtifact | undefined) {
+  if (step?.step_kind !== "blocked" || step.status !== "blocked" ||
+      resolve(step.artifacts_dir) !== resolve(artifactsDir)) return undefined;
+  // This is the latest local publication, not proof of a live reviewer or
+  // permission to act on its recovery references.
+  return {
+    step_kind: step.step_kind,
+    status: step.status,
+    run_id: step.run_id,
+    stop_condition: step.stop_condition,
+    allowed_commands: step.allowed_commands,
+    prompt_path: step.prompt_path,
+    artifact_paths: step.artifact_paths,
+    ...(step.progress?.summary === undefined ? {} : { summary: step.progress.summary }),
+  };
 }
 
 async function questionHandoff(artifactsDir: string, plan: ReviewPlan, runId: string, step: StepArtifact, loadBundle: LoadBundle) {
@@ -193,6 +210,7 @@ async function reportHeldStatus(artifactsDir: string): Promise<void> {
     summary: "Could not verify continuation from the current-step publication.",
   } : undefined;
   const preflight = await publishedPreflight(artifactsDir, step);
+  const recordedBlock = recordedBlockedPublication(artifactsDir, step);
   if (!auditState) {
     if (preflight) {
       outputJson({ artifacts_dir: artifactsDir, status: "preflight", functional_preflight: preflight });
@@ -201,6 +219,10 @@ async function reportHeldStatus(artifactsDir: string): Promise<void> {
     if (unavailableStep) {
       outputJson({ artifacts_dir: artifactsDir, status: "current_step_unavailable", current_step: unavailableStep });
       process.exitCode = 1;
+      return;
+    }
+    if (recordedBlock) {
+      outputJson({ artifacts_dir: artifactsDir, status: "blocked", recorded_blocked_publication: recordedBlock });
       return;
     }
     outputJson({ status: 'no_active_audit', error: 'No audit_state.json found; no active audit in this artifacts directory.' });
@@ -301,6 +323,7 @@ async function reportHeldStatus(artifactsDir: string): Promise<void> {
     status: auditState.status,
     ...(unavailableStep ? { current_step: unavailableStep } : {}),
     ...(preflight ? { functional_preflight: preflight } : {}),
+    ...(recordedBlock ? { recorded_blocked_publication: recordedBlock } : {}),
     last_obligation: auditState.last_obligation ?? null,
     last_executor: auditState.last_executor ?? null,
     blockers: auditState.blockers ?? [],
