@@ -3,7 +3,7 @@ import { AccessDeclarationSchema } from "../types/accessDeclaration.js";
 // (THE boundary every step renderer's prompt passes through: dropping the body
 // normalization puts a backslashed path back into every rendered prompt)
 // sites-pinned: tests/locked-json-publication.test.mjs
-import { lstat, mkdir, writeFile, readFile, readdir, stat, rm } from "node:fs/promises";
+import { lstat, mkdir, writeFile, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { stepsDir } from "./auditToolsPaths.js";
 import { FileLockOwnershipLostError } from "./fileLock.js";
