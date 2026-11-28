@@ -202,6 +202,39 @@ if (process.env.AUDIT_JSON_FIXTURE_CHILD === "1") {
     assert.deepEqual(await readdir(namespace), guardInventory);
   });
 
+  test("read-only cleanup decisions do not queue behind an unrelated repository writer", { timeout: 10_000 }, async t => {
+    const parent = await temp(t);
+    const repo = join(parent, "repo-a");
+    const artifacts = join(repo, ".audit-tools", "audit");
+    await mkdir(artifacts, { recursive: true });
+    const state = join(artifacts, "audit_state.json");
+    const pending = join(artifacts, ".fold-receipt.json");
+    await writeFile(state, '{"status":"active"}');
+    const other = worker(t, "increment", join(parent, "repo-b", "state.json"));
+    assert.deepEqual(await other.receive(), { entered: 0 });
+    const decisions = async () => {
+      assert.equal((await cleanupStaleArtifactsDir(artifacts, { repositoryRoot: repo })).status, "active");
+      await writeFile(pending, "{}");
+      const fold = await cleanupStaleArtifactsDir(artifacts, { repositoryRoot: repo });
+      assert.equal(fold.action, "skipped");
+      assert.match(fold.reason, /incomplete fold receipt/);
+      await rm(pending);
+      await writeFile(state, "{");
+      const invalid = await cleanupStaleArtifactsDir(artifacts, { explicitTarget: { root: repo, custom: false } });
+      assert.equal(invalid.action, "skipped");
+      assert.match(invalid.reason, /malformed JSON/);
+      await rm(state);
+      assert.equal((await cleanupStaleArtifactsDir(artifacts, { repositoryRoot: repo })).action, "already-complete");
+      return "done";
+    };
+    const checked = decisions();
+    try { assert.equal(await Promise.race([checked, sleep(1_500, "queued")]), "done"); }
+    finally {
+      await release(other);
+      await checked;
+    }
+  });
+
   test("step invalidation waits for a custom slot writer and retains unrelated data", { timeout: 10_000 }, async t => {
     const root = await temp(t);
     const artifacts = join(root, "artifacts");
