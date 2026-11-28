@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: tests/audit-smoke.test.mjs, tests/audit-review-scope.test.mjs
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { Finding } from "../types.js";
 import { compareCodeUnits, confidenceRank, severityRank, uniqueSorted } from "audit-tools/shared";
@@ -52,6 +52,16 @@ const JUDGE_RESULT_PLACEMENTS = JUDGE_RESULT_KEYS
 const LEAD_CATEGORY_RULE =
   "A finding that confirms a structural lead in your review evidence keeps that lead's category instead, one of: " +
   `${DesignLeadCategorySchema.options.join(", ")}.`;
+
+const FILE_INVENTORY_NAME = "design-review-file-inventory.json";
+const UNIT_REPORTING_SCOPE =
+  `For reporting scope, use the complete \`unit_scope\` map in the bound \`${FILE_INVENTORY_NAME}\`. ` +
+  "Only units with `kind: in_scope` are primary finding targets, including units absent from the orientation. " +
+  "Units with `kind: excluded` are dependency context only and may be cited as evidence, never targeted.";
+
+function hasFileInventory(fileMap: ReviewFileMapContext): boolean {
+  return fileMap.contextFiles.some(file => file.filename === FILE_INVENTORY_NAME);
+}
 
 /** Render the `[in scope]` / `[excluded: reason]` tag for a unit disposition. */
 function scopeTag(disposition: UnitScopeDisposition): string {
@@ -474,7 +484,7 @@ function conceptualCritiqueInstructions(): string[] {
     // them is what let the doc and this prompt disagree: the doc described a
     // graph-constrained reading grant, the prompt granted free roaming, and
     // neither stated the finding-target scope the annotations already imply.
-    "**Roaming is a reading grant, not a reporting grant.** Read anything you need in order to understand the system. But produce findings only about units marked `[in scope]` in Unit structure — a unit marked `[excluded: <reason>]` may inform your reasoning and may be cited as evidence, and must never itself be the target of a finding.",
+    "**Roaming is a reading grant, not a reporting grant.** Follow the reporting scope separately.",
     "",
     "## How to think — first principles, not a checklist",
     "",
@@ -801,10 +811,13 @@ export function prepareDesignReviewRecon(
     const excluded = new Set(inventory.filter(file => file.excluded).map(file => file.path));
     const primary = new Set(designReviewPrimaryFiles(inventory.map(file => file.path), bundle.intent_checkpoint, excluded));
     fileMap.contextFiles.push({
-      filename: "design-review-file-inventory.json",
+      filename: FILE_INVENTORY_NAME,
       label: "Complete design-review file inventory (look up specific units or paths as needed)",
       text: JSON.stringify({
         units: Object.fromEntries(units.map(unit => [unit.unit_id, uniqueSorted(unit.files)])),
+        unit_scope: Object.fromEntries(units.map(unit => [
+          unit.unit_id, deriveUnitScopeDisposition(unit.files, bundle.intent_checkpoint),
+        ])),
         unassigned: uniqueSorted(inventory.map(file => file.path).filter(path => !assigned.has(path))),
         excluded: uniqueSorted(inventory.map(file => file.path).filter(path => !primary.has(path))),
       }, null, 2) + "\n",
@@ -820,7 +833,7 @@ export function prepareDesignReviewRecon(
     charterContext,
     deepBrief: [
       header,
-      "Read **Unit structure** in the shared deep-review evidence to check the reporting scope of candidate units. Look up relevant units in the separate inventory and call-site maps where available.",
+      "Use the shared deep-review evidence and call-site maps to orient and trace candidate units.",
       "Use **Critical flows**, **Externally reachable surfaces**, and **Dependency graph** to trace behavior. Consult **Deterministic structural findings** and **Risk profile** for leads, not verdicts.",
       ...(charterContext ? ["Read **Subsystem charters** for the units you investigate; the charter's confidence and competing accounts matter."] : []),
       "Verify conclusions in frozen source. Read the relevant sections, not the entire evidence file by default.",
@@ -864,7 +877,7 @@ function renderStructuralContext(bundle: ArtifactBundle, startingPoints: Startin
     "### File inventory",
     "",
     summarizeFiles(bundle),
-    ...(fileMap.contextFiles.some(file => file.filename === "design-review-file-inventory.json") ? [
+    ...(hasFileInventory(fileMap) ? [
       "The complete file inventory is a read-only context file. Look up the specific unit or path you need; do not reload or re-list the whole repository. Use the shared call-site map where it covers your target; otherwise trace the relevant dependencies in frozen source. These inputs do not substitute for your own source checks or judgment.",
     ] : []),
     "",
@@ -894,7 +907,8 @@ function renderStructuralContext(bundle: ArtifactBundle, startingPoints: Startin
   const orientation = [
     "### Starting points (orient, then roam)",
     "",
-    `This short list and its map do not limit the review. Any unit marked [in scope] in Unit structure is reviewable, including units absent from the starting points and map. Excluded units are dependency context only, not primary review targets. Follow the relevant source paths; you need not read every file.`,
+    "This short list and its map are for orientation only. Follow relevant source paths; you need not read every file.",
+    ...(hasFileInventory(fileMap) ? [UNIT_REPORTING_SCOPE] : []),
     "",
     prioritizedReadingList,
     "",
@@ -1003,7 +1017,7 @@ const OUTSIDE_IN_REVIEW = [
   "",
   "1. **State the problem without inheriting the solution.** Read only enough project documentation and stated intent to identify one or two consequential user outcomes and their actual constraints. Separate requirements from assumptions and implementation choices. Flag uncertain intent rather than inventing constraints.",
   "2. **Look outside before reading implementation details or audit findings.** When public lookup is available and authorized, use generic problem and constraint terms to find how comparable projects, established standards, or existing tools solve it. Read primary sources and cite what they actually support. Do not expose private identifiers, source, or project data in external queries. If you already know the implementation, write down independent alternatives before comparing. If lookup is unavailable or not authorized, label alternatives as unverified hypotheses and do not claim external validation.",
-  "3. **Then verify fit in frozen source.** After the alternatives are written down, read Unit structure and the pertinent Subsystem charters in the shared evidence; consult the inventory, call sites, flows, graph and its provenance, or analyzer evidence as needed. Use the local reading, scope and grounding rules below. Compare every viable action, including keeping, deleting, simplifying, replacing, and other feasible options. Use the status quo as the baseline: describe what keeping it preserves and costs over a useful horizon, then give each alternative’s concrete costs and benefits against that baseline. Cover the dimensions that actually differ (such as implementation or migration effort, ongoing maintenance, operating cost, and user or reliability impact). Cite evidence and measured values where available; otherwise label estimates, plausible ranges, or unknowns. Never invent numbers. Name the smallest reversible check that would resolve the main uncertainty. A newer tool is not a reason to replace working code.",
+  "3. **Then verify fit in frozen source.** After the alternatives are written down, consult Unit structure for orientation and read the pertinent Subsystem charters in the shared evidence; consult the inventory, call sites, flows, graph and its provenance, or analyzer evidence as needed. Use the local reading, scope and grounding rules below. Compare every viable action, including keeping, deleting, simplifying, replacing, and other feasible options. Use the status quo as the baseline: describe what keeping it preserves and costs over a useful horizon, then give each alternative’s concrete costs and benefits against that baseline. Cover the dimensions that actually differ (such as implementation or migration effort, ongoing maintenance, operating cost, and user or reliability impact). Cite evidence and measured values where available; otherwise label estimates, plausible ranges, or unknowns. Never invent numbers. Name the smallest reversible check that would resolve the main uncertainty. A newer tool is not a reason to replace working code.",
   "4. **Report only consequential options.** Use the existing conceptual categories (for example, fundamental_approach, design_simplification, or tool_opportunity). For an alternative to an otherwise working design, label the summary as a design option, not a defect. Cite both the local design it would change and any external evidence; include the option-by-option cost and benefit comparison and a deciding check. Do not invent a failure to justify the option. No recommendation is better than a forced one.",
   "",
 ] as const;
@@ -1036,7 +1050,7 @@ export function renderConceptualPerspectivePrompt(
     "",
     "You may sharpen or extend this lens to fit this codebase's character and domain, but stay in character.",
     "",
-    ...(outsideIn ? [...OUTSIDE_IN_REVIEW, ...renderLensScope(options)] : []),
+    ...(outsideIn ? [...OUTSIDE_IN_REVIEW, ...(hasFileInventory(recon.fileMap) ? [UNIT_REPORTING_SCOPE, ""] : []), ...renderLensScope(options)] : []),
     ...conceptualCritiqueInstructions(),
     ...conceptualOutputFormat(
       "Report findings *from your perspective only*. Use finding IDs starting with DR-001.",
