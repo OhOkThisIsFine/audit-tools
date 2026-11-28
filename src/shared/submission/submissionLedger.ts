@@ -17,9 +17,11 @@
  */
 import { join } from "node:path";
 
-import { readFile } from "node:fs/promises";
+// sites-pinned: tests/audit-evidence-retention.test.mjs
+import { open, readFile } from "node:fs/promises";
 
-import { appendNdjsonFile, errorMessage, isFileMissingError } from "../io/json.js";
+import { errorMessage, isFileMissingError } from "../io/json.js";
+// sites-pinned: tests/audit/review-submission.test.ts, tests/audit/submission-staging.test.ts, tests/audit/host-handoff-unaccept-results.test.ts
 import { isRecord } from "../validation/basic.js";
 import { siblingLockPath } from "../io/lockedJsonStore.js";
 import { withFileLock } from "../io/fileLock.js";
@@ -317,11 +319,8 @@ function ledgerLockPath(ledgerPath: string): string {
   return siblingLockPath(ledgerPath);
 }
 
-/**
- * Append one event under the shared file lock, so concurrent appends cannot
- * interleave mid-line. The parent directory is created on demand (the lock
- * acquire creates its own parent; `appendNdjsonFile` creates the ledger's).
- */
+// sites-pinned: tests/audit-evidence-retention.test.mjs
+/** Append one event under the ledger lock, delimiting any interrupted tail. */
 export async function appendSubmissionEvent<
   TIssueCode extends string = SubmissionIssueCode,
 >(artifactsDir: string, event: SubmissionLedgerEvent<TIssueCode>): Promise<void> {
@@ -330,11 +329,25 @@ export async function appendSubmissionEvent<
     ledgerLockPath(ledgerPath),
     async (assertOwnership) => {
       await assertOwnership();
-      await appendNdjsonFile(ledgerPath, event);
+      const file = await open(ledgerPath, "a+");
+      try {
+        const { size } = await file.stat();
+        const lastByte = Buffer.alloc(1);
+        if (size > 0) {
+          const { bytesRead } = await file.read(lastByte, 0, 1, size - 1);
+          if (bytesRead !== 1) throw new Error("Could not read the submission ledger tail: " + ledgerPath);
+        }
+        await assertOwnership();
+        const separator = size > 0 && lastByte[0] !== 0x0a ? "\n" : "";
+        await file.appendFile(separator + JSON.stringify(event) + "\n", "utf8");
+      } finally {
+        await file.close();
+      }
     },
   );
 }
 
+// sites-pinned: tests/audit/review-submission.test.ts, tests/audit/submission-staging.test.ts, tests/audit/host-handoff-unaccept-results.test.ts
 /** Why one ledger line did not become an event. */
 export type SubmissionLedgerDropReason =
   /** The line is not JSON — a torn write, typically a crash mid-append. */
