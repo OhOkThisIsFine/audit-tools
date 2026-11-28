@@ -6,7 +6,7 @@
 - `schemas/`: JSON schemas for public and internal artifacts
 - `examples/`: illustrative artifact examples (see `examples/README.md`; only the three a contract test names are schema-validated)
 - `skills/`: canonical prompts and skill-facing instructions, one subtree per shipped bin
-- `tests/`: vitest-based test suite and regression coverage
+- `tests/`: Node contract tests and regression coverage
 - `dist/`: build output (gitignored, not checked in) produced by `npm run build` / the `prepack` script;
   shipped only in the packed npm tarball
 
@@ -22,7 +22,7 @@ shipped-sprint archive — that history lives in git + project memory.
 npm install
 npm run check
 npm test
-npx vitest run tests/audit/host-handoff.test.ts
+node --test tests/audit-workflow-pins.test.mjs tests/audit-smoke.test.mjs
 npm run verify:release
 ```
 
