@@ -1,11 +1,12 @@
-import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { lstat, mkdir, open, realpath, statfs, unlink } from "node:fs/promises";
 import { userInfo, constants as osConstants } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep, toNamespacedPath } from "node:path";
+import { basename, dirname, join, resolve, toNamespacedPath } from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { FileLockTimeoutError } from "./fileLock.js";
+import { resolveWithinRoot } from "./pathContainment.js";
+import { hashContent } from "../hash.js";
 
 const SUBDIR = ".audit-tools";
 const GUARD_DIR = "authoritative-store-locks-v1";
@@ -245,14 +246,10 @@ async function nearestRealPath(input: string): Promise<{ existing: string; candi
 async function guardPath(): Promise<string> {
   return join(await realpath(userInfo().homedir), SUBDIR, GUARD_DIR);
 }
-function within(root: string, target: string): boolean {
-  const rel = relative(root, target);
-  return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep));
-}
 export async function assertOutsideAuthoritativeGuards(path: string): Promise<void> {
   const guard = await guardPath();
   const { candidate, existing } = await nearestRealPath(path);
-  if (within(candidate, guard) || within(guard, candidate)) {
+  if (resolveWithinRoot(candidate, guard) !== null || resolveWithinRoot(guard, candidate) !== null) {
     throw new Error("Audit target overlaps the authoritative JSON lock namespace: " + path);
   }
   const driver = await backend();
@@ -391,7 +388,7 @@ async function canonicalStore(destination: string): Promise<{ canonical: string;
   const key = parentKey(identity);
   return { canonical: resolved, key };
 }
-const parentKey = (identity: string) => "parent-v1-" + createHash("sha256").update(identity).digest("hex");
+const parentKey = (identity: string) => "parent-v1-" + hashContent(identity);
 const retirementBudget = new WeakMap<ExclusiveLifecycleHold, number>();
 
 /** Best-effort marker retirement for an exact directory this operation owns. */
