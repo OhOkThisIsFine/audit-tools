@@ -1,0 +1,28 @@
+name: Lock runtime qualification
+on:
+  push:
+    branches: [audit/lock-qualify-05723]
+permissions:
+  contents: read
+jobs:
+  lock-tests:
+    name: Lock tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: "22.14.0"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: node --test tests/locked-json-publication.test.mjs
+      - run: node --test --test-name-pattern="long live owner" tests/locked-json-publication.test.mjs
+        env:
+          AUDIT_JSON_LONG_ACCEPTANCE: "1"
