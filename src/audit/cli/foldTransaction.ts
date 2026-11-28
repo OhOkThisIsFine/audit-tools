@@ -49,6 +49,9 @@ import {
   readOptionalJsonFile,
   writeJsonFile,
 } from "audit-tools/shared";
+// sites-pinned: tests/audit-evidence-retention.test.mjs
+import { writeFileAtomic } from "../../shared/io/json.js";
+// sites-pinned: tests/audit/submission-staging.test.ts
 import { applyCoreArtifactPlan, planCoreArtifacts, type ArtifactBundle, type CoreArtifactPlan } from "../io/artifacts.js";
 import { assertNoPendingFoldReceipt, foldReceiptPath } from "../io/foldReceiptPath.js";
 import {
@@ -175,6 +178,7 @@ export function quarantineLocationPhrase(outcome: QuarantineOutcome): string {
   return describeQuarantineLocation(outcome.quarantinePath);
 }
 
+// sites-pinned: tests/audit-evidence-retention.test.mjs
 /**
  * Move a refused submission to `<artifactsDir>/quarantine/` rather than
  * deleting it. Falls back to copy+unlink if `rename` fails (e.g. a cross-device
@@ -196,15 +200,10 @@ export async function quarantineSubmissionFile(
     await rename(filePath, quarantinePath);
   } catch {
     try {
-      const content = await readFile(filePath, "utf8");
-      await writeFile(quarantinePath, content, "utf8");
+      const content = await readFile(filePath);
+      await writeFileAtomic(quarantinePath, content);
     } catch {
-      // The copy did NOT land, so there is nothing at `quarantinePath` and the
-      // delete below MUST NOT run. The old comment here read "nothing left to
-      // quarantine if even the read failed", which holds only for the READ: a
-      // `writeFile` failure — a full disk, or permissions on the quarantine
-      // directory — leaves the source perfectly readable, and unlinking it then
-      // DESTROYED a submission while the caller reported a path naming no file.
+      // Publication failed. Keep the source and do not advertise a copy.
       return { quarantinePath: null, sourceSurvived: true };
     }
     try {
@@ -219,6 +218,7 @@ export async function quarantineSubmissionFile(
   return { quarantinePath, sourceSurvived: false };
 }
 
+// sites-pinned: tests/audit/submission-staging.test.ts
 /**
  * Rename with a copy+unlink fallback for cross-device artifact mounts.
  *

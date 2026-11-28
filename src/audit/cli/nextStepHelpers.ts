@@ -1,14 +1,15 @@
+// sites-pinned: tests/locked-json-publication.test.mjs
+import { assertOutsideAuthoritativeGuards, withExclusiveLifecycle } from "../../shared/io/processFileMutex.js";
 import { QuestionAuditFindingsReportSchema } from "../../shared/types/questionReviewReport.js";
 import { analyzerCalibrationRequest, currentAnalyzerCalibration, CODEBASE_MEMORY, type AnalyzerCalibrationRequest } from "../orchestrator/analyzerCalibration.js";
 import { analyzerRuntimeOverrides, analyzerSelectionRequest, currentAnalyzerSelection, type AnalyzerSelectionRequest } from "../orchestrator/analyzerSelection.js";
 import { nextStepCommand } from "./prompts.js";
-import { assertNoPendingFoldReceipt } from "../io/foldReceiptPath.js";
+import { assertNoPendingFoldReceipt, hasPendingFoldReceipt } from "../io/foldReceiptPath.js";
 import { assertQualifiedReviewObligation, assertQualifiedReviewStillCurrent, deriveQuestionCycleUnlocked } from "./questionReviewCycle.js";
 import { publishAuditEvidenceGraph, publishAuditQuestionWorkload } from "./dispatch/hostHandoff.js";
 import type { SpawnDeadline } from "../../shared/tooling/exec.js";
 import { designReviewInputRevision } from "../orchestrator/designReviewProjection.js";
 import { decodeAuditReviewSubmission, readAuditReviewSubmission, currentAuditReviewInputRevision, auditLaneReviewRequirement, type CurrentReviewInputRevision } from "./reviewSubmission.js";
-// sites-pinned: tests/audit/next-step-helpers.test.ts, tests/audit/charter-emit-order.test.ts, tests/audit/executor-registry-sync.test.ts, tests/audit/pipeline-integration.test.ts, tests/audit/next-step-integrity-reintake.test.ts, tests/audit/review-evidence-right-sizing.test.ts
 /**
  * Extracted helpers for the next-step command.
  *
@@ -55,7 +56,7 @@ import {
   hasWorkingQuestionReportMarker,
   isWorkingDirFullyPromoted,
 } from "../io/artifacts.js";
-import { ensureRunSourceRoot, readRunSourceRoot, removeRunSnapshot, resolveRunSince } from "../io/runSnapshot.js";
+import { acquiringSnapshotPath, runSnapshotPath, ensureRunSourceRoot, readRunSourceRoot, removeRunSnapshot, resolveRunSince } from "../io/runSnapshot.js";
 import { markRunEnded } from "../io/rollover.js";
 import { readQuestionReviewRunId } from "./questionReviewSession.js";
 import {
@@ -443,12 +444,28 @@ async function promoteCompletedReport(root: string, artifactsDir: string): Promi
   // report on a stopped fold included — re-reading the same frozen snapshot
   // would only stop it again): its snapshot goes, and the marker lets the next
   // next-step roll the dir over (`rollOverFinishedRun`).
-  for (const problem of await removeRunSnapshot(artifactsDir, root)) {
-    process.stderr.write(`[audit-code] run snapshot cleanup: ${problem}\n`);
-  }
-  await markRunEnded(artifactsDir);
-  await removeCompletedHostScratch(artifactsDir);
-  return promotedPath;
+  const witness = async () => Promise.all([
+    inPlacePath, promotedPath, auditFindingsPath(artifactsDir), promotedAuditFindingsPath(artifactsDir),
+    runSnapshotPath(artifactsDir), acquiringSnapshotPath(artifactsDir), join(artifactsDir, "audit_state.json"),
+  ].map(path => readFile(path).then(bytes => hashContent(bytes)).catch(error => {
+    if (!isFileMissingError(error)) throw error;
+    return undefined;
+  })));
+  const before = await witness();
+  return withExclusiveLifecycle(async hold => {
+    await assertOutsideAuthoritativeGuards(artifactsDir);
+    if (await hasPendingFoldReceipt(artifactsDir) || !(await hasCurrentQuestionReport(artifactsDir)) ||
+        !(await isWorkingDirFullyPromoted(artifactsDir)) || JSON.stringify(await witness()) !== JSON.stringify(before)) {
+      return inPlacePath;
+    }
+    await assertOutsideAuthoritativeGuards(hostScratchDir(artifactsDir, AUDIT_GATE_SUBMISSION_SCOPE));
+    for (const problem of await removeRunSnapshot(artifactsDir, root, hold)) {
+      process.stderr.write("[audit-code] run snapshot cleanup: " + problem + "\n");
+    }
+    await markRunEnded(artifactsDir);
+    await removeCompletedHostScratch(artifactsDir);
+    return promotedPath;
+  });
 }
 
 /** Terminal promotion holds the artifact-tree lock. Remove only the scope we

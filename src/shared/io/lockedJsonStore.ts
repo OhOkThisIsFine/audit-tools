@@ -1,23 +1,13 @@
-// sites-pinned: tests/shared/locked-json-store.test.ts
-import { withFileLock, STALE_LOCK_MS, type AssertLockOwnership } from "./fileLock.js";
+// sites-pinned: tests/locked-json-publication.test.mjs
+import { withAuthoritativeJsonLock } from "./processFileMutex.js";
 import {
   isJsonParseError,
   readOptionalJsonFile,
   writeJsonFile,
 } from "./json.js";
 
-// Acquire timeout for a locked JSON store, DERIVED to stay safely below shared
-// fileLock's STALE_LOCK_MS rather than hardcoded — tying them programmatically so
-// the invariant can't silently drift. A fresh-but-held lock then times out
-// deterministically before it could be reclaimed as stale; an equal/greater
-// timeout makes that a load-sensitive boundary race (the lock is written just
-// before the acquire starts, so its stale point precedes the deadline). The
-// margin absorbs the write→acquire gap, loop overhead, and load drift.
-//
-// Single-sourced here for every locked JSON store (the analyzer-policy store
-// and the remediate StateStore both used to derive this independently).
-const LOCK_TIMEOUT_MARGIN_MS = 10_000;
-export const LOCKED_JSON_STORE_TIMEOUT_MS = STALE_LOCK_MS - LOCK_TIMEOUT_MARGIN_MS;
+// The store budget starts after the separate account lifecycle hold is acquired.
+export const LOCKED_JSON_STORE_TIMEOUT_MS = 20_000;
 
 /**
  * Sentinel a `mutate` callback returns to skip the write (idempotent no-op).
@@ -31,7 +21,7 @@ export interface LockedJsonStoreOptions<T> {
   /** The JSON file this store owns. */
   path: string;
   /**
-   * Sibling lock file serializing every read-modify-write on `path`. Explicit
+   * Established logical lock name used for diagnostics for `path`. Explicit
    * (not derived from `path`) because both consumers use an established lock
    * filename that is not `<path>.lock`.
    */
@@ -61,6 +51,11 @@ export interface LockedJsonStoreOptions<T> {
   tolerateCorruptRead?: boolean;
 }
 
+/**
+ * Writers serialize by physical parent directory. Distinct files in the same
+ * directory share the writer timeout and cannot recursively mutate one
+ * another. Different physical parents can nest, and reads stay lockless.
+ */
 export interface LockedJsonStore<T> {
   /**
    * Lockless read: parse the current on-disk value (or the parse-supplied
@@ -91,9 +86,9 @@ export interface LockedJsonStore<T> {
 }
 
 /**
- * A JSON file guarded by the shared {@link withFileLock}: read-under-lock →
- * domain parse/validate → atomic write, with the below-stale lock timeout
- * derived in one place. Owns only what its consumers share (the analyzer-policy
+ * An authoritative JSON file: hold shared lifecycle and exclusive store locks
+ * continuously from the read through domain parse, validation and atomic write.
+ * The store budget is independent of lifecycle contention. Owns only what its consumers share (the analyzer-policy
  * store, the remediate state store, and — with
  * {@link LockedJsonStoreOptions.tolerateCorruptRead} — the audit expected-
  * submission set, whose corrupt read degrades to absent per CP-NODE-5);
@@ -104,10 +99,10 @@ export function createLockedJsonStore<T>(
 ): LockedJsonStore<T> {
   const { path, lockPath, parse, validate, tolerateCorruptRead } = options;
 
-  const read = async (): Promise<T> => {
+  const readAt = async (source: string): Promise<T> => {
     let raw: unknown | undefined;
     try {
-      raw = await readOptionalJsonFile<unknown>(path);
+      raw = await readOptionalJsonFile<unknown>(source);
     } catch (error) {
       if (!(tolerateCorruptRead && isJsonParseError(error))) throw error;
       // Degrade: a corrupt file reads as absent (see the option's note), so
@@ -118,35 +113,24 @@ export function createLockedJsonStore<T>(
     return parse(raw);
   };
 
-  const persist = async (next: T, assertOwnership: AssertLockOwnership): Promise<void> => {
+  const persist = async (target: string, next: T): Promise<void> => {
     validate?.(next);
-    await assertOwnership();
-    await writeJsonFile(path, next);
+    await writeJsonFile(target, next);
   };
 
   const store: LockedJsonStore<T> = {
-    read,
+    read: () => readAt(path),
     mutate(fn) {
-      return withFileLock(
-        lockPath,
-        async (assertOwnership) => {
-          const current = await read();
-          const next = await fn(current);
-          if (next === SKIP_WRITE) return current;
-          await persist(next, assertOwnership);
-          return next;
-        },
-        LOCKED_JSON_STORE_TIMEOUT_MS,
-      );
+      return withAuthoritativeJsonLock(path, lockPath, LOCKED_JSON_STORE_TIMEOUT_MS, async target => {
+        const current = await readAt(target);
+        const next = await fn(current);
+        if (next === SKIP_WRITE) return current;
+        await persist(target, next);
+        return next;
+      });
     },
     async replace(next) {
-      await withFileLock(
-        lockPath,
-        async (assertOwnership) => {
-          await persist(next, assertOwnership);
-        },
-        LOCKED_JSON_STORE_TIMEOUT_MS,
-      );
+      await withAuthoritativeJsonLock(path, lockPath, LOCKED_JSON_STORE_TIMEOUT_MS, target => persist(target, next));
     },
   };
 

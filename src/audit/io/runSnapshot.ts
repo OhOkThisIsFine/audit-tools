@@ -1,4 +1,5 @@
-// sites-pinned: tests/audit/run-snapshot.test.ts, tests/audit/frozen-snapshot.test.ts, tests/audit/run-snapshot-ownership.test.ts
+// sites-pinned: tests/locked-json-publication.test.mjs
+import { assertOutsideAuthoritativeGuards, assertLifecycleHold, withExclusiveLifecycle, type ExclusiveLifecycleHold } from "../../shared/io/processFileMutex.js";
 /**
  * The frozen snapshot an audit run reads (docs/backlog/forward-tracks.md, the
  * frozen-snapshot track; design record docs/reviews/frozen-snapshot-design-2026-10-08.md).
@@ -45,7 +46,7 @@
  * the OS temp dir, so no temp cleaner removes it mid-run; deterministic, so a
  * snapshot leaked by a crashed run is replaced, never accumulated.
  */
-import { removeWindowsReviewerCbmCache } from "./reviewerCbmCache.js";
+import { removeWindowsReviewerCbmCache, reviewerCbmCacheDirectory } from "./reviewerCbmCache.js";
 import { constants as fsConstants, existsSync } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -94,7 +95,7 @@ const RunSnapshotSchema = z.object({
 export type RunSnapshot = z.infer<typeof RunSnapshotSchema>;
 
 export const runSnapshotPath = (artifactsDir: string): string => join(artifactsDir, "run-snapshot.json");
-const acquiringSnapshotPath = (artifactsDir: string): string => join(artifactsDir, "run-snapshot-acquiring.json");
+export const acquiringSnapshotPath = (artifactsDir: string): string => join(artifactsDir, "run-snapshot-acquiring.json");
 
 /** The branch an unborn checkout's `HEAD` names; it is never created. */
 const UNBORN_BRANCH = "refs/heads/audit-tools-unborn-snapshot";
@@ -771,8 +772,10 @@ export async function assertCleanupSnapshotOwnership(
   return present[0];
 }
 
-async function createRunSnapshot(root: string, artifactsDir: string): Promise<RunSnapshot> {
+async function createRunSnapshot(root: string, artifactsDir: string, hold: ExclusiveLifecycleHold): Promise<RunSnapshot> {
+  assertLifecycleHold(hold);
   const { repositoryRoot, dir, tree, ref } = await snapshotLayout(root, artifactsDir);
+  await assertOutsideAuthoritativeGuards(dir);
   await removeSnapshotDir(dir);
   const linked = new Set<string>();
   const warnings: string[] = [];
@@ -836,15 +839,28 @@ export async function ensureRunSnapshot(root: string, artifactsDir: string): Pro
       }
       return existing;
     }
-    return (await pinsIntact(existing.pins)) ? existing : restoreSnapshot(existing, root, artifactsDir);
+    if (await pinsIntact(existing.pins)) return existing;
   }
-  if (await readSnapshotRecord(acquiringSnapshotPath(artifactsDir)) !== undefined) {
-    const problems = await removeRunSnapshot(artifactsDir, root);
-    if (problems.length > 0) {
-      throw new Error(`Cannot recover the unfinished audit snapshot: ${problems.join("; ")}`);
+  return withExclusiveLifecycle(async hold => {
+    await assertOutsideAuthoritativeGuards(artifactsDir);
+    const current = await readRunSnapshot(artifactsDir);
+    if (current !== undefined) {
+      const { dir } = await validateSnapshotOwnership(current, root, artifactsDir);
+      if (current.restore_unverified) throw restoreRefusal(root, artifactsDir, "a previous recovery did not prove identity");
+      if (current.kind === "copy") {
+        if (!existsSync(current.source_root)) throw restoreRefusal(root, artifactsDir, "the frozen copy is gone");
+        return current;
+      }
+      if (await pinsIntact(current.pins)) return current;
+      await assertOutsideAuthoritativeGuards(dir);
+      return restoreSnapshot(current, root, artifactsDir);
     }
-  }
-  return createRunSnapshot(root, artifactsDir);
+    if (await readSnapshotRecord(acquiringSnapshotPath(artifactsDir)) !== undefined) {
+      const problems = await removeRunSnapshot(artifactsDir, root, hold);
+      if (problems.length > 0) throw new Error("Cannot recover the unfinished audit snapshot: " + problems.join("; "));
+    }
+    return createRunSnapshot(root, artifactsDir, hold);
+  });
 }
 
 /**
@@ -994,8 +1010,11 @@ export async function repinRunSnapshot(artifactsDir: string, root: string | unde
 export async function removeRunSnapshot(
   artifactsDir: string,
   root: string | undefined,
+  hold: ExclusiveLifecycleHold,
   options: { retainRecord?: string } = {},
 ): Promise<string[]> {
+  assertLifecycleHold(hold);
+  await assertOutsideAuthoritativeGuards(artifactsDir);
   const problems: string[] = [];
   let record: RunSnapshot | undefined;
   let dir: string;
@@ -1011,6 +1030,7 @@ export async function removeRunSnapshot(
     }
     if (record === undefined) return removeSnapshotReviewerCache(artifactsDir);
     ({ dir } = await validateSnapshotOwnership(record, root, artifactsDir));
+    await assertOutsideAuthoritativeGuards(dir);
   } catch (error) {
     return [`unreadable ${path}: ${(error as Error).message}`];
   }
@@ -1025,7 +1045,13 @@ export async function removeRunSnapshot(
 
 async function removeSnapshotReviewerCache(artifactsDir: string): Promise<string[]> {
   try {
-    await removeWindowsReviewerCbmCache(artifactsDir);
+    if (process.platform === "win32") {
+      const target = await reviewerCbmCacheDirectory(artifactsDir).catch(error => {
+        if (!isFileMissingError(error)) throw error;
+      });
+      if (target) await assertOutsideAuthoritativeGuards(target);
+      await removeWindowsReviewerCbmCache(artifactsDir);
+    }
     return [];
   } catch (error) {
     return ["could not remove the Codebase Memory reviewer cache: " + (error as Error).message];

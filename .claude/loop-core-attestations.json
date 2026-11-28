@@ -241,6 +241,29 @@
         "src/shared/submission/submissionLedger.ts": "27569dfd185f7e17e1d60c34b2c164f8a75b1c46"
       }
     },
+    "125df8465e603407": {
+      "reviewed_by": "Independent audit/remediation reviewers and dot release review",
+      "attester_class": "agent",
+      "checked": "Checked independent scope and live test-pin conformance, byte-preserving quarantine before unlink, torn ledger tail delimiters under ownership, snapshot and terminal promotion custody rechecked inside exclusive directory lifecycle ownership, read-only no-op behavior, and exact candidate Windows suite. Hosted qualification exercised normal and forced-exit process ownership on Linux and macOS.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "1b078db06a1d36bf23daf3615de3fbb968cb5c23",
+        "ran_at": "2026-11-28T21:37:10.836Z"
+      },
+      "attested_at": "2026-11-28T21:37:18.790Z",
+      "vouches": {
+        "src/audit/cli/conceptualDispatch.ts": "59ad4bed0219cfcfb179227e5908add96af60ace",
+        "src/audit/cli/foldTransaction.ts": "c50d71ae63ddbb86417107d8c2ffab4a6fa91662",
+        "src/audit/cli/nextStepHelpers.ts": "7deeaee423cbef6d3e83ded7c7d118d213867457",
+        "src/audit/io/rollover.ts": "506002ee84ea7f63ffca2d662ada6ffa38c087f3",
+        "src/audit/io/runSnapshot.ts": "11776a658f557077077e59c91c266b0c518f977b",
+        "src/audit/orchestrator/designReviewPrompt.ts": "4c7c1565a6f91d6b2ad4c0d7d32edcb3d1eda1ae",
+        "src/audit/orchestrator/nextStep.ts": "6105f6f3bee7562e9e5eaf84cc873664ef41adf6",
+        "src/shared/submission/submissionLedger.ts": "0221f60ef5945609fa7959d80815de757d6078ef"
+      }
+    },
     "380a3e547fdf760b": {
       "reviewed_by": "audit-tools-independent-security-review-v0579",
       "attester_class": "agent",
@@ -1062,7 +1085,7 @@
       "review": "380a3e547fdf760b"
     },
     "src/audit/cli/conceptualDispatch.ts": {
-      "review": "a712756e4b77a26a"
+      "review": "125df8465e603407"
     },
     "src/audit/cli/confirmIntentStep.ts": {
       "review": "05f8b80e6a4a4b67"
@@ -1077,7 +1100,7 @@
       "review": "d9632808536dd1ea"
     },
     "src/audit/cli/foldTransaction.ts": {
-      "review": "d9632808536dd1ea"
+      "review": "125df8465e603407"
     },
     "src/audit/cli/laneSubmissions.ts": {
       "review": "d9632808536dd1ea"
@@ -1089,7 +1112,7 @@
       "review": "05f8b80e6a4a4b67"
     },
     "src/audit/cli/nextStepHelpers.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "125df8465e603407"
     },
     "src/audit/cli/prompts.ts": {
       "review": "a712756e4b77a26a"
@@ -1107,10 +1130,10 @@
       "review": "435c17a0f11016cc"
     },
     "src/audit/io/rollover.ts": {
-      "review": "a712756e4b77a26a"
+      "review": "125df8465e603407"
     },
     "src/audit/io/runSnapshot.ts": {
-      "review": "a712756e4b77a26a"
+      "review": "125df8465e603407"
     },
     "src/audit/orchestrator/acquisitionExecutor.ts": {
       "review": "05f8b80e6a4a4b67"
@@ -1173,7 +1196,7 @@
       "review": "aca87556da5ba611"
     },
     "src/audit/orchestrator/designReviewPrompt.ts": {
-      "review": "aca87556da5ba611"
+      "review": "125df8465e603407"
     },
     "src/audit/orchestrator/designReviewSnapshot.ts": {
       "review": "3ac795cb6300b0c0"
@@ -1239,7 +1262,7 @@
       "review": "a712756e4b77a26a"
     },
     "src/audit/orchestrator/nextStep.ts": {
-      "review": "d9632808536dd1ea"
+      "review": "125df8465e603407"
     },
     "src/audit/orchestrator/obligationDerive.ts": {
       "review": "585db4eb811349ff"
@@ -1425,7 +1448,7 @@
       "review": "0c6c1b84455cdb39"
     },
     "src/shared/submission/submissionLedger.ts": {
-      "review": "d9632808536dd1ea"
+      "review": "125df8465e603407"
     },
     "src/shared/submission/submissionScan.ts": {
       "review": "e501ffc69df5ac27"

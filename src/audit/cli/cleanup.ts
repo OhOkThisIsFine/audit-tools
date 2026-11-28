@@ -1,4 +1,5 @@
-// sites-pinned: tests/audit/frozen-snapshot.test.ts
+// sites-pinned: tests/locked-json-publication.test.mjs
+import { assertOutsideAuthoritativeGuards, acquireExclusiveLifecycle, withRetiredAuthoritativeParent, type ExclusiveLifecycleHold } from "../../shared/io/processFileMutex.js";
 import { lstat, readFile, readdir, realpath, rename, rm, rmdir, stat } from "node:fs/promises";
 import { isArtifactTreeHoldEntry, withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import { foldReceiptPath, hasPendingFoldReceipt } from "../io/foldReceiptPath.js";
@@ -250,6 +251,8 @@ async function finishDefaultTail(
 //                 work left; explicit cleanup still requires a state marker.
 //   dryRun=true — skip the actual rm call and return action='dry-run'.
 // Both default to false.
+const needsDestruction = Symbol("cleanup requires exclusive lifecycle ownership");
+
 export async function cleanupStaleArtifactsDir(
   artifactsDir: string,
   options: CleanupOptions = {},
@@ -294,22 +297,45 @@ export async function cleanupStaleArtifactsDir(
     if (terminalTail && defaultRoot) throw new TerminalCleanupError(defaultRoot, artifactsDir, error);
     throw error;
   }
+  if (!options.dryRun) await assertOutsideAuthoritativeGuards(artifactsDir);
   let result: CleanupResult;
+  let lifecycle: Awaited<ReturnType<typeof acquireExclusiveLifecycle>> | undefined;
+  let failed = false;
   try {
-    result = await withArtifactTreeHold(artifactsDir, undefined, assertOwnership => cleanupHeld(
-      artifactsDir, options, defaultRoot, () => { terminalTail = true; }, assertOwnership,
-    ));
+    result = await withArtifactTreeHold(artifactsDir, undefined, async assertOwnership => {
+      const run = (hold?: ExclusiveLifecycleHold) => cleanupHeld(
+        artifactsDir, options, defaultRoot, () => { terminalTail = true; }, assertOwnership, hold,
+      );
+      // A read-only refusal is final for this call. A potential deletion is
+      // only a hint: repeat every check under exclusive lifecycle ownership.
+      const probe = await run();
+      if (probe !== needsDestruction) return probe;
+      lifecycle = await acquireExclusiveLifecycle();
+      return lifecycle.run(async () => {
+        await assertOwnership();
+        await assertOutsideAuthoritativeGuards(artifactsDir);
+        const result = await run(lifecycle!.hold);
+        if (result === needsDestruction) throw new Error("Expected a cleanup decision under lifecycle ownership");
+        return result;
+      });
+    });
     if (result.action === "deleted") {
       try {
-        await rmdir(artifactsDir);
+        const hold = lifecycle?.hold;
+        if (!hold) throw new Error("Expected lifecycle ownership for final audit rmdir");
+        await withRetiredAuthoritativeParent(artifactsDir, hold, () => rmdir(artifactsDir));
       } catch (error) {
         if (!isFileMissingError(error) &&
           !(error && typeof error === "object" && "code" in error && error.code === "ENOTEMPTY")) throw error;
       }
     }
   } catch (error) {
+    failed = true;
     if (terminalTail && defaultRoot) throw new TerminalCleanupError(defaultRoot, artifactsDir, error);
     throw error;
+  } finally {
+    try { await lifecycle?.release(); }
+    catch (error) { if (!failed) throw error; process.emitWarning(String(error)); }
   }
   return result;
 }
@@ -320,7 +346,8 @@ async function cleanupHeld(
   defaultRoot: string | undefined,
   markTerminalTail: () => void,
   assertOwnership: () => Promise<void>,
-): Promise<CleanupResult> {
+  lifecycle: ExclusiveLifecycleHold | undefined,
+): Promise<CleanupResult | typeof needsDestruction> {
   const { force = false, dryRun = false } = options;
   const target = options.explicitTarget;
   const validationRoot = target?.root ?? defaultRoot;
@@ -373,6 +400,7 @@ async function cleanupHeld(
       await readJsonFile<SweepReceipt | null>(terminalReceiptPath).then(receipt => ({
         version: 1, state_sha256: receipt?.state_sha256, snapshot_record: receipt?.snapshot_record,
       }));
+    if (!dryRun && !lifecycle) return needsDestruction;
     return finishDefaultTail(
       defaultRoot, artifactsDir, status, hashContent(JSON.stringify(original)), terminal, dryRun, assertOwnership,
       hasEmbeddedIdentity ? undefined : { marker: original, transitionReceipt: false },
@@ -428,6 +456,7 @@ async function cleanupHeld(
     : undefined;
   const sweepReady = stateDigest !== undefined && sweep?.state_sha256 === stateDigest;
   if (options.terminalOnly && !sweepReady) return { action: "skipped", status: "unknown" };
+  if (defaultSweep && sweepReady && !dryRun && !lifecycle) return needsDestruction;
   const remaining = defaultSweep ? await defaultSweepPayload(artifactsDir) : [];
   if (defaultSweep && sweepReady) {
     const unexpected = unexpectedSweepPayload(remaining, sweep?.payload);
@@ -468,6 +497,7 @@ async function cleanupHeld(
   if (dryRun) {
     return { action: "dry-run", status };
   }
+  if (!lifecycle) return needsDestruction;
 
   // The run's frozen snapshot lives outside the repository; its record is in
   // this dir, so it goes first. When it cannot be removed the dir is kept —
@@ -481,7 +511,7 @@ async function cleanupHeld(
   if (defaultSweep && sweepReady && sweep?.snapshot_record !== undefined && sweep.snapshot_record !== snapshotRecord) {
     throw new Error("Default sweep snapshot ownership no longer matches its receipt");
   }
-  const problems = await removeRunSnapshot(artifactsDir, options.repositoryRoot, { retainRecord: retainedRecord });
+  const problems = await removeRunSnapshot(artifactsDir, options.repositoryRoot, lifecycle, { retainRecord: retainedRecord });
   if (problems.length > 0) {
     if (!force || requireSnapshot) {
       return {

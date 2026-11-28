@@ -1,5 +1,6 @@
+// sites-pinned: tests/locked-json-publication.test.mjs
+import { assertOutsideAuthoritativeGuards, withExclusiveLifecycle } from "../../shared/io/processFileMutex.js";
 import { hasPendingFoldReceipt } from "./foldReceiptPath.js";
-// sites-pinned: tests/audit/artifacts-dir-rollover.test.ts, tests/audit/rollover-legacy-archive.test.ts
 /**
  * The rollover of a finished audit's working dir into the next run (owner
  * decision 2026-10-08, "keep the artifacts dir"; record
@@ -38,11 +39,15 @@ import { hasPendingFoldReceipt } from "./foldReceiptPath.js";
  * Retired v1 review evidence is archived, never carried as a current input.
  */
 import { existsSync } from "node:fs";
-import { readdir, rm } from "node:fs/promises";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import {
   AUDIT_FINDINGS_FILENAME,
   auditFindingsPath,
+  auditReportPath,
+  promotedAuditReportPath,
+  isFileMissingError,
+  hashContent,
   promotedAuditFindingsPath,
   readOptionalJsonFile,
   writeJsonFile,
@@ -51,7 +56,7 @@ import {
 import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import type { RunLogger } from "../../shared/observability/runLog.js";
 import { ARTIFACT_DEFINITIONS, archiveRunDiagnostics, refreshEndedQuestionReport } from "./artifacts.js";
-import { forceCleanupCommand, removeRunSnapshot } from "./runSnapshot.js";
+import { acquiringSnapshotPath, forceCleanupCommand, removeRunSnapshot, runSnapshotPath } from "./runSnapshot.js";
 import { CHARTER_PACKET_ARCHIVE_DIRNAME } from "../orchestrator/charterPacketArchive.js";
 import { SNAPSHOT_DIRNAME } from "../orchestrator/designReviewSnapshot.js";
 import { graphEdgeCachePath } from "../orchestrator/graphEdgeCache.js";
@@ -118,6 +123,7 @@ function warn(message: string): void {
  */
 export async function rollOverFinishedRun(artifactsDir: string, root?: string, runLogger?: RunLogger): Promise<boolean> {
   if (!existsSync(runEndedPath(artifactsDir))) return false;
+  await assertOutsideAuthoritativeGuards(artifactsDir);
   return await withArtifactTreeHold(artifactsDir, runLogger, async (assertOwnership) => {
     const markerPath = runEndedPath(artifactsDir);
     if (await hasPendingFoldReceipt(artifactsDir)) return false;
@@ -142,27 +148,57 @@ export async function rollOverFinishedRun(artifactsDir: string, root?: string, r
         warn(`the finished audit in ${artifactsDir} was not rolled over: could not archive ${lost.join("; ")}`);
         return false;
       }
-      const problems = await removeRunSnapshot(artifactsDir, root);
-      if (problems.length > 0) {
-        warn(`the finished audit in ${artifactsDir} was not rolled over: run snapshot cleanup: ${problems.join("; ")}`);
-        return false;
+    }
+    const witness = async () => Promise.all([
+      markerPath, join(artifactsDir, STATE_FILE), runSnapshotPath(artifactsDir), acquiringSnapshotPath(artifactsDir),
+      auditFindingsPath(artifactsDir), promotedAuditFindingsPath(artifactsDir),
+      auditReportPath(artifactsDir), promotedAuditReportPath(artifactsDir),
+    ].map(path => readFile(path).then(bytes => hashContent(bytes)).catch(error => {
+      if (!isFileMissingError(error)) throw error;
+      return undefined;
+    })));
+    const before = await witness();
+    return withExclusiveLifecycle(async hold => {
+      await assertOwnership();
+      await assertOutsideAuthoritativeGuards(artifactsDir);
+      if (await hasPendingFoldReceipt(artifactsDir)) return false;
+      const live = await readOptionalJsonFile<{ sweep_ready?: boolean }>(markerPath);
+      if (live === undefined || JSON.stringify(live) !== JSON.stringify(marker) ||
+          JSON.stringify(await witness()) !== JSON.stringify(before)) return false;
+      if (live?.sweep_ready !== true) {
+        if (!(await refreshEndedQuestionReport(artifactsDir))) return false;
+        if (existsSync(auditFindingsPath(artifactsDir)) && !existsSync(promotedAuditFindingsPath(artifactsDir))) return false;
+        const verified = await archiveRunDiagnostics({ artifactsDir }, {
+          verifyOnly: true,
+          copy: async (source, archive) => {
+            const bytes = await readFile(source);
+            const archived = await readFile(archive).catch(() => Buffer.alloc(0));
+            if (!bytes.equals(archived) || !existsSync(archive)) throw new Error("Diagnostics changed while waiting for lifecycle ownership");
+          },
+        });
+        if (verified.lost.length > 0) return false;
+        const problems = await removeRunSnapshot(artifactsDir, root, hold);
+        if (problems.length > 0) {
+          warn(`the finished audit in ${artifactsDir} was not rolled over: run snapshot cleanup: ${problems.join("; ")}`);
+          return false;
+        }
+        // This is the same per-run marker, not an independent cleanup ticket.
+        // Persist it before removing any of the working promotion inputs.
+        await assertOwnership();
+        await writeJsonFile(markerPath, { sweep_ready: true });
       }
-      // This is the same per-run marker, not an independent cleanup ticket.
-      // Persist it before removing any of the working promotion inputs.
-      await assertOwnership();
-      await writeJsonFile(markerPath, { sweep_ready: true });
-    }
-    // Lock files are never deleted: the hold this runs under owns one of them.
-    const last = [STATE_FILE, basename(runEndedPath(artifactsDir))];
-    for (const entry of await readdir(artifactsDir)) {
-      if (CARRIED.has(entry) || entry.endsWith(".lock") || last.includes(entry)) continue;
-      await assertOwnership();
-      await rm(join(artifactsDir, entry), { recursive: true, force: true });
-    }
-    for (const entry of last) {
-      await assertOwnership();
-      await rm(join(artifactsDir, entry), { force: true });
-    }
-    return true;
+      // Lock files are never deleted: the hold this runs under owns one of them.
+      const last = [STATE_FILE, basename(runEndedPath(artifactsDir))];
+      for (const entry of await readdir(artifactsDir)) {
+        if (CARRIED.has(entry) || entry.endsWith(".lock") || last.includes(entry)) continue;
+        await assertOwnership();
+        await rm(join(artifactsDir, entry), { recursive: true, force: true });
+      }
+      for (const entry of last) {
+        await assertOwnership();
+        await rm(join(artifactsDir, entry), { force: true });
+      }
+      return true;
+    });
   });
 }
