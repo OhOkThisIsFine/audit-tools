@@ -152,7 +152,7 @@ export const SYSTEMIC_CHALLENGE_LANE_PREFIX = `${GATE_LANES.systemic_challenge}_
  * already-applied submission restores to its old lane, never the next round.
  */
 export function systemicChallengeLane(rounds: readonly SystemicChallengeRound[]): string {
-  const progress = rounds.map(({ round, new_finding_ids, dry }) => [round, new_finding_ids, dry]);
+  const progress = rounds.map(({ round, new_finding_ids, phase }) => [round, new_finding_ids, phase]);
   return `${SYSTEMIC_CHALLENGE_LANE_PREFIX}${hashContent(JSON.stringify(progress), { length: 12 })}`;
 }
 

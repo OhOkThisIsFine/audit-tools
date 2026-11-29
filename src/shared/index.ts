@@ -244,14 +244,16 @@ export {
   sourcesQuestion,
   ClarificationAnswersSubmissionSchema,
 } from "./decompose/charterClarification.js";
+// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
 // Conceptual design-review systemic challenge loop (Phase E) — the second-order
-// adversary submission schema (loop-until-dry improvement findings, true-lens).
+// adversary submission schema (decision-challenge improvement findings, true-lens).
 export type {
-  SystemicChallengeStop,
+  SystemicDecision,
+  SystemicCheckResult,
   SystemicChallengeSubmission,
 } from "./decompose/systemicChallenge.js";
 export { SystemicChallengeSubmissionSchema } from "./decompose/systemicChallenge.js";
-export { systemicChallengeSchema } from "./decompose/systemicChallenge.js";
+export { systemicChallengeSchema, systemicTextKey } from "./decompose/systemicChallenge.js";
 export type { InterpretedIntent } from "./intent/freeFormIntentInterpreter.js";
 export { interpretFreeFormIntent } from "./intent/freeFormIntentInterpreter.js";
 

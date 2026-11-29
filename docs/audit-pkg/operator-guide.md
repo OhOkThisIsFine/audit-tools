@@ -197,7 +197,14 @@ run's decisions; a fresh run asks again. Legacy `analyzer_consent` entries are
 ignored as authorization. Transient consent tokens are never persisted.
 
 Audits leave source bytes unchanged by default. Formatting requires explicit
-per-run `next-step --auto-fix` approval. Once `--dry-run` is selected, formatting
+per-run `next-step --auto-fix` approval. Formatters edit only the frozen audit
+snapshot. `auto_fixes_applied.json` stores suggested replacements with exact
+base64-encoded bytes and the original and formatted SHA-256 hashes. On completion,
+look for the run's local copy in `.audit-tools/archive/<run-id>/formatting-proposals.json`
+(or in the equivalent archive beside the output for a custom artifacts directory).
+The archive contains source bytes: keep it local, and do not commit or share it.
+Inspect and apply proposals separately to a matching revision; the audit never
+writes back to the live checkout. Once `--dry-run` is selected, formatting
 stays disabled for the rest of that run, even when later continuations omit it.
 
 ## Remediation control and verification

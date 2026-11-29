@@ -70,7 +70,7 @@ hand-edit between the markers.
 | `design_review_contract` | host_delegation | `design_review_contract_completed` | contract-assessment mode — invariants/boundaries/obligations |
 | `design_review_conceptual` | host_delegation | `design_review_conceptual_completed` | conceptual-critique mode — philosophy/alternatives |
 | `charter_clarification_executor` | host_delegation | `charter_clarification_current` | Phase D triangulation loop; assembles deterministically at a shallow ceiling / zero attention |
-| `systemic_challenge_executor` | host_delegation | `systemic_challenge_current` | Phase E second-order-adversary loop-until-dry; omits deterministically at a shallow ceiling |
+| `systemic_challenge_executor` | host_delegation | `systemic_challenge_current` | Phase E second-order-adversary decision challenge; omits deterministically at a shallow ceiling |
 | `syntax_resolution_executor` | deterministic | `syntax_resolved` | — |
 <!-- END GENERATED spec-mirror executor-catalog#analysis -->
 

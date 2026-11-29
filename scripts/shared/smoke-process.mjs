@@ -1,3 +1,4 @@
+// sites-pinned: tests/linked-prefix-and-retirement.test.mjs
 // Process + logging substrate shared by every smoke script.
 //
 // The linked and packaged smokes are the same flow run against two installation
@@ -70,7 +71,7 @@ export function createRunCommand({ smokeLabel, defaultCwd }) {
   const prefix = `[smoke:${smokeLabel}]`;
   return function runCommand(command, args, options = {}) {
     return new Promise((resolve, reject) => {
-      const resolved = resolveSpawn(command, args);
+      const resolved = resolveSpawn(command, args, { verbatim: true });
       const cwd = options.cwd ?? defaultCwd;
       const label = options.label ?? formatCommand(command, args);
       const child = spawn(resolved.command, resolved.args, {
@@ -80,6 +81,7 @@ export function createRunCommand({ smokeLabel, defaultCwd }) {
         // Suppress the console window a windowless parent pops when spawning a
         // console child (npm, the packaged bins) on win32.
         windowsHide: true,
+        windowsVerbatimArguments: resolved.windowsVerbatimArguments,
       });
 
       let stdout = "";

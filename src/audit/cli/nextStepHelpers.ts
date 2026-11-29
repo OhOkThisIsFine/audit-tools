@@ -2331,7 +2331,7 @@ export async function handleCharterClarificationBranch(
 
 /**
  * Handle the `systemic_challenge_executor` obligation (Phase E — the second-order
- * adversary loop-until-dry pass). Mirrors the charter-clarification branch:
+ * adversary decision-challenge pass). Mirrors the charter-clarification branch:
  *   - a pending `systemic_challenge` lane submission (an adversary round's findings) →
  *     fold it via the deterministic runner, then `continue`;
  *   - a `shallow` ceiling → `run_omit` (the runner writes an omitted register
@@ -2368,8 +2368,7 @@ export async function handleSystemicChallengeBranch(
             artifactsDir: p.artifactsDir,
             preferredExecutor: "systemic_challenge_executor",
             systemicChallengePath: path,
-            // Bind bytes to the issued round: two fresh empty answers may be
-            // byte-identical, while replaying one instance must stay a no-op.
+            // Bind bytes to the issued round: replay of one staged result must not consume another check.
             systemicChallengeSubmissionHash: staged.contentHash === undefined
               ? undefined
               : hashContent(`${lane}\n${staged.contentHash}`),
@@ -3061,7 +3060,7 @@ export function buildAuditObligations(
       runDesignReviewObligation(bundle, ctx),
     // Charter clarification (Phase D triangulation loop).
     charter_clarification_current: omittableObligation(handleCharterClarificationBranch),
-    // Systemic challenge (Phase E loop-until-dry).
+    // Systemic challenge (Phase E decision-challenge).
     systemic_challenge_current: runSystemicChallengeObligation,
     // The audit-task dispatch obligation maps to the host-delegation
     // semantic_review_executor (no deterministic runner) → host review.

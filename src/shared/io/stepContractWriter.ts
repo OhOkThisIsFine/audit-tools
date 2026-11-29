@@ -443,10 +443,9 @@ export async function invalidateStepContracts(artifactsDir: string, held?: Exclu
  * mis-shaped-submission parse crash, a host-handoff abort, an IO failure —
  * write a blocked step contract naming the cause via
  * `writeBlockedStep`, then rethrow the ORIGINAL error so the caller's exit
- * semantics (stderr report + nonzero exit) are unchanged. This guarantees the
- * step-contract property mechanically: after ANY terminal exit of a next-step
- * invocation, `steps/current-step.json` reflects that invocation's outcome — a
- * consumer can never read the previous step as a live instruction.
+ * semantics (stderr report + nonzero exit) are unchanged. Publication is best
+ * effort; a caller that needs proof for this invocation must track whether
+ * the supplied writer returned successfully. A previous on-disk step may remain.
  *
  * `writeBlockedStep` failures are swallowed deliberately: the backstop must
  * never mask the original failure with a secondary write error.
