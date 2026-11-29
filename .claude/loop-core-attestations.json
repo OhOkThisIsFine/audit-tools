@@ -266,6 +266,26 @@
         "src/shared/submission/submissionLedger.ts": "27569dfd185f7e17e1d60c34b2c164f8a75b1c46"
       }
     },
+    "0f765d698034ae8f": {
+      "reviewed_by": "first_audit_independent_review",
+      "attester_class": "agent",
+      "checked": "Independent exact-blob review checked new and resumed plan approval, stable reviewed evidence binding, valid revision rollover, and scoped advisory synthesis context across the audit and remediation handoff.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "2a042632623ee9a6fa6a90c83742f50ee85e7f74",
+        "ran_at": "2026-11-29T19:07:04.043Z"
+      },
+      "attested_at": "2026-11-29T19:07:36.388Z",
+      "vouches": {
+        "src/audit/orchestrator/questionPlanning.ts": "a98d4a7bf41e3dbfac6c71037c57d6be4c684d7a",
+        "src/audit/reporting/synthesisNarrativePrompt.ts": "38656a6384e7a95998cc292b406f057cec2ae64d",
+        "src/remediate/contractPipeline/runtimePlanAuthority.ts": "7a286e09a1c39a2f3a0c6fe882c507b47c8a7b91",
+        "src/remediate/steps/contractPipeline.ts": "c333ab31ec53139355a685beb30d59c8ab7b70fc",
+        "src/remediate/steps/contractPipelinePrompts.ts": "aa48eb71ab0994d5e252cb7ed7b7b08552b7645a"
+      }
+    },
     "125df8465e603407": {
       "reviewed_by": "Independent audit/remediation reviewers and dot release review",
       "attester_class": "agent",
@@ -1371,7 +1391,7 @@
       "review": "eb60cd3c1af114d2"
     },
     "src/audit/orchestrator/questionPlanning.ts": {
-      "review": "eb60cd3c1af114d2"
+      "review": "0f765d698034ae8f"
     },
     "src/audit/orchestrator/requeueUtils.ts": {
       "review": "aca87556da5ba611"
@@ -1425,7 +1445,7 @@
       "review": "491762bb82302829"
     },
     "src/audit/reporting/synthesisNarrativePrompt.ts": {
-      "review": "050814608af33f5d"
+      "review": "0f765d698034ae8f"
     },
     "src/audit/systemic/aggregateMetricsDigest.ts": {
       "review": "e36223304299f9c6"
@@ -1437,7 +1457,7 @@
       "review": "609e6810324dfd7a"
     },
     "src/remediate/contractPipeline/runtimePlanAuthority.ts": {
-      "review": "3c4bf4c06b84ddc0"
+      "review": "0f765d698034ae8f"
     },
     "src/remediate/droppedFindingsRecord.ts": {
       "review": "74f5fdb4c95e9366"
@@ -1464,10 +1484,10 @@
       "baseline": "7b79934e86baf378"
     },
     "src/remediate/steps/contractPipeline.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "0f765d698034ae8f"
     },
     "src/remediate/steps/contractPipelinePrompts.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "0f765d698034ae8f"
     },
     "src/remediate/steps/dispatch/contractConformanceReview.ts": {
       "review": "25937b59112c3661"
