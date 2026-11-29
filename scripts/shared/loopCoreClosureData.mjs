@@ -75,7 +75,6 @@ export const LOOP_CORE_CLOSURE_EXCLUSIONS = [
   { module: "src/remediate/intent/intentOrdering.ts", claim: "reads-only", reason: "intent ordering; runtime severityRank reaches I/O modules through the shared barrel, but this module performs no writes" },
   { module: "src/remediate/phases/close.ts", claim: "mutates", reason: "closing-action bodies; it WRITES closing artifacts and removes the artifacts dir on promotion, but the STEP MACHINE owns the transition and the directory — close.ts executes a close it was handed, it does not decide that the run is closing or where its artifacts live (options.artifactsDir is caller-supplied throughout)" },
   { module: "src/remediate/phases/triage.ts", claim: "mutates", reason: "triage decision bodies; it WRITES triage_batch.json / triage-outcome.json and renames quarantined files, all under a caller-supplied options.artifactsDir — the step machine owns the transition and the location" },
-  { module: "src/remediate/review/autonomousGate.ts", claim: "pure", reason: "autonomous-review gating predicate; pure" },
   { module: "src/remediate/steps/sessionConfigLoad.ts", claim: "reads-only", reason: "session-config adapter; loadSessionIntent reads repository session intent, while the step machine owns the transition and this module performs no writes" },
 ];
 

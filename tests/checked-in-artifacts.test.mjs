@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { WORKER_SCHEMA_SOURCES, renderWorkerJsonSchema } from "../dist/audit/contracts/workerSchemas.js";
 import { extractFileLockExportSurface, renderSurfacePin } from "../scripts/shared/generate-filelock-export-surface.mjs";
+import { extractRuntimeArtifactNames } from "../scripts/shared/generate-runtime-artifact-names.mjs";
+import { RUNTIME_ARTIFACT_NAMES } from "../scripts/shared/runtime-artifact-names.generated.mjs";
 
 const LF = (value) => value.replace(/\r\n/g, "\n");
 test("shipped worker schemas match their canonical contract", async () => {
@@ -12,6 +14,7 @@ test("shipped worker schemas match their canonical contract", async () => {
   }
 });
 test("checked-in workflow boundaries match their canonical interfaces", async () => {
+  assert.deepEqual(extractRuntimeArtifactNames(), RUNTIME_ARTIFACT_NAMES);
   const tracked = await readFile(new URL("../scripts/shared/filelock-export-surface.generated.json", import.meta.url), "utf8");
   assert.equal(LF(tracked), renderSurfacePin(extractFileLockExportSurface()));
   const canonical = await import("../dist/shared/loopCorePaths.js");

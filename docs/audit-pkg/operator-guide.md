@@ -26,6 +26,14 @@ guide, manifest, and the host-specific command or skill files supported by the
 active environment. `.audit-code/install/GETTING-STARTED.md` is the canonical
 repo-local bootstrap handoff.
 
+**OpenCode V2:** Unlike V1, OpenCode V2 allows access outside the project by
+default. To keep the V1 prompt, add the `external_directory` `ask` rule from
+the [OpenCode migration guide](https://opencode.ai/docs/migrate-v1/#permissions-and-tools)
+as a fallback in your own global OpenCode configuration, before any existing
+matching rules so they still win. Keep any existing blanket `deny` instead of
+replacing it. Do not add the fallback as a project or agent override: those
+rules can supersede restrictions inherited from your global configuration.
+
 ## Conversation and host boundary
 
 The conversation is the product surface. audit-tools owns deterministic
@@ -227,9 +235,11 @@ unknown key or invalid value fails closed.
 }
 ```
 
-`review_mode` accepts `attended` or `autonomous` and records user intent only;
-it never authorizes audit-tools to launch semantic work. `observability`
-accepts `standard` or `verbose`.
+`review_mode` accepts `attended` or `autonomous` and never authorizes audit-tools
+to launch semantic work. If unattended preparation reaches a remediation choice,
+findings remain open and the run waits for an explicit selection. A finding's
+description does not authorize an edit. `observability` accepts `standard` or
+`verbose`.
 
 External-analyzer choices for the current audit live separately at:
 

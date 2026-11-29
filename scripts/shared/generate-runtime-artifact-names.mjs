@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/runtime-artifact-names-drift.test.ts
+// sites-pinned: tests/checked-in-artifacts.test.mjs
 // Regenerate `scripts/shared/runtime-artifact-names.generated.mjs` — the set of
 // RUN-artifact basenames (`repo_manifest.json`, `state.json`, `host-workload.json`,
 // …) that the doc-citation gate must treat as runtime layout, not repo files.
@@ -63,6 +63,7 @@ export const RUNTIME_NAME_SOURCES = [
   { file: "src/remediate/intake.ts", rules: ["joinLiterals"] },
   { file: "src/remediate/intent/intentPersistence.ts", rules: ["filenameConstants"] },
   { file: "src/remediate/review/filterDispositions.ts", rules: ["filenameConstants"] },
+  { file: "src/remediate/review/reviewDecision.ts", rules: ["artifactsDirJoinLiterals"] },
   { file: "src/remediate/state/decisionConsumption.ts", rules: ["filenameConstants"] },
   { file: "src/remediate/state/store.ts", rules: ["filenameConstants"] },
   { file: "src/remediate/steps/nextStep.ts", rules: ["joinLiterals", "filenameConstants"] },

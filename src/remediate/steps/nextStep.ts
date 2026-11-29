@@ -1,4 +1,5 @@
 import { QuestionAuditFindingsReportSchema, type QuestionAuditFindingsReport } from "../../shared/types/questionReviewReport.js";
+import { readReviewDecision, reviewDecisionPath, REVIEW_DECISION_SCHEMA_VERSION, type ReviewDecisionRecord, hasUnconfirmedLegacyReviewDecision, LEGACY_REVIEW_RECOVERY } from "../review/reviewDecision.js";
 import { backtickList } from "../../shared/reporting/markdown.js";
 import { readPlanClarificationResolutions, planClarificationRefusal, pausedClarifications, type PlanClarificationResolution } from "./clarificationResolution.js";
 import { admitRemediationDirtyBaseline, RemediationDirtyBaselineError } from "../state/dirtyBaseline.js";
@@ -12,7 +13,7 @@ import { intentInterpretationPath, readPersistedIntentInterpretationSync, readOr
 import { requestedFindingSelection, renderFindingSelection, type FindingSelectionOptions } from "../intakeSelection.js";
 import { suggestDeclaredMakeTest } from "../../shared/tooling/testCommand.js";
 import { parseCommandString } from "../../shared/tooling/commandShape.js";
-// sites-pinned: tests/remediate/path-a-source-provenance.test.ts, tests/remediate/path-a-phantom-source.test.ts, tests/remediate/next-step-replan-safety.test.ts, tests/remediate/close-plan-authority.test.ts, tests/remediate/friction-capture-closeout.test.ts, tests/remediate/next-step-lifecycle.test.ts, tests/remediate/next-step-pipeline-dispatch.test.ts, tests/remediate/next-step-outcomes-contract.test.ts, tests/remediate/integration-pipeline.test.ts, tests/remediate/outcomes-roundtrip.test.ts, tests/remediate/phase-close.test.ts, tests/remediate/grounding.test.ts, tests/remediate/clarification-round-contract.test.ts, tests/remediate/next-step-review-gate.test.ts, tests/remediate/n-r04-intent-checkpoint.test.ts, tests/remediate/final-gate-red-pause.test.ts, tests/remediate/deferred-clarification.test.ts, tests/remediate/intake-mixed-audit-provenance.test.ts
+// sites-pinned: tests/autonomous-review.test.mjs, tests/remediate-resume-choice.test.mjs, tests/plan-authority.test.mjs
 // (the free-form branch's write
 // scope is normalized — a backslash-spelled citation no longer wedges prepare)
 import { AUDIT_TOOLS_DIRNAME } from "../../shared/io/auditToolsPaths.js";
@@ -37,9 +38,7 @@ import {
   writeJsonFile,
   stableStringify,
   writeTextFile,
-  buildAuditDeliverablePair,
-  auditReadOf,
-  type AuditRead,
+  renderAuditDeliverableMarkdown,
   renderIngestReportLines,
   withFsRetry,
   RunLogger,
@@ -154,7 +153,6 @@ import {
   type ReviewRequest,
   type ReviewResolution,
 } from "../review/reviewGate.js";
-import { buildAutonomousReviewDecision } from "../review/autonomousGate.js";
 import { runFindingFilterPass } from "../findingFilter.js";
 import {
   intakePaths,
@@ -1135,63 +1133,21 @@ async function activateApprovedPlan(
 // pipeline. File-driven and pre-state (no RemediationState exists at intake yet),
 // mirroring the intake-clarification gate rather than waiting_for_clarification.
 
-const REVIEW_DECISION_SCHEMA_VERSION = "remediate-code-review-decision/v1" as const;
-// The review request/decision plan id is RUN-UNIQUE (INV-RSM-RESOLUTION-
-// CORRELATE, COR-0b906e37): Path A mints `randomRunId("path-a-review")` per
-// request, Path B uses the live plan's own plan_id. The former stable
-// constants ("path-a-review"/"path-b-review") are retired — with a constant id
-// a resolution left over from ANOTHER run in the same artifacts dir always
-// correlated, so a stale cross-run answer was silently applied.
-
-interface ReviewDecisionRecord {
-  schema_version: typeof REVIEW_DECISION_SCHEMA_VERSION;
-  plan_id: string;
-  approved_ids: string[];
-  declined: Array<{ finding_id: string; reason: string }>;
-  created_at: string;
-}
-
 function reviewRequestPath(artifactsDir: string): string {
   return join(artifactsDir, "review_request.json");
 }
 function reviewResolutionPath(artifactsDir: string): string {
   return join(artifactsDir, "review_resolution.json");
 }
-function reviewDecisionPath(artifactsDir: string): string {
-  return join(artifactsDir, "review_decision.json");
-}
-
 /**
- * The gate's read of the review decision record. Owner decision: a record under
- * a stale schema is discarded and RE-ASKED, never replayed — its keep/decline
- * meant something under the old semantics. The gate opens on THIS value, not on
- * the file's existence, so a discarded record re-opens the gate instead of
- * replaying as "no declines".
- */
-async function readReviewDecision(
-  artifactsDir: string,
-): Promise<ReviewDecisionRecord | undefined> {
-  return discardOnSchemaVersionMismatch(
-    await readOptionalJsonFile<ReviewDecisionRecord>(reviewDecisionPath(artifactsDir)),
-    REVIEW_DECISION_SCHEMA_VERSION,
-  );
-}
-
-/**
- * Stamp and persist one review decision. Three sites built this literal — the
- * autonomous and interactive arms of the approval gate, and the planning gate —
- * and a schema stamp that lives in three places is one edit away from meaning
- * two different things on disk.
- *
- * Persistence only. WHICH ids are approved, where the plan id comes from, and
- * what the caller does next are all decided by the caller and stay there: the
- * autonomous arm mints a run id and declines nothing, the two resolution arms
- * carry the live plan's id and the operator's declines.
+ * Persist the operator's explicit selection. V2 records are never minted
+ * from finding prose alone.
  */
 async function writeReviewDecisionRecord(
   decisionPath: string,
   fields: {
     planId: string;
+    sourceSha256: string;
     approvedIds: string[];
     declined: Array<{ finding_id: string; reason: string }>;
   },
@@ -1199,6 +1155,7 @@ async function writeReviewDecisionRecord(
   const record: ReviewDecisionRecord = {
     schema_version: REVIEW_DECISION_SCHEMA_VERSION,
     plan_id: fields.planId,
+    source_sha256: fields.sourceSha256,
     approved_ids: fields.approvedIds,
     declined: fields.declined,
     created_at: new Date().toISOString(),
@@ -1255,6 +1212,7 @@ async function handleWaitingForReviewApproval(
  * archived as `.stale-<ts>` and the gate re-halts with no refusal. Returns the
  * re-halt step, or the resolution to apply.
  */
+// sites-pinned: tests/autonomous-review.test.mjs
 async function readReviewResolution(
   root: string,
   artifactsDir: string,
@@ -1263,7 +1221,9 @@ async function readReviewResolution(
   requestPath: string,
 ): Promise<{ halt: RemediationStep } | { resolution: ReviewResolution }> {
   const parsed = parseReviewResolution(await readFile(resolutionPath, "utf8"), request);
-  if (parsed.kind === "ok") return { resolution: parsed.resolution };
+  if (parsed.kind === "ok" && parsed.resolution.plan_id === request.plan_id) {
+    return { resolution: parsed.resolution };
+  }
   const suffix = parsed.kind === "stale" ? "stale" : "refused";
   await withFsRetry(() =>
     rename(resolutionPath, `${resolutionPath}.${suffix}-${Date.now()}`),
@@ -1274,7 +1234,9 @@ async function readReviewResolution(
       root,
       artifactsDir,
       request,
-      parsed.kind === "refused" ? parsed.reason : undefined,
+      parsed.kind === "refused" ? parsed.reason : parsed.kind === "ok"
+        ? "Review must be explicitly answered with the current request's plan_id."
+        : undefined,
     ),
   };
 }
@@ -1306,99 +1268,84 @@ async function runReviewApprovalGate(
   root: string,
   artifactsDir: string,
   survivors: Finding[],
-  /** The source report's `audit_read`, carried onto any leftover re-emit. */
-  sourceAuditRead: AuditRead | null,
+  /** Original report used to preserve provenance on the leftover export. */
+  sourceAudit: QuestionAuditFindingsReport,
   autonomous = false,
 ): Promise<ReviewGateProceed | ReviewGateHalt> {
   const decisionPath = reviewDecisionPath(artifactsDir);
+  const sourceSha256 = hashContent(stableStringify(sourceAudit));
+  const currentRequest = (id: string): ReviewRequest & { source_sha256: string } => ({
+    ...buildReviewRequest(survivors, id), source_sha256: sourceSha256,
+  });
+  const recorded = await readReviewDecision(artifactsDir);
+  // Before a plan is seeded, only a decision bound to this exact report can
+  // replay. Older decisions remain on disk; they never approve changed input.
+  const previous = recorded?.schema_version === REVIEW_DECISION_SCHEMA_VERSION &&
+    recorded.source_sha256 === sourceSha256 ? recorded : undefined;
 
-  // First crossing only: no READABLE decision yet AND the pipeline has not
-  // started. A stale-schema record counts as no decision, so it is re-asked
-  // here rather than replayed below as "no declines".
-  const gateOpen =
-    survivors.length > 0 &&
-    (await readReviewDecision(artifactsDir)) === undefined &&
-    !existsSync(executionPlanPaths(artifactsDir).canonical);
-
-  // Autonomous (unattended) mode: the gate NEVER halts. It re-evaluates the
-  // survivors FRESH (no prior-run memory) and auto-approves only tier-safe +
-  // allowlisted-change-kind findings; everything else is left LIVE. Leftovers
-  // are re-emitted as a re-consumable audit deliverable pair (NO durable
-  // rejection — leftovers carry no declined disposition). Idempotent: once
-  // review_decision.json exists it is consumed directly below.
-  if (gateOpen && autonomous) {
-    const auto = buildAutonomousReviewDecision(survivors);
-    const approvedSet = new Set(auto.approved_ids);
-    // Leftovers stay LIVE: declined is EMPTY (no durable rejection). The
-    // decision REPLAY keys on approved_ids (COR-227a02ae), so on later calls
-    // exactly the approved subset — never the live leftovers — re-enters.
-    const leftovers = survivors.filter((f) => !approvedSet.has(f.id));
-    // Leave the decision uncommitted if either output fails, so re-entry can
-    // safely rebuild the pair before reusing the approved subset.
-    await emitAutonomousLeftoverDeliverable(root, artifactsDir, leftovers, sourceAuditRead);
-    await writeReviewDecisionRecord(decisionPath, {
-      planId: randomRunId("path-a-review"),
-      approvedIds: auto.approved_ids,
-      declined: [],
-    });
-    return {
-      kind: "proceed",
-      approved: survivors.filter((f) => approvedSet.has(f.id)),
-      declined: [],
-    };
-  }
+  // This intake path has not started the pipeline. A stale decision is
+  // not authority, and an orphaned plan file cannot replace review.
+  const gateOpen = survivors.length > 0 && previous === undefined;
 
   if (gateOpen) {
     const resolutionPath = reviewResolutionPath(artifactsDir);
     const requestPath = reviewRequestPath(artifactsDir);
-    if (!existsSync(resolutionPath)) {
-      // Halt: present the tiered survivors and wait for the user's decision.
-      // The request's plan id is minted RUN-UNIQUE so a stale resolution from
-      // another run can never correlate against it (COR-0b906e37).
-      const request = buildReviewRequest(survivors, randomRunId("path-a-review"));
+    const savedRequest = discardOnSchemaVersionMismatch(
+      await readOptionalJsonFile<ReviewRequest>(requestPath),
+      REVIEW_REQUEST_SCHEMA_VERSION,
+    );
+    const existingRequest = savedRequest && stableStringify(savedRequest) ===
+      stableStringify(currentRequest(savedRequest.plan_id)) ? savedRequest : undefined;
+    // Mint a run-unique request before accepting any response. A response
+    // already present without a request is not a decision for this review.
+    if (!existingRequest) {
+      const request = currentRequest(randomRunId("path-a-review"));
+      if (autonomous) {
+        // The proposal is not a verified edit. Keep the findings live without
+        // minting authority from the finding text.
+        await emitAutonomousLeftoverDeliverable(root, artifactsDir, survivors, sourceAudit);
+      }
+      const orphanedResponse = existsSync(resolutionPath);
+      if (orphanedResponse) {
+        await withFsRetry(() => rename(resolutionPath, `${resolutionPath}.stale-${Date.now()}`));
+      }
       await writeJsonFile(requestPath, request);
       return {
         kind: "halt",
-        step: await handleWaitingForReviewApproval(root, artifactsDir, request),
+        step: await handleWaitingForReviewApproval(root, artifactsDir, request, savedRequest
+          ? "The review input changed or was not bound to the previous request. Record the user's decision for this request."
+          : orphanedResponse ? "The earlier response did not answer an issued request. Record the user's decision for this request."
+            : undefined),
       };
     }
-    // Consume the resolution into a durable, reasoned decision record.
-    // Regenerable: a stale-schema request is treated as absent and rebuilt below.
-    const request =
-      discardOnSchemaVersionMismatch(
-        await readOptionalJsonFile<ReviewRequest>(requestPath),
-        REVIEW_REQUEST_SCHEMA_VERSION,
-      ) ?? buildReviewRequest(survivors, randomRunId("path-a-review"));
-    const read = await readReviewResolution(
-      root, artifactsDir, request, resolutionPath, requestPath,
-    );
+    if (!existsSync(resolutionPath)) {
+      return {
+        kind: "halt",
+        step: await handleWaitingForReviewApproval(root, artifactsDir, existingRequest),
+      };
+    }
+    const request = existingRequest;
+    const read = await readReviewResolution(root, artifactsDir, request, resolutionPath, requestPath);
     if ("halt" in read) return { kind: "halt", step: read.halt };
     const decision = applyReviewResolution(request, read.resolution);
+    // Keep the previous receipt when reapproval supersedes it.
+    await archiveConsumedInputs([decisionPath]);
     await writeReviewDecisionRecord(decisionPath, {
       planId: request.plan_id,
+      sourceSha256,
       approvedIds: decision.approved_ids,
       declined: decision.declined,
     });
     await archiveConsumedInputs([resolutionPath, requestPath]);
   }
 
-  // Decision recorded (now or on a prior call): split the survivors. The
-  // replay honours the recorded approved_ids (COR-227a02ae) — an autonomous
-  // decision approves a SUBSET with declined EMPTY (leftovers live but not
-  // approved), so keying the replay on the declined set alone would silently
-  // re-approve every leftover on the next call.
-  // Re-read: the gate above may have just written the record. A stale record
-  // never reaches here — it re-opened the gate, which halted or replaced it.
-  const decision = await readReviewDecision(artifactsDir);
+  // Re-read to use the same explicit selection on later calls.
+  const decision = previous ?? (gateOpen ? await readReviewDecision(artifactsDir) : undefined);
   const declined = decision?.declined ?? [];
-  const declinedIds = new Set(declined.map((d) => d.finding_id));
-  const approvedIds = decision ? new Set(decision.approved_ids ?? []) : undefined;
+  const approvedIds = new Set(decision?.approved_ids ?? []);
   return {
     kind: "proceed",
-    approved:
-      approvedIds !== undefined
-        ? survivors.filter((f) => approvedIds.has(f.id))
-        : survivors.filter((f) => !declinedIds.has(f.id)),
+    approved: survivors.filter((f) => approvedIds.has(f.id)),
     declined,
   };
 }
@@ -1411,25 +1358,23 @@ async function runReviewApprovalGate(
  * outside the disposable working directory. `defaultInputCandidates` tries
  * the leftover pair only after all canonical audit inputs; it can also be
  * selected explicitly. No git remote or PR is required.
- *
- * Empty leftovers still emit an (empty) pair so a downstream "is there work?"
- * probe sees a deterministic deliverable rather than a stale one.
  */
 async function emitAutonomousLeftoverDeliverable(
   root: string,
   artifactsDir: string,
   leftovers: Finding[],
-  // The leftovers were read by the ORIGINAL audit, so the pair re-states its
-  // `audit_read`. The commit current now is a remediation-side commit — exactly
-  // what the next run's evidence leg must never be handed as `B`.
-  sourceAuditRead: AuditRead | null,
+  sourceAudit: QuestionAuditFindingsReport,
 ): Promise<void> {
-  const pair = buildAuditDeliverablePair(leftovers, sourceAuditRead, {
+  // Keep the question-based source contract and its original audit provenance.
+  const ids = new Set(leftovers.map(finding => finding.id));
+  const report = projectAuditFindingsReportSubset(
+    sourceAudit, sourceAudit.findings.filter(finding => ids.has(finding.id)),
+  );
+  const markdown = renderAuditDeliverableMarkdown(report.findings, {
     title: "Audit Report — Autonomous Leftovers",
     intro:
-      "Findings left LIVE by an unattended (autonomous) remediation run: not on the " +
-      "fail-closed non-destructiveness allowlist (or not tier-safe), so not auto-fixed. " +
-      "They carry NO declined disposition — re-run remediation to re-evaluate them.",
+      "These findings remain open. The unattended run did not approve edits based on finding text. " +
+      "Review the findings to choose which ones should proceed.",
   });
   // REMEDIATION-OWNED PATH. This used to write the canonical
   // `.audit-tools/audit-findings.json` + `audit-report.md` pair directly, with
@@ -1442,8 +1387,8 @@ async function emitAutonomousLeftoverDeliverable(
   const findingsPath = autonomousLeftoverFindingsPath(root);
   const reportPath = autonomousLeftoverReportPath(root);
   await mkdir(dirname(findingsPath), { recursive: true });
-  await writeTextFile(reportPath, pair.report_markdown);
-  await writeJsonFile(findingsPath, pair.findings_report);
+  await writeTextFile(reportPath, markdown);
+  await writeJsonFile(findingsPath, report);
   // NAMED IN THE DURABLE LOG. A leftover emit that left no event was invisible
   // after the fact: an operator could not tell an emit from a silent no-op.
   // The run log is opened here rather than threaded down: the two frames above
@@ -1557,9 +1502,7 @@ async function handleReadyIntakeContractPipeline(
         root,
         artifactsDir,
         filter.survivors,
-        auditReadOf(auditFindings),
-        // Autonomous review changes the approval policy only; it never grants
-        // implementation or process-execution authority.
+        auditFindings,
         canonicalIntent.review_mode === "autonomous",
       );
       if (gate.kind === "halt") {
@@ -3789,6 +3732,16 @@ async function advanceUnderPhaseLock(deps: {
   // sites-pinned: tests/functional-regressions.test.mjs, tests/plan-authority.test.mjs
   if (state && reportOnlyRequest && unchangedPlan) {
     return (await retryClosing(state)) ?? handleComplete(root, artifactsDir, state, assertPhaseOwnership);
+  }
+  // sites-pinned: tests/autonomous-review.test.mjs
+  if (await hasUnconfirmedLegacyReviewDecision(artifactsDir) &&
+      (state?.plan || existsSync(executionPlanPaths(artifactsDir).canonical) || await readPlanSource(artifactsDir))) {
+    return writeCurrentStep({
+      stepKind: "contract_pipeline", status: "blocked", runId: null, repoRoot: root, artifactsDir,
+      prompt: LEGACY_REVIEW_RECOVERY,
+      allowedCommands: [loaderCommand("next-step --artifacts-dir <new-remediation-directory> --input <original-audit-findings.json>")],
+      stopCondition: "Do not continue the legacy plan or change its artifacts.",
+    });
   }
   if (state && reportOnlyRequest) admitRemediationDirtyBaseline(state);
   if (state) await store.reconcileDecisionApplications(state);

@@ -367,6 +367,29 @@
         "src/audit/orchestrator/testSuiteSubjects.ts": "e81188f86846ebdbcb5e2d7504954bf14fda5695"
       }
     },
+    "3c4bf4c06b84ddc0": {
+      "reviewed_by": "review_fixes27_a + review_fixes27_b",
+      "attester_class": "agent",
+      "checked": "Independent reviews verified scoped snapshot parent reuse, exact report schema and native receipt boundary, issued remediation request and report binding, and fail-closed legacy replay against staged blobs.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "020ba5c6b4555e81406f92b9138cbc3a937b6759",
+        "ran_at": "2026-11-29T06:36:54.738Z"
+      },
+      "attested_at": "2026-11-29T06:36:55.010Z",
+      "vouches": {
+        ".claude/hooks/loop-core-patterns.mjs": "72c7d0d35dd2741c05fbdd7f9abf422a23e9e09d",
+        "src/audit/io/runSnapshot.ts": "59ea8855bb704a00252c79d25b08e699606deb20",
+        "src/audit/orchestrator/ingestionExecutors.ts": "8c6c453a8018121cfff2f44d5face27968b787d3",
+        "src/remediate/contractPipeline/runtimePlanAuthority.ts": "ca61716cd94062df7e42e727286f76d4ef66f796",
+        "src/remediate/review/reviewDecision.ts": "771ba1bc866f3cb927418f20a68b58b2f7fbcfd8",
+        "src/remediate/steps/nextStep.ts": "943048ea0f3f17f1380d18f98ee7110003e50f74",
+        "src/remediate/steps/prompts.ts": "47c0a102db7625c6001f7957eab8f4b731f63e6b",
+        "src/shared/loopCorePaths.ts": "1b28cf253fa81c269048fa43b5fb55bdf2d2428c"
+      }
+    },
     "3e7d0736a83209a4": {
       "reviewed_by": "dot (inherited loop changes) + implement_planner (exact shared context patch)",
       "attester_class": "agent",
@@ -1153,7 +1176,7 @@
   },
   "entries": {
     ".claude/hooks/loop-core-patterns.mjs": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "3c4bf4c06b84ddc0"
     },
     "scripts/check-loop-core-attestations.mjs": {
       "review": "4318b8e7432c3e06"
@@ -1219,7 +1242,7 @@
       "review": "125df8465e603407"
     },
     "src/audit/io/runSnapshot.ts": {
-      "review": "004f203675a609b6"
+      "review": "3c4bf4c06b84ddc0"
     },
     "src/audit/orchestrator/acquisitionExecutor.ts": {
       "review": "05f8b80e6a4a4b67"
@@ -1321,7 +1344,7 @@
       "review": "74f5fdb4c95e9366"
     },
     "src/audit/orchestrator/ingestionExecutors.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "3c4bf4c06b84ddc0"
     },
     "src/audit/orchestrator/intakeExecutors.ts": {
       "review": "ada1fcbe3ebf166f"
@@ -1432,7 +1455,7 @@
       "review": "050814608af33f5d"
     },
     "src/remediate/contractPipeline/runtimePlanAuthority.ts": {
-      "review": "e09950eff69f8991"
+      "review": "3c4bf4c06b84ddc0"
     },
     "src/remediate/droppedFindingsRecord.ts": {
       "review": "74f5fdb4c95e9366"
@@ -1442,6 +1465,9 @@
     },
     "src/remediate/review/filterDispositions.ts": {
       "baseline": "7b79934e86baf378"
+    },
+    "src/remediate/review/reviewDecision.ts": {
+      "review": "3c4bf4c06b84ddc0"
     },
     "src/remediate/review/reviewGate.ts": {
       "review": "74f5fdb4c95e9366"
@@ -1483,13 +1509,13 @@
       "review": "05f8b80e6a4a4b67"
     },
     "src/remediate/steps/nextStep.ts": {
-      "review": "004f203675a609b6"
+      "review": "3c4bf4c06b84ddc0"
     },
     "src/remediate/steps/planningGraph.ts": {
       "review": "d9632808536dd1ea"
     },
     "src/remediate/steps/prompts.ts": {
-      "review": "e36223304299f9c6"
+      "review": "3c4bf4c06b84ddc0"
     },
     "src/remediate/steps/recoverIngest.ts": {
       "review": "74f5fdb4c95e9366"
@@ -1501,7 +1527,7 @@
       "review": "c2fa0250dd9f5ee5"
     },
     "src/shared/loopCorePaths.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "3c4bf4c06b84ddc0"
     },
     "src/shared/observability/rootLogObservations.ts": {
       "review": "d46e8dfc8b0eeb7e"

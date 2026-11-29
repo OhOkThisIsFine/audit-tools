@@ -273,6 +273,8 @@ async function copyListedFiles(
   for (const raw of splitNul(await git(liveDir, ["ls-files", "-z", "--others", "--exclude-standard"]))) {
     if (!isNeverPlaced(withoutTrailingSlash(raw))) paths.add(raw);
   }
+  // Parents in this fresh, private checkout stay in place throughout the copy.
+  const createdParents = new Set<string>();
   for (const raw of [...paths].sort(compareCodeUnits)) {
     const path = withoutTrailingSlash(raw);
     if (skip.includes(path)) continue;
@@ -286,7 +288,11 @@ async function copyListedFiles(
       if (isFileMissingError(error)) continue;
       throw new Error("Cannot inspect admitted audit source " + source + ": " + (error as Error).message, { cause: error });
     }
-    await mkdir(dirname(dest), { recursive: true });
+    const parent = dirname(dest);
+    if (!createdParents.has(parent)) {
+      await mkdir(parent, { recursive: true });
+      createdParents.add(parent);
+    }
     if (info.isSymbolicLink()) {
       await copyAdmittedSymlink(source, dest, mapping);
     } else if (info.isDirectory()) {
