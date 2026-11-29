@@ -1,5 +1,6 @@
+// sites-pinned: tests/audit-scoped-evidence-guidance.test.mjs
 import { compareCodeUnits, hashContent, stableStringify } from "audit-tools/shared";
-import type { ReviewAcceptedAnswer, ReviewLens, ReviewPlan } from "../../shared/types/reviewQuestion.js";
+import { BuiltInReviewLensSchema, type BuiltInReviewLens, type ReviewAcceptedAnswer, type ReviewPlan } from "../../shared/types/reviewQuestion.js";
 
 const PACK_SIZE = 8;
 export const FILE_INSPECTION_PREFIX = "full-file-inspection:";
@@ -7,7 +8,7 @@ export const FILE_INSPECTION_PREFIX = "full-file-inspection:";
 // parts byte-for-byte, escaping only those whose whitespace would break ID parsing.
 export const fileInspectionPartId = (path: string) =>
   path === path.trim() ? path : "file:" + encodeURIComponent(path);
-const pathLens = (path: string): ReviewLens => {
+const pathLens = (path: string): BuiltInReviewLens => {
   if (/(^|\/)(tests?|__tests__|specs?)(\/|$)|\.(test|spec)\./iu.test(path)) return "tests";
   if (/(^|\/)(\.github|scripts|deploy|config|configs)(\/|$)|(?:^|\/)(package\.json|Dockerfile|[^/]+\.config\.[^/]+)$/iu.test(path)) return "config_deployment";
   if (/(^|[\/_.-])(auth|permissions?|crypto|secrets?|security)([\/_.-]|$)/iu.test(path)) return "security";
@@ -38,7 +39,7 @@ export function admittedFileCoverage(
  * acceptance requires exactly one result per assigned path. The ID binds lens
  * and membership; the revision binds the frozen bytes. */
 // sites-pinned: tests/audit-scoped-evidence-guidance.test.mjs
-function inspectionPacket(base: ReviewPlan, lens: ReviewLens, packet: readonly string[], hashes: ReadonlyMap<string, string>) {
+function inspectionPacket(base: ReviewPlan, lens: BuiltInReviewLens, packet: readonly string[], hashes: ReadonlyMap<string, string>) {
   const question_id = FILE_INSPECTION_PREFIX + hashContent(stableStringify({ lens, packet }));
   const source_dependencies = packet.map(key => ({ kind: "source" as const, key, fingerprint: hashes.get(key)! }));
   const revision_id = hashContent(stableStringify({ snapshot: base.snapshot_id, lens, source_dependencies }));
@@ -70,9 +71,12 @@ export function extendFullFileReview(
   currentBase: readonly ReviewAcceptedAnswer[], emptyPaths: ReadonlySet<string>,
   history: readonly ReviewAcceptedAnswer[] = [], allowNew = true,
 ): ReviewPlan {
-  const selected = base.lens_decisions.filter(row => row.decision === "selected").map(row => row.lens);
-  const lenses = selected.length ? selected :
-    base.lens_decisions.filter(row => row.decision === "not_applicable").map(row => row.lens);
+  const hasSelectedSubject = base.lens_decisions.some(row => row.decision === "selected");
+  const targetDecision = hasSelectedSubject ? "selected" : "not_applicable";
+  const lenses = base.lens_decisions.flatMap(row => {
+    const builtIn = BuiltInReviewLensSchema.safeParse(row.lens);
+    return row.decision === targetDecision && builtIn.success ? [builtIn.data] : [];
+  });
   if (!lenses.length) return base;
   const admittedByPart = new Map(admitted.map(path => [fileInspectionPartId(path), path]));
   const coveredByPacket = new Set<string>();
@@ -92,7 +96,7 @@ export function extendFullFileReview(
     }
   }
   if (allowNew) {
-    const byLens = new Map<ReviewLens, string[]>();
+    const byLens = new Map<BuiltInReviewLens, string[]>();
     for (const path of admittedFileCoverage(admitted, currentBase, emptyPaths).gaps) {
       if (!fingerprints.has(path) || coveredByPacket.has(path)) continue;
       const preferred = pathLens(path);
@@ -111,7 +115,7 @@ export function extendFullFileReview(
   if (!packets.size) return base;
   const ordered = [...packets.values()].sort((a, b) =>
     compareCodeUnits(a.question.lens, b.question.lens) || compareCodeUnits(a.item.source_refs[0]!.path, b.item.source_refs[0]!.path));
-  const usedLenses = new Set(ordered.map(row => row.question.lens));
+  const usedLenses = new Set<string>(ordered.map(row => row.question.lens));
   return { ...base,
     lens_decisions: base.lens_decisions.map(row => row.decision === "not_applicable" && usedLenses.has(row.lens)
       ? { ...row, decision: "selected", reason: "Static inspection of admitted source without a discovered semantic subject." }

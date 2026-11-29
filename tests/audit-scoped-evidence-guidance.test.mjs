@@ -22,3 +22,66 @@ test("supplemental coverage requires an inspected source observation, not runtim
   assert.match(fullFile, /If you cannot read a file, omit its inspected_sources entry and submit its part as inconclusive/);
   assert.match(fullFile, /declared\.has\(ref\.path\) && \(ref\.start_line !== undefined \|\| emptyPaths\.has\(ref\.path\)\)/);
 });
+
+test("full-file packets never use custom lenses and preserve the built-in fallback", async () => {
+  const { admittedFileCoverage, extendFullFileReview } = await import("../dist/audit/orchestrator/fullFileReview.js");
+  const paths = ["src/one.ts", "src/two.ts"];
+  const hashes = new Map(paths.map(path => [path, "a".repeat(64)]));
+  const lens_decisions = [
+    { lens: "custom:ownership", decision: "selected" },
+    { lens: "custom:undefined", decision: "not_applicable" },
+    { lens: "behavior", decision: "not_applicable" },
+    { lens: "architecture", decision: "excluded" },
+  ];
+  const base = {
+    schema_version: "audit-tools/question-review/v1", snapshot_id: "snapshot", lens_decisions,
+    questions: [{ question_id: "native-ownership", lens: "custom:ownership" }], inventory: [],
+  };
+  const empty = new Set();
+  assert.equal(extendFullFileReview(base, paths, hashes, [], empty), base);
+  assert.deepEqual(admittedFileCoverage(paths, [], empty).gaps, paths);
+  const mixed = { ...base, lens_decisions: [...lens_decisions, { lens: "tests", decision: "selected" }] };
+  const extended = extendFullFileReview(mixed, paths, hashes, [], empty);
+  assert.equal(extended.questions[0], base.questions[0]);
+  assert.deepEqual(extended.questions.slice(1).map(q => q.lens), ["tests"]);
+  assert.deepEqual(extended.lens_decisions, mixed.lens_decisions);
+
+  const noSubject = { ...base, questions: [], lens_decisions: lens_decisions.slice(1) };
+  const fallback = extendFullFileReview(noSubject, paths, hashes, [], empty);
+  assert.deepEqual(fallback.questions.map(q => q.lens), ["behavior"]);
+  assert.equal(fallback.lens_decisions.find(row => row.lens === "behavior").decision, "selected");
+  assert.equal(fallback.lens_decisions.find(row => row.lens === "custom:undefined").decision, "not_applicable");
+  const customOnly = { ...noSubject, lens_decisions: noSubject.lens_decisions.map(row =>
+    row.lens.startsWith("custom:") ? row : { ...row, decision: "excluded" }) };
+  assert.equal(extendFullFileReview(customOnly, paths, hashes, [], empty), customOnly);
+  assert.equal(extendFullFileReview(noSubject, [], hashes, [], empty), noSubject);
+});
+
+test("custom-only ordinary scope still permits separate deep design findings", async () => {
+  const { renderContractReviewPrompt, renderConceptualReviewPrompt, renderConceptualPerspectivePrompt,
+    renderConceptualJudgePrompt, selectPerspectives } = await import("../dist/audit/orchestrator/designReviewPrompt.js");
+  const render = options => [
+    renderContractReviewPrompt({}, options),
+    renderConceptualReviewPrompt({}, options),
+    renderConceptualPerspectivePrompt({}, selectPerspectives()[0], 0, 2, options),
+    renderConceptualPerspectivePrompt({}, selectPerspectives().find(row => row.name === "Novelty-seeker"), 1, 2, options),
+    renderConceptualJudgePrompt({}, [], "test-round", options),
+  ];
+  for (const prompt of render({ lenses: ["custom:ownership"] })) {
+    assert.match(prompt, /handled by the native question workflow/);
+    assert.match(prompt, /does not establish ordinary question coverage/);
+    assert.match(prompt, /Question lenses for this review: architecture\./);
+    assert.match(prompt, /"lens": "architecture"/);
+    assert.doesNotMatch(prompt, /custom:ownership|Return an empty findings array/);
+  }
+  for (const prompt of render({ lenses: [] })) {
+    assert.match(prompt, /Return an empty findings array/);
+    assert.match(prompt, /"findings":\[\]/);
+    assert.doesNotMatch(prompt, /"lens":/);
+  }
+  for (const prompt of render({ lenses: ["custom:ownership", "behavior"] })) {
+    assert.match(prompt, /Question lenses for this review: behavior\./);
+    assert.match(prompt, /"lens": "behavior"/);
+    assert.doesNotMatch(prompt, /custom:ownership/);
+  }
+});

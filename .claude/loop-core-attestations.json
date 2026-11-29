@@ -694,6 +694,23 @@
         "src/shared/submission/workerPromptBinding.ts": "d6043fa0f92c269f7e81ae5ee80b3427751b3d1c"
       }
     },
+    "a7f8d71a863163e9": {
+      "reviewed_by": "self05724_outside",
+      "attester_class": "agent",
+      "checked": "Independent final source review verified built-in fallback, custom-only source scoping, separately requested design taxonomy and real judge admission. Focused regressions and full integrated Windows contract suite passed.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "92aee5e9f83a84bec1331001ef2eb6d6cc117d13",
+        "ran_at": "2026-11-29T03:02:38.012Z"
+      },
+      "attested_at": "2026-11-29T03:02:48.914Z",
+      "vouches": {
+        "src/audit/orchestrator/designReviewPrompt.ts": "a628f3b44e68af5fb281d516aac9f94f019f93d8",
+        "src/audit/orchestrator/fullFileReview.ts": "3412a6ef9abf973c8fff477d1377a87f00aa7a14"
+      }
+    },
     "aca87556da5ba611": {
       "reviewed_by": "independent Audit Tools integration and schema reviewers",
       "attester_class": "agent",
@@ -1254,7 +1271,7 @@
       "review": "aca87556da5ba611"
     },
     "src/audit/orchestrator/designReviewPrompt.ts": {
-      "review": "125df8465e603407"
+      "review": "a7f8d71a863163e9"
     },
     "src/audit/orchestrator/designReviewSnapshot.ts": {
       "review": "3ac795cb6300b0c0"
@@ -1278,7 +1295,7 @@
       "review": "42e42270e8c264c9"
     },
     "src/audit/orchestrator/fullFileReview.ts": {
-      "review": "ada1fcbe3ebf166f"
+      "review": "a7f8d71a863163e9"
     },
     "src/audit/orchestrator/gitHistoryBaseline.ts": {
       "baseline": "7b79934e86baf378"

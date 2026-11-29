@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-smoke.test.mjs, tests/audit-review-scope.test.mjs
+// sites-pinned: tests/audit-scoped-evidence-guidance.test.mjs, tests/audit-smoke.test.mjs, tests/audit-review-scope.test.mjs
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { Finding } from "../types.js";
 import { compareCodeUnits, confidenceRank, severityRank, uniqueSorted } from "audit-tools/shared";
@@ -354,7 +354,7 @@ function formatDeterministicFindings(findings: Finding[], nodeMetrics: NodeMetri
   // not know which rows are leads will treat them all as verdicts.
   const unlineaged = findings.filter((finding) => finding.lead_lineage === undefined);
   const ordered = representativeOrder(findings, nodeMetrics);
-  const selected = new Set(lenses ?? BUILT_IN_REVIEW_LENSES);
+  const selected = new Set<string>(designFindingLenses(lenses));
 
   return [
     formatTopNList(
@@ -414,19 +414,28 @@ export interface DesignReviewOptions {
  * State the operator's lens scope for a lens-open lane, and give the output
  * example a lens to echo instead of a hard-coded one.
  */
+function designFindingLenses(lenses: readonly string[] | undefined) {
+  if (lenses === undefined) return BUILT_IN_REVIEW_LENSES;
+  const selected = lenses.flatMap(lens => {
+    const result = BuiltInReviewLensSchema.safeParse(lens);
+    return result.success ? [result.data] : [];
+  });
+  return selected.length === 0 && lenses.length > 0
+    ? ["architecture"] as const : selected;
+}
+
 function renderLensScope(options: DesignReviewOptions): string[] {
-  const lenses = options.lenses ?? BUILT_IN_REVIEW_LENSES;
+  const lenses = designFindingLenses(options.lenses);
   return [
     "## Lenses in scope",
     "",
+    "Ordinary custom lens questions are handled by the native question workflow, not by this design review. Do not answer them here or count this review as their coverage.",
+    "A design finding's lens classifies the design observation only; it does not establish ordinary question coverage or add an ordinary lens.",
     ...(lenses.length === 0
-      ? ["The operator selected no question lens. Keep any separate design discussion distinct from findings and coverage."]
+      ? ["There are no selected built-in finding lenses for this pass. Return an empty findings array; do not assign a substitute lens."]
       : [
           `Question lenses for this review: ${lenses.join(", ")}.`,
-          ...lenses.map((lens) => {
-            const builtIn = BuiltInReviewLensSchema.safeParse(lens);
-            return `- ${lens}: ${builtIn.success ? REVIEW_LENS_PLAYBOOKS[builtIn.data] : "Answer the independently declared custom question; do not infer its scope from its ID."}`;
-          }),
+          ...lenses.map(lens => `- ${lens}: ${REVIEW_LENS_PLAYBOOKS[lens]}`),
           "Assign each finding its owning selected lens. Preserve a discovery for a different lens as a linked lead or unresolved question; do not claim coverage of an unassigned lens.",
         ]),
     "",
@@ -434,8 +443,7 @@ function renderLensScope(options: DesignReviewOptions): string[] {
 }
 
 /**
- * The lens literal the findings example echoes: the first selected, else a real
- * lens from the eleven-lens vocabulary.
+ * The findings example echoes only a selected built-in lens.
  *
  * It used to fall back to the DESCRIPTION `"the lens this finding belongs to"`.
  * `lens` is a free string in the finding contract, so a host that copied the
@@ -444,8 +452,8 @@ function renderLensScope(options: DesignReviewOptions): string[] {
  * teaches by being copied, so every literal in it must be a value the tool would
  * be content to receive (owner decision, 2026-09-17).
  */
-function exampleLens(options: DesignReviewOptions): string {
-  return options.lenses?.[0] ?? "architecture";
+function exampleLens(options: DesignReviewOptions): string | undefined {
+  return designFindingLenses(options.lenses)[0];
 }
 
 /**
@@ -532,9 +540,10 @@ function conceptualCritiqueInstructions(): string[] {
  */
 function findingsEnvelopeExample(
   categories: readonly string[],
-  lensExample: string,
+  lensExample: string | undefined,
   examplePathValue: string,
 ): string[] {
+  if (!lensExample) return ["```json", '{"findings":[]}', "```"];
   return [
     "```json",
     "{",
@@ -598,9 +607,12 @@ const GROUND_EVERY_FINDING =
 function judgeEnvelopeExample(
   roundId: string,
   contributorIds: readonly string[],
-  lensExample: string,
+  lensExample: string | undefined,
   examplePathValue: string,
 ): string[] {
+  if (!lensExample) return ["```json", JSON.stringify({
+    round_id: roundId, findings: [], candidate_dispositions: [], final_finding_shares: [],
+  }), "```"];
   const perspective = contributorIds[0] ?? "design_review_conceptual_perspective_1";
   return [
     "```json",
