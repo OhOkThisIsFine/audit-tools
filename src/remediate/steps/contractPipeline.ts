@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { hashContent, stableStringify, readOptionalJsonFile, writeJsonFile, FindingSchema, AuditReadSchema, uniqueSorted } from "audit-tools/shared";
+import { hashContent, stableStringify, readOptionalJsonFile, writeJsonFile, FindingSchema, FindingThemeSchema, AuditReadSchema, uniqueSorted } from "audit-tools/shared";
 import { bindWorkerPrompt } from "../../shared/submission/workerPromptBinding.js";
 import { parseReviewSubmissionEnvelope, reviewIndependenceIssue } from "../../shared/types/reviewIndependence.js";
 import { readIntakeRiskSignal, adversarialDepthForTier, escalateRiskSignal, writeIntakeRiskSignal, decompositionRiskEvidence } from "../riskSignal.js";
@@ -57,7 +57,7 @@ export async function writePathASeedFromFindings(
   artifactsDir: string, sourcePath: string, payload: unknown, guidancePaths: string[] = [],
   sourceRead?: ContractPipelineStepOptions["sourceRead"],
 ): Promise<void> {
-  const raw = payload as { findings?: unknown[]; audit_read?: unknown; contract_version?: unknown };
+  const raw = payload as { findings?: unknown[]; audit_read?: unknown; contract_version?: unknown; themes?: unknown };
   const findings = (raw.findings ?? []).map(finding => FindingSchema.parse(finding));
   const paths = executionPlanPaths(artifactsDir);
   const existing = await readPlanSource(artifactsDir);
@@ -65,6 +65,13 @@ export async function writePathASeedFromFindings(
     if (stableStringify(existing.findings) !== stableStringify(findings)) throw new Error("Approved source findings changed during this run; preserve the current run and explicitly start a new source selection.");
     return;
   }
+  const selectedThemes = new Map(findings.map(finding => [finding.id, finding.theme_id]));
+  const advisoryThemes = (Array.isArray(raw.themes) ? raw.themes : []).flatMap(entry => {
+    const theme = FindingThemeSchema.safeParse(entry);
+    if (!theme.success) return [];
+    const finding_ids = uniqueSorted(theme.data.finding_ids.filter(id => selectedThemes.get(id) === theme.data.theme_id));
+    return finding_ids.length ? [{ ...theme.data, finding_ids }] : [];
+  });
   const audit = AuditReadSchema.safeParse(raw.audit_read);
   const reads = await readPlanSourceBytes([sourcePath, ...guidancePaths], sourceRead);
   const sources = reads.map(({ path, sha256 }) => ({ path, sha256 }));
@@ -77,6 +84,7 @@ export async function writePathASeedFromFindings(
   await writeJsonFile(paths.source, PlanSourceSchema.parse({
     plan_id: `plan-${randomUUID()}`, findings, audit_read: audit.success ? audit.data : null,
     ...(raw.contract_version === QUESTION_AUDIT_FINDINGS_CONTRACT_VERSION ? { question_report: true } : {}),
+    ...(advisoryThemes.length ? { advisory_themes: advisoryThemes } : {}),
     sources, request, intent: await readExecutionIntent(artifactsDir),
   }));
 }
@@ -115,6 +123,14 @@ async function emit(options: ContractPipelineStepOptions, prompt: string, status
  */
 function repairBoundSpent(options: ContractPipelineStepOptions, review: string, kind: string, remaining: unknown, lockedHistory: string): Promise<RemediationStep> {
   return emit(options, `${review} has not converged after eight repair decisions in this review cycle. There is no operator override of the reviewers' refusal. To continue, revise the plan so it addresses every one of these ${kind}, and write the complete revision to ${executionPlanPaths(options.artifactsDir).submission}; the revision is reviewed again. Otherwise the operator may cancel the run. Do not implement an unapproved plan.\n\n${lockedHistory}\n\nRemaining ${kind}:\n${JSON.stringify(remaining, null, 2)}`, "blocked");
+}
+
+function referenceRepairMessage(issues: readonly string[], evidence: PlanReviewHistory["counterexamples"]): string {
+  return [
+    ...issues,
+    "Remove unsupported IDs, or correct them to the ID of a recorded counterexample the unit actually addresses. Do not create history entries. Keep previously accepted counterexamples addressed.",
+    ...(evidence.length ? ["Recorded references (ID and claim):", JSON.stringify(evidence.map(({ id, claim }) => ({ id, claim })))] : []),
+  ].join("\n");
 }
 
 async function authorStep(options: ContractPipelineStepOptions, source: PlanSource, lockedHistory: string, canonical?: CanonicalPlan, reason?: string) {
@@ -266,6 +282,12 @@ export async function buildNextContractPipelineStep(options: ContractPipelineSte
   const contextIssues = await executionPlanContextIssues(options.root, canonical);
   if (contextIssues.length) return authorStep(options,source,lockedHistory,canonical,contextIssues.join("\n"));
   if (approved) return null;
+  const savedApproval = await readOptionalJsonFile<{ revision_sha256?: string }>(paths.approval);
+  if (savedApproval?.revision_sha256 === canonical.revision_sha256) {
+    const history = await readPlanReviewHistory(options.artifactsDir);
+    const { issues } = resolvePlanCounterexamples(canonical.plan, history.counterexamples);
+    if (issues.length) return authorStep(options, source, lockedHistory, canonical, referenceRepairMessage(issues, history.counterexamples));
+  }
   if (pending || source.request || canonical.plan.source_dispositions.some(entry => entry.status === "deferred")) {
     const decisionPath = paths.ownerDecision;
     const rawDecision = await readOptionalJsonFile<unknown>(decisionPath);
@@ -302,10 +324,7 @@ export async function buildNextContractPipelineStep(options: ContractPipelineSte
       }
       const finalExamples = [...counterexamples.values()];
       const { issues } = resolvePlanCounterexamples(canonical.plan, finalExamples);
-      if (issues.length) return authorStep(options, source, lockedHistory, canonical, [
-        ...issues,
-        "Remove unsupported IDs, or correct them to the ID of a recorded counterexample the unit actually addresses. Do not create history entries. Keep previously accepted counterexamples addressed.",
-      ].join("\n"));
+      if (issues.length) return authorStep(options, source, lockedHistory, canonical, referenceRepairMessage(issues, finalExamples));
       const residuals = judge.classifications.filter(entry => entry.classification === "residual_risk");
       if (residuals.length) {
         const riskPath = paths.riskDecisions;

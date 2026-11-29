@@ -59,6 +59,27 @@ test("first-plan approval sends unknown counterexample references back to the au
   assert.doesNotMatch(repairPrompt, /unknown counterexample "seen"/);
   await assert.rejects(readFile(paths.approval), { code: "ENOENT" });
   const first = await readCanonicalPlan(artifactsDir);
+  const { contentSha256 } = await load("shared/index.js");
+  const history = { counterexamples: [example], accepted_ids: [], repair_rounds: 0 };
+  const reviews = Object.fromEntries(await Promise.all(Object.keys(reviewResults).map(
+    async role => [role, await get(paths.review(role).accepted)]
+  )));
+  // An older release could persist this exact approval despite the bad ID.
+  await put(paths.history, history);
+  await put(paths.approval, {
+    revision_sha256: first.revision_sha256,
+    judge_input_sha256: reviews.judge.input_sha256,
+    owner_decision_sha256: contentSha256(null),
+    risk_decision_sha256: contentSha256(null),
+    history_sha256: contentSha256(history),
+    review_sha256: Object.fromEntries(Object.entries(reviews).map(([role, receipt]) => [role, contentSha256(receipt)])),
+  });
+  assert.equal(await readApprovedExecutionPlan(artifactsDir), undefined);
+  const reopened = await buildNextContractPipelineStep(options);
+  const reopenedPrompt = await readFile(reopened.prompt_path, "utf8");
+  assert.match(reopenedPrompt, /Revise the executable change plan/);
+  assert.match(reopenedPrompt, /Unit "title" cites unknown counterexample "invented"/);
+  assert.match(reopenedPrompt, /Recorded references \(ID and claim\)/);
   plan.units[0].addresses_counterexample_ids = ["seen"];
   await put(paths.submission, { base_revision_sha256: first.revision_sha256, plan });
   assert.equal(await review(), null);
@@ -66,6 +87,34 @@ test("first-plan approval sends unknown counterexample references back to the au
   assert.deepEqual(approved.history.counterexamples, [example]);
   assert.ok(await verifyPersistedRuntimePlan(artifactsDir, { plan: { ...approved.canonical.plan,
     review_revision_sha256: approved.canonical.revision_sha256, review_counterexamples: [example], findings: [] } }));
+});
+
+test("the remediation seed carries only themes tied to selected findings as advice", async t => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), "plan-themes-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const artifactsDir = join(root, "remediation");
+  const { writePathASeedFromFindings } = await load("remediate/steps/contractPipeline.js");
+  const { executionPlanPaths, readPlanSource } = await load("remediate/contractPipeline/executionPlan.js");
+  const report = join(root, "audit-findings.json");
+  const findings = [{
+    id: "one", theme_id: "handoff", title: "Check output", category: "workflow",
+    severity: "medium", confidence: "high", lens: "behavior", summary: "Check passed output.", affected_files: [],
+  }];
+  const theme = {
+    theme_id: "handoff", title: "Handoff", root_cause: "The intake and consumer disagree.",
+    suggested_fix_pattern: "Verify the shared rule at the handoff.", finding_ids: ["one", "outside"],
+  };
+  const payload = {
+    findings,
+    themes: [theme, { ...theme, theme_id: "other" }, { title: "Incomplete" }],
+  };
+  await writeFile(report, JSON.stringify(payload));
+  await mkdir(executionPlanPaths(artifactsDir).directory, { recursive: true });
+  await writePathASeedFromFindings(artifactsDir, report, payload);
+  const source = await readPlanSource(artifactsDir);
+  assert.deepEqual(source.advisory_themes, [{ ...theme, finding_ids: ["one"] }]);
+  assert.equal(source.request, undefined);
+  assert.deepEqual(source.findings.map(({ id }) => id), ["one"]);
 });
 
 test("closeout matches archived obligation IDs regardless of order, including a later writer", async t => {
