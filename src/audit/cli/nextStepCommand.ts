@@ -809,6 +809,7 @@ function renderIgnoredReviewNoticeLines(
     : [];
 }
 
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 const emitDesignReviewParallel = emissionRow<"design_review_parallel">(
   async ({ root, sourceRoot, artifactsDir }, result) => {
     // Both passes are unsatisfied — dispatch the contract pass and the
@@ -838,6 +839,7 @@ const emitDesignReviewParallel = emissionRow<"design_review_parallel">(
       contract.shortfall,
       conceptual.shortfall,
     ]);
+    const perspectivesPending = conceptual.workload?.judge.ready === false;
     const dispatchPrompt = [
       "# Design review — parallel dispatch",
       "",
@@ -847,7 +849,9 @@ const emitDesignReviewParallel = emissionRow<"design_review_parallel">(
       `1. ${contract.instructionLine}`,
       `2. ${conceptual.instructionLines.join("\n   ")}`,
       "",
-      "When the contract results and the conceptual results have both been written, run:",
+      perspectivesPending
+        ? "When the contract result and pending perspective submissions are saved, run next-step to obtain the ready judge:"
+        : "When the contract results and the conceptual results have both been written, run:",
       "",
       `  ${continueCommand}`,
       "",
@@ -859,8 +863,9 @@ const emitDesignReviewParallel = emissionRow<"design_review_parallel">(
       status: "ready",
       runId: null,
       allowedCommands: [continueCommand, ...(conceptual.graphLookupCommand ? [conceptual.graphLookupCommand] : [])],
-      stopCondition:
-        "Run the contract and conceptual reviews in parallel independent contexts, then run next-step once both results are written.",
+      stopCondition: perspectivesPending
+        ? "Run the contract review and pending perspectives in parallel independent contexts. Once their results are saved, run next-step; do not dispatch the judge until it is ready."
+        : "Run the contract and conceptual reviews in parallel independent contexts, then run next-step once both results are written.",
       repoRoot: root,
       artifactPaths: {
         ...contract.artifactPaths,
@@ -939,6 +944,7 @@ const emitDesignReviewConceptual = emissionRow<"design_review_conceptual">(
       result.bundle,
       conceptualSettings,
     );
+    const perspectivesPending = conceptual.workload?.judge.ready === false;
 
     const prompt = [
       "# Design review — conceptual pass",
@@ -946,7 +952,9 @@ const emitDesignReviewConceptual = emissionRow<"design_review_conceptual">(
       ...renderLaneShortfallLines(conceptual.shortfall),
       conceptual.instructionLines.join("\n"),
       "",
-      "When the conceptual results have been written, run:",
+      perspectivesPending
+        ? "When the pending perspective submissions are saved, run next-step to obtain the ready judge:"
+        : "When the conceptual results have been written, run:",
       "",
       `  ${continueCommand}`,
       "",
@@ -961,7 +969,7 @@ const emitDesignReviewConceptual = emissionRow<"design_review_conceptual">(
       stopCondition: conceptual.workload
         ? conceptual.workload.judge.ready
           ? "Run the independent judge, then run next-step once the merged conceptual results are written."
-          : "Run only the pending conceptual perspectives in independent contexts, then the independent judge, then run next-step once the merged conceptual results are written."
+          : "Run only the pending conceptual perspectives in independent contexts, then run next-step once their submissions are saved. Do not dispatch the judge until it is ready."
         : "Write conceptual review findings to the results path, then run next-step.",
       repoRoot: root,
       artifactPaths: {

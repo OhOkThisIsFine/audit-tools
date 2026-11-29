@@ -10,6 +10,7 @@ import {
   resolveConceptualReviewSettings,
 } from "../dist/audit/cli/conceptualDispatch.js";
 import { handleDesignReviewBranch, tryConsumeSubmission } from "../dist/audit/cli/nextStepHelpers.js";
+import { readAuditReviewBinding } from "../dist/audit/cli/auditReviewBindings.js";
 import { closeDispatchedLaneOutcomes, GATE_LANES, laneSubmissionPath, recordDispatchedLanes } from "../dist/audit/cli/laneSubmissions.js";
 import { commitFold, createFoldTransaction, recoverFoldReceipt } from "../dist/audit/cli/foldTransaction.js";
 import { foldReceiptPath } from "../dist/audit/io/foldReceiptPath.js";
@@ -68,7 +69,15 @@ test("deep dispatch binds independent context and resumes only pending perspecti
   const { pending_perspectives: all, judge } = initial.workload;
   assert.equal(all.length, 2);
   assert.equal(judge.ready, false);
-  assert.match(initial.instructionLines.join("\n"), /Execute these 2 independent perspective lane\(s\)/);
+  const initialText = initial.instructionLines.join("\n");
+  assert.match(initialText, /Execute these 2 independent perspective lane\(s\)/);
+  assert.match(initialText, /Do not dispatch the judge yet\. Run next-step/);
+  assert.ok(!initialText.replaceAll("\\", "/").includes(judge.prompt_path.replaceAll("\\", "/")));
+  assert.ok(!initial.writePaths.includes(judge.result_path));
+  assert.equal(await readAuditReviewBinding(artifactsDir, GATE_LANES.design_review_conceptual), undefined);
+  const judgeEvents = async () => (await readSubmissionLedger(artifactsDir))
+    .filter(event => event.lane === GATE_LANES.design_review_conceptual);
+  assert.deepEqual(await judgeEvents(), []);
   const evidencePath = initial.readPaths.find(path => path.endsWith("design-review-shared-evidence.md"));
   assert.ok(evidencePath, "Publish shared evidence as separately readable bound context");
   const evidenceHash = digest(await readFile(evidencePath));
@@ -111,6 +120,8 @@ test("deep dispatch binds independent context and resumes only pending perspecti
   const resumeText = resumed.instructionLines.join("\n");
   assert.match(resumeText, /1 of 2 perspective lane\(s\).*reusing/);
   assert.match(resumeText, /1 still-pending independent perspective lane\(s\)/);
+  assert.match(resumeText, /Do not dispatch the judge yet\. Run next-step/);
+  assert.deepEqual(await judgeEvents(), []);
   assert.doesNotMatch(resumeText, /Perspective 1: result not received/);
 
   await deliver(1);
@@ -120,7 +131,12 @@ test("deep dispatch binds independent context and resumes only pending perspecti
   assert.equal(await readFile(manifestPath, "utf8"), round);
   const readyText = ready.instructionLines.join("\n");
   assert.match(readyText, /nothing to execute here/);
+  assert.match(readyText, /Execute ONE \*\*independent judge\*\*/);
   assert.doesNotMatch(readyText, /result not received/);
+  assert.deepEqual(ready.shortfall.outstanding, []);
+  assert.ok(ready.writePaths.includes(judge.result_path));
+  assert.equal((await readAuditReviewBinding(artifactsDir, GATE_LANES.design_review_conceptual)).promptPath, judge.prompt_path);
+  assert.deepEqual((await judgeEvents()).map(event => event.kind), ["dispatched", "prompt_bound", "expected"]);
 });
 
 test("conceptual judge delivery follows the emitted binding through refusal, replay, and shallow transition", async t => {
@@ -151,11 +167,21 @@ test("conceptual judge delivery follows the emitted binding through refusal, rep
     }, { submission_ledger: events });
   }
 
-  const first = await issue();
+  const makeReady = async reReviewSection => {
+    const pending = await issue(reReviewSection);
+    assert.equal(pending.workload.judge.ready, false);
+    assert.equal(await readAuditReviewBinding(artifactsDir, lane), undefined,
+      "a deferred round clears any previous ready deep or shallow judge binding");
+    for (const perspective of pending.workload.pending_perspectives) {
+      await submit(perspective.result_path, await envelope(perspective.prompt_path, { findings: [] }));
+    }
+    return issue(reReviewSection);
+  };
+  const first = await makeReady();
   await issue();
   assert.equal((await rows()).length, 1, "same-binding re-poll does not redispatch");
   const firstJudge = first.workload.judge;
-  const second = await issue("Synthetic revised review scope.");
+  const second = await makeReady("Synthetic revised review scope.");
   const secondJudge = second.workload.judge;
   assert.equal(firstJudge.result_path, secondJudge.result_path, "artifact route is stable");
   assert.notEqual(firstJudge.prompt_path, secondJudge.prompt_path);
@@ -175,9 +201,6 @@ test("conceptual judge delivery follows the emitted binding through refusal, rep
   assert.ok(report(await ledger()).includes(`round \`${a.round_id}\`: 0 of 1 delivered (not_run 1)`));
   assert.ok(report(await ledger()).includes(`round \`${b.round_id}\`: 1 of 1 delivered (findings 1)`));
 
-  for (const perspective of second.workload.pending_perspectives) {
-    await submit(perspective.result_path, await envelope(perspective.prompt_path, { findings: [] }));
-  }
   const valid = await envelope(secondJudge.prompt_path, {
     round_id: b.round_id, findings: [], candidate_dispositions: [], final_finding_shares: [],
   });
@@ -235,7 +258,7 @@ test("conceptual judge delivery follows the emitted binding through refusal, rep
   await submit(shallowSlot, await envelope(shallow.artifactPaths.conceptual_prompt, { findings: [] }));
   const pending = createFoldTransaction();
   assert.equal((await tryConsumeSubmission(artifactsDir, lane, pending)).status, "ok");
-  const replacement = await issue("Synthetic third revision.");
+  const replacement = await makeReady("Synthetic third revision.");
   await submit(shallowSlot, await envelope(replacement.workload.judge.prompt_path, {}));
   await commitFold(artifactsDir, consumed.bundle, pending, async () => {});
   const superseded = (await ledger()).filter(event => event.kind === "rejected").at(-1);

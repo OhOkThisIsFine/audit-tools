@@ -70,6 +70,7 @@ export interface GeneratedLaneContextFile {
  * set, so a re-emitted step instructs only the missing lanes and never
  * regenerates or overwrites completed lane results.
  */
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 export interface FanoutLaneSpec {
   /**
    * Stable lane id — the `artifact_paths` key prefix AND the identity the
@@ -94,6 +95,8 @@ export interface FanoutLaneSpec {
    * says otherwise.
    */
   expected?: boolean;
+  /** Materialize a stable preview without binding, dispatching or expecting it yet. */
+  deferred?: boolean;
   /** Explicit scope and risk inputs; callers cannot silently default unknown work to small/low. */
   fileCount: number;
   riskScore: number;
@@ -310,7 +313,7 @@ export async function materializeFanoutLanes(params: {
 
   const lanes: MaterializedFanoutLane[] = [];
   // Expected submissions bind the body. Independent review files also contain the binding trailer.
-  // sites-pinned: tests/audit/fanout-lanes.test.ts
+  // sites-pinned: tests/audit-workflow-pins.test.mjs
   const promptBodyByLane = new Map<string, string>();
   const reviewBindings = new Map<string, { promptSha256: string; reviewRequirement: string; promptPath: string }>();
   const activeBindings = new Map<string, AuditReviewBinding>();
@@ -373,7 +376,7 @@ export async function materializeFanoutLanes(params: {
     ].join("\n"));
     const promptText = bound.text;
     const promptPath = requirement === "ordinary" ? join(promptDir, spec.promptFilename) : join(promptDir, "prompts", bound.sha256, spec.promptFilename);
-    if (requirement !== "ordinary") activeBindings.set(spec.id, { requirement, ...(spec.semanticInputRevision === undefined ? {} : { semanticInputRevision: spec.semanticInputRevision }), promptSha256: bound.sha256, promptContentSha256: hashContent(promptText), promptPath, runId: params.runId, submissionId: laneSubmissionId(spec.id, params.runId), inputs: contextInputs.map(({ path, sha256 }) => ({ path, sha256 })) });
+    if (requirement !== "ordinary" && !spec.deferred) activeBindings.set(spec.id, { requirement, ...(spec.semanticInputRevision === undefined ? {} : { semanticInputRevision: spec.semanticInputRevision }), promptSha256: bound.sha256, promptContentSha256: hashContent(promptText), promptPath, runId: params.runId, submissionId: laneSubmissionId(spec.id, params.runId), inputs: contextInputs.map(({ path, sha256 }) => ({ path, sha256 })) });
     promptBodyByLane.set(spec.id, body);
     reviewBindings.set(spec.id, { promptSha256: bound.sha256, reviewRequirement: requirement, promptPath });
     // Required review assets are content-addressed and repaired to their exact
@@ -403,9 +406,8 @@ export async function materializeFanoutLanes(params: {
     });
   }
 
-  // Every lane the caller declared, EXPECTED OR NOT, leaves a dispatch row —
-  // written from `params.lanes` directly, on the other side of the
-  // `expected !== false` filter below, which is untouched. The two records are
+  // Every ready lane, EXPECTED OR NOT, leaves a dispatch row. A deferred
+  // preview is neither dispatched nor owed. The two records are
   // structurally disjoint: a dispatch row can never reach
   // `expected-submissions.json`, and shortfall is a diff over the expected SET
   // that never reads ledger events, so this cannot recreate the permanent false
@@ -413,11 +415,15 @@ export async function materializeFanoutLanes(params: {
   // Bindings linearize under the same hold as production review acceptance and
   // fold commit. Immutable prompts are already complete; external input writes
   // are not serialized here and are checked by their content hashes at decode.
-  if (activeBindings.size > 0) await withArtifactTreeHold(params.artifactsDir, undefined, () => publishAuditReviewBindings(params.artifactsDir, activeBindings));
+  const deferredLanes = params.lanes.filter(spec => spec.deferred).map(spec => spec.id);
+  if (activeBindings.size || deferredLanes.length) {
+    await withArtifactTreeHold(params.artifactsDir, undefined, () => publishAuditReviewBindings(params.artifactsDir, activeBindings, deferredLanes));
+  }
+  const readySpecs = params.lanes.filter(spec => !spec.deferred);
   await recordDispatchedLanes(
     params.artifactsDir,
     params.runId,
-    params.lanes.map((spec) => spec.id),
+    readySpecs.map((spec) => spec.id),
     params.roundId,
     reviewBindings,
   );
@@ -429,12 +435,13 @@ export async function materializeFanoutLanes(params: {
     // boundary; `buildExpectedSubmissionSet` REFUSES an `expected: false`
     // lane outright, so a future caller that routes one past this filter
     // throws instead of minting an expectation nothing can ever satisfy.
-    params.lanes
+    readySpecs
       .filter((spec) => spec.expected !== false)
       .map((spec) => ({ lane: spec.id, promptText: promptBodyByLane.get(spec.id)! })),
   );
 
-  const pendingLanes = lanes.filter((lane) => !lane.resultExists);
+  const readyIds = new Set(readySpecs.map(spec => spec.id));
+  const pendingLanes = lanes.filter(lane => readyIds.has(lane.id) && !lane.resultExists);
   const artifactPaths: Record<string, string> = {};
   for (const lane of lanes) {
     artifactPaths[`${lane.id}_prompt`] = lane.promptPath;

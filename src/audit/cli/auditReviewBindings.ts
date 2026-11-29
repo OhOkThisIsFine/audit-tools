@@ -40,8 +40,17 @@ function bindingStore(artifactsDir: string) {
 }
 
 /** Immutable prompt assets are fully published before this atomic authority update. */
-export async function publishAuditReviewBindings(artifactsDir: string, bindings: ReadonlyMap<string, AuditReviewBinding>): Promise<void> {
-  await bindingStore(artifactsDir).mutate(current => ({ ...current, bindings: { ...current.bindings, ...Object.fromEntries(bindings) } }));
+// sites-pinned: tests/audit-workflow-pins.test.mjs
+export async function publishAuditReviewBindings(
+  artifactsDir: string,
+  bindings: ReadonlyMap<string, AuditReviewBinding>,
+  deferredLanes: readonly string[] = [],
+): Promise<void> {
+  await bindingStore(artifactsDir).mutate(current => {
+    const next = { ...current.bindings };
+    for (const lane of deferredLanes) delete next[lane];
+    return { ...current, bindings: { ...next, ...Object.fromEntries(bindings) } };
+  });
 }
 
 export async function readAuditReviewBinding(artifactsDir: string, lane: string): Promise<AuditReviewBinding | undefined> {
