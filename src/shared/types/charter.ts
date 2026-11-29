@@ -373,28 +373,18 @@ export const FidelityVerdictSchema = z
 export type FidelityVerdict = z.infer<typeof FidelityVerdictSchema>;
 
 /**
- * The account minimum is CONDITIONAL on the dimension (owner, 2026-09-17), never
- * flat. A `presence` difference names its silent channel by OMITTING it from
- * `accounts`, so it carries one account fewer than its correspondence has
- * channels — on a two-channel correspondence, exactly one. Every other dimension
- * needs two, because an account that contradicts no other account is not a
- * difference.
- *
- * `DifferenceInputSchema` (the host-submitted half, in
- * `src/shared/decompose/charterExtraction.ts`) already states this rule. It is
- * applied here too because the two DECLARED records were left at a flat minimum
- * of two when the input half was relaxed: the exported contract then refused a
- * one-account presence record that `assembleComparison` produces.
+ * A non-presence difference needs accounts from at least two distinct channels.
+ * Presence can have one account; assembly checks which correspondence lane is silent.
  */
-function refineAccountMinimum(
-  value: { dimension: DifferenceDimension; accounts: readonly unknown[] },
+export function refineAccountMinimum(
+  value: { dimension: DifferenceDimension; accounts: readonly Pick<DifferenceAccount, "kind">[] },
   ctx: z.RefinementCtx,
 ): void {
-  if (value.dimension !== "presence" && value.accounts.length < 2) {
+  if (value.dimension !== "presence" && new Set(value.accounts.map((account) => account.kind)).size < 2) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["accounts"],
-      message: `a ${value.dimension} difference holds an account from at least two channels; only a presence difference may hold one`,
+      message: `a ${value.dimension} difference needs accounts from at least two distinct channels; only a presence difference may hold one`,
     });
   }
 }

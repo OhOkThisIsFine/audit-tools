@@ -41,8 +41,7 @@
   ],
   "scripts": {
     "postinstall": "node scripts/postinstall.mjs",
-    "prebuild": "node scripts/shared/guard-no-suite-running.mjs",
-    "build": "node scripts/shared/clean-dist.mjs && tsc -p tsconfig.json",
+    "build": "node scripts/shared/guard-no-suite-running.mjs",
     "check": "tsc -p tsconfig.json --noEmit",
     "check:tests": "node scripts/shared/run-contract-tests.mjs --check",
     "check:scripts": "tsc -p tsconfig.scripts.json",

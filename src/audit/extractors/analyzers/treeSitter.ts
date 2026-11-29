@@ -1,7 +1,7 @@
-import { realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveWithinRoot } from "../../../shared/io/pathContainment.js";
 
 /**
@@ -52,6 +52,17 @@ interface ParserModule {
 }
 
 const requireFromHere = createRequire(import.meta.url);
+const runtimeSpecifier = "web-tree-sitter";
+
+/** Use the same package-relative ESM resolution as the bare loader, never CWD. */
+export function hasBundledTreeSitter(): boolean {
+  try {
+    const entry = fileURLToPath(import.meta.resolve(runtimeSpecifier));
+    return statSync(entry, { throwIfNoEntry: false })?.isFile() ?? false;
+  } catch {
+    return false;
+  }
+}
 
 // The parser module is resolved per `dependencyPath`: a call with a different
 // dependencyPath must resolve its own module rather than reusing the first
@@ -83,7 +94,7 @@ function selectedParserEntry(dependencyPath: string): string | undefined {
 async function importParserModule(
   dependencyPath?: string,
 ): Promise<ParserModule | undefined> {
-  let specifier = dependencyPath ?? "web-tree-sitter";
+  let specifier = dependencyPath ?? runtimeSpecifier;
   try {
     if (dependencyPath !== undefined) {
       const entry = selectedParserEntry(dependencyPath);

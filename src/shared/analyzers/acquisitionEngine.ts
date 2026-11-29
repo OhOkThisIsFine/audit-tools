@@ -196,6 +196,15 @@ export interface ExternalAnalyzerCandidate {
     /** Nonzero code documented to mean a completed scan with findings. */
     completedFindingsExit?: number;
   } | undefined;
+  /** Candidate-specific review completion, not a comparison receipt. */
+  assessScanCompletion?(scan: {
+    exitCode: number | null;
+    version: string | undefined;
+    root: string;
+    inputPaths: readonly string[] | undefined;
+    findingPaths: readonly string[];
+    stderr: string;
+  }): "complete-findings" | "incomplete" | undefined;
   /** Private, engine-owned file report. Raw output/error snippets are withheld. */
   managedReport?: boolean;
   /** Do not persist raw child stdout/stderr excerpts; retain parsed status and notes. */
@@ -985,6 +994,22 @@ export async function runExternalAnalyzer(
         },
       });
       const droppedRows = (parsed.dropped_rows ?? 0) + normalizerDroppedItems;
+      const completion = candidate.assessScanCompletion?.({
+        exitCode: result.status,
+        version: existingVersion ?? candidate.spec,
+        root,
+        inputPaths: context.inputs,
+        findingPaths: normalized.results.map(item => item.path),
+        stderr: stderrText,
+      });
+      const abnormalCapture = Boolean(result.signal || result.outputTruncated?.stdout || result.outputTruncated?.stderr);
+      const incompleteScan = completion === "incomplete" ||
+        Boolean(candidate.assessScanCompletion && result.status === 0 && abnormalCapture);
+      const completeFindingsExit = completion === "complete-findings" && typeof result.status === "number" &&
+        result.status !== 0 && !abnormalCapture &&
+        !parsed.parse_failed && !parsed.measurement_failed && !parsed.note &&
+        droppedRows === 0 && sourceReadFailures === 0 &&
+        !parsed.reported_coverage?.skipped.length && normalized.results.length > 0;
       const consistentExit = result.status === 0 || (typeof result.status === "number" && normalized.results.length > 0 &&
         result.status === observedComparison?.completedFindingsExit);
       const comparison = observedComparison && consistentExit && !parsed.parse_failed && !parsed.measurement_failed &&
@@ -1015,7 +1040,7 @@ export async function runExternalAnalyzer(
         ...(droppedRows > 0 ? { dropped_rows: droppedRows } : {}),
         ...(parsed.reported_coverage ? { reported_coverage: parsed.reported_coverage } : {}),
         ...(comparison ? { comparison_fingerprint: comparison.fingerprint } : {}),
-        ...(comparison && result.status !== 0 ? { findings_exit_is_complete: true as const } : {}),
+        ...(completeFindingsExit || (comparison && result.status !== 0) ? { findings_exit_is_complete: true as const } : {}),
         ...(sourceReadFailures > 0 ? { source_read_failures: sourceReadFailures } : {}),
         ...stderrSnippet,
         duration_ms: result.duration_ms,
@@ -1084,11 +1109,12 @@ export async function runExternalAnalyzer(
           tool: candidate.id,
           command,
           resolved: true,
-          status: parsed.measurement_failed ? "failed" : normalized.results.length > 0 ? "findings" : "success",
-          ...(parsed.measurement_failed ? { stage: "scan" as const } : droppedRows > 0 ? { stage: "parse" as const } : {}),
+          status: parsed.measurement_failed || incompleteScan ? "failed" : normalized.results.length > 0 ? "findings" : "success",
+          ...(parsed.measurement_failed || incompleteScan ? { stage: "scan" as const } : droppedRows > 0 ? { stage: "parse" as const } : {}),
           ...(parsed.measurement_failed && captureSnippets ? { output_snippet: parseInput.slice(0, 200) } : {}),
           ...(parsed.note !== undefined ? { error: candidate.managedReport
-            ? "analyzer reported degraded output (private report)" : parsed.note } : {}),
+            ? "analyzer reported degraded output (private report)" : parsed.note } :
+            incompleteScan ? { error: "analyzer scan did not report a complete result" } : {}),
           ...degradationFields,
         },
       };

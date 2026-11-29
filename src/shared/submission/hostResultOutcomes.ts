@@ -109,6 +109,7 @@ export const SUBMISSION_ISSUE_REMEDY: Readonly<
   Record<SubmissionIssueCode, IssueRemedy>
 > = {
   submission_missing: "wait",
+  submission_read_failed: "operator",
   submission_malformed: "repair",
   submission_contract_invalid: "repair",
   submission_rejected: "repair",

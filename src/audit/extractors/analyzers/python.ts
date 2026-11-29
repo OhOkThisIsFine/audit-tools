@@ -8,7 +8,7 @@ import {
   resolvePythonImportTarget,
 } from "../graphPythonImports.js";
 import type { AnalyzerContext, AnalyzerOutput, LanguageAnalyzer } from "./types.js";
-import type { TsNode } from "./treeSitter.js";
+import { hasBundledTreeSitter, type TsNode } from "./treeSitter.js";
 import { analyzeTreeSitterFiles } from "./treeSitterBatch.js";
 
 // Set above the regex floor's 0.95 so the merge prefers the AST-resolved edge
@@ -115,6 +115,7 @@ async function analyze(
 export const pythonAnalyzer: LanguageAnalyzer = {
   id: "python",
   dependency: "web-tree-sitter",
+  bundledAvailable: hasBundledTreeSitter,
   supports,
   analyze,
 };

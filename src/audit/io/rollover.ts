@@ -1,3 +1,4 @@
+import { reportPublicationReceiptPath, withReportPublicationHold } from "./reportPublication.js";
 // sites-pinned: tests/locked-json-publication.test.mjs
 import { assertOutsideAuthoritativeGuards, withExclusiveLifecycle } from "../../shared/io/processFileMutex.js";
 import { hasPendingFoldReceipt } from "./foldReceiptPath.js";
@@ -13,11 +14,10 @@ import { hasPendingFoldReceipt } from "./foldReceiptPath.js";
  * next run by being forgotten.
  *
  * A run is FINISHED when its terminal step presented a promoted report: that
- * step writes the run-ended marker (`markRunEnded`). The marker, not byte
- * identity between the dir and the archive, is the gate: a host may still
- * append diagnostics after promotion, and an operator may resynthesize the
- * promoted deliverables, and neither may keep the next audit from starting.
- * The appended diagnostics are archived again here before anything is deleted.
+ * step writes the run-ended marker (`markRunEnded`). Initial rollover also
+ * checks current archive custody before authorizing its first sweep. It may
+ * refresh a verified question report from newly appended diagnostics; those
+ * diagnostics are archived before the working inputs are removed.
  *
  * Deliberately NOT carried, and why:
  * - `audit_state.json`: a `complete` status short-circuits every derivation.
@@ -42,7 +42,6 @@ import { existsSync } from "node:fs";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import {
-  AUDIT_FINDINGS_FILENAME,
   auditFindingsPath,
   auditReportPath,
   promotedAuditReportPath,
@@ -55,8 +54,8 @@ import {
 } from "audit-tools/shared";
 import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import type { RunLogger } from "../../shared/observability/runLog.js";
-import { ARTIFACT_DEFINITIONS, archiveRunDiagnostics, refreshEndedQuestionReport } from "./artifacts.js";
-import { acquiringSnapshotPath, forceCleanupCommand, removeRunSnapshot, runSnapshotPath } from "./runSnapshot.js";
+import { ARTIFACT_DEFINITIONS, archiveRunDiagnostics, isRolloverArchiveVerified, refreshEndedQuestionReport } from "./artifacts.js";
+import { acquiringSnapshotPath, removeRunSnapshot, runSnapshotPath } from "./runSnapshot.js";
 import { CHARTER_PACKET_ARCHIVE_DIRNAME } from "../orchestrator/charterPacketArchive.js";
 import { SNAPSHOT_DIRNAME } from "../orchestrator/designReviewSnapshot.js";
 import { graphEdgeCachePath } from "../orchestrator/graphEdgeCache.js";
@@ -129,63 +128,57 @@ export async function rollOverFinishedRun(artifactsDir: string, root?: string, r
     if (await hasPendingFoldReceipt(artifactsDir)) return false;
     const marker = await readOptionalJsonFile<{ sweep_ready?: boolean }>(markerPath);
     if (marker === undefined) return false;
-    if (marker?.sweep_ready !== true) {
-      if (!(await refreshEndedQuestionReport(artifactsDir))) {
-        warn("the finished question review was not rolled over: its current report pair is not fully promoted");
-        return false;
-      }
-      // The machine contract is promoted at the terminal step, never re-copied
-      // here (an operator may have resynthesized the promoted pair). An in-place
-      // contract with no promoted copy is the only copy: keep the dir.
-      if (existsSync(auditFindingsPath(artifactsDir)) && !existsSync(promotedAuditFindingsPath(artifactsDir))) {
-        warn(`the finished audit in ${artifactsDir} was not rolled over: ${AUDIT_FINDINGS_FILENAME} has no promoted copy ` +
-          `at ${promotedAuditFindingsPath(artifactsDir)}; copy it there` +
-          (root === undefined ? "." : `, or run \`${forceCleanupCommand(root, artifactsDir)}\` to discard it`));
-        return false;
-      }
-      const { lost } = await archiveRunDiagnostics({ artifactsDir });
-      if (lost.length > 0) {
-        warn(`the finished audit in ${artifactsDir} was not rolled over: could not archive ${lost.join("; ")}`);
-        return false;
-      }
-    }
-    const witness = async () => Promise.all([
-      markerPath, join(artifactsDir, STATE_FILE), runSnapshotPath(artifactsDir), acquiringSnapshotPath(artifactsDir),
+    const digests = (paths: string[]) => Promise.all(paths.map(path =>
+      readFile(path).then(bytes => hashContent(bytes)).catch(error => {
+        if (!isFileMissingError(error)) throw error;
+        return undefined;
+      })));
+    const publicationWitness = () => digests([
       auditFindingsPath(artifactsDir), promotedAuditFindingsPath(artifactsDir),
-      auditReportPath(artifactsDir), promotedAuditReportPath(artifactsDir),
-    ].map(path => readFile(path).then(bytes => hashContent(bytes)).catch(error => {
-      if (!isFileMissingError(error)) throw error;
-      return undefined;
-    })));
-    const before = await witness();
+      auditReportPath(artifactsDir), promotedAuditReportPath(artifactsDir), reportPublicationReceiptPath(artifactsDir),
+    ]);
+    const witness = () => Promise.all([
+      digests([markerPath, join(artifactsDir, STATE_FILE), runSnapshotPath(artifactsDir), acquiringSnapshotPath(artifactsDir)]),
+      publicationWitness(),
+    ]);
+    const before = marker?.sweep_ready === true ? undefined : await witness();
     return withExclusiveLifecycle(async hold => {
       await assertOwnership();
       await assertOutsideAuthoritativeGuards(artifactsDir);
       if (await hasPendingFoldReceipt(artifactsDir)) return false;
       const live = await readOptionalJsonFile<{ sweep_ready?: boolean }>(markerPath);
-      if (live === undefined || JSON.stringify(live) !== JSON.stringify(marker) ||
-          JSON.stringify(await witness()) !== JSON.stringify(before)) return false;
+      if (live === undefined || JSON.stringify(live) !== JSON.stringify(marker)) return false;
       if (live?.sweep_ready !== true) {
-        if (!(await refreshEndedQuestionReport(artifactsDir))) return false;
-        if (existsSync(auditFindingsPath(artifactsDir)) && !existsSync(promotedAuditFindingsPath(artifactsDir))) return false;
-        const verified = await archiveRunDiagnostics({ artifactsDir }, {
-          verifyOnly: true,
-          copy: async (source, archive) => {
-            const bytes = await readFile(source);
-            const archived = await readFile(archive).catch(() => Buffer.alloc(0));
-            if (!bytes.equals(archived) || !existsSync(archive)) throw new Error("Diagnostics changed while waiting for lifecycle ownership");
-          },
+        const authorized = await withReportPublicationHold(artifactsDir, async assertDestination => {
+          const assertCustody = async () => { await assertOwnership(); await assertDestination(); };
+          if (JSON.stringify(await witness()) !== JSON.stringify(before)) return false;
+          if (!await refreshEndedQuestionReport(artifactsDir, assertCustody)) {
+            warn("the finished question review was not rolled over: its report pair is not fully promoted");
+            return false;
+          }
+          await assertCustody();
+          const { lost } = await archiveRunDiagnostics({ artifactsDir });
+          if (lost.length > 0 || !await isRolloverArchiveVerified(artifactsDir)) {
+            warn(`the finished audit in ${artifactsDir} was not rolled over: archive verification failed` +
+              (lost.length ? `: ${lost.join("; ")}` : ""));
+            return false;
+          }
+          const current = await publicationWitness();
+          await assertCustody();
+          const problems = await removeRunSnapshot(artifactsDir, root, hold);
+          if (problems.length > 0) {
+            warn(`the finished audit in ${artifactsDir} was not rolled over: run snapshot cleanup: ${problems.join("; ")}`);
+            return false;
+          }
+          // Snapshot records are intentionally removed above; the publication
+          // and working reports must not change between verification and consent.
+          if (JSON.stringify(await publicationWitness()) !== JSON.stringify(current) ||
+              !await isRolloverArchiveVerified(artifactsDir)) return false;
+          await assertCustody();
+          await writeJsonFile(markerPath, { sweep_ready: true });
+          return true;
         });
-        if (verified.lost.length > 0) return false;
-        const problems = await removeRunSnapshot(artifactsDir, root, hold);
-        if (problems.length > 0) {
-          warn(`the finished audit in ${artifactsDir} was not rolled over: run snapshot cleanup: ${problems.join("; ")}`);
-          return false;
-        }
-        // This is the same per-run marker, not an independent cleanup ticket.
-        // Persist it before removing any of the working promotion inputs.
-        await assertOwnership();
-        await writeJsonFile(markerPath, { sweep_ready: true });
+        if (!authorized) return false;
       }
       // Lock files are never deleted: the hold this runs under owns one of them.
       const last = [STATE_FILE, basename(runEndedPath(artifactsDir))];

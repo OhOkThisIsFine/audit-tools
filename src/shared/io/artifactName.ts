@@ -53,14 +53,9 @@ export function artifactNameForId(value: string, extension: string): string {
   return `${safeArtifactStem(value)}_${digestId(value)}.${extension}`;
 }
 
-// Canonical result filenames produced by artifactNameForId: a stem, "_", a
-// 12-hex sha256 digest, then ".json" — optionally with one extra suffix segment
-// before ".json" (the host writes packet results as "<stem>_<digest>.inline-result.json").
-const CANONICAL_RESULT_FILENAME = /_[0-9a-f]{12}(\.[a-z0-9-]+)?\.json$/i;
+// Match the emitter: no leading underscore; only truncation can leave a trailing one.
+const CANONICAL_RESULT_FILENAME = /^(?:[a-zA-Z0-9-](?:[a-zA-Z0-9_-]{0,78}[a-zA-Z0-9-])?|[a-zA-Z0-9-][a-zA-Z0-9_-]{78}_)_[0-9a-f]{12}(?:\.inline-result)?\.json(?![\s\S])/;
 
-// True when `filename` matches the canonical result naming above. Lets result
-// ingestion tell legitimate task / prior-round results apart from
-// genuinely stray files (e.g. packet-23-results.json) left in task-results/.
 export function isCanonicalResultFilename(filename: string): boolean {
   return CANONICAL_RESULT_FILENAME.test(filename);
 }

@@ -1,12 +1,19 @@
+import {
+  auditArtifactsDir, auditFindingsPath, auditReportPath, promotedAuditFindingsPath, promotedAuditReportPath,
+} from "../../shared/io/auditToolsPaths.js";
+import { hasCurrentQuestionReport, hasWorkingQuestionReportMarker } from "../../audit/io/artifacts.js";
+import {
+  readOptionalReportBytes, readVerifiedReportPublication, reportPairIdentity,
+} from "../../audit/io/reportPublication.js";
 import { requestedFindingSelection, selectAuditFindings, renderFindingSelection, type FindingSelectionOptions } from "../intakeSelection.js";
 
 // sites-pinned: tests/remediate-exact-intake-cycle6.test.mjs
 import { readFile, rm, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { hashContent, isJsonParseError, isRecord, readOptionalJsonFile, toPromptPathToken, writeJsonFile } from "audit-tools/shared";
+import { claimsAuditFindingsContract, hashContent, validateAuditFindingsReport, isJsonParseError, isRecord, readOptionalJsonFile, toPromptPathToken, writeJsonFile } from "audit-tools/shared";
 import { writeFileAtomic } from "../../shared/io/json.js";
 import { isAuditFindingsReport } from "../phases/plan.js";
-import { QUESTION_AUDIT_FINDINGS_CONTRACT_VERSION, QuestionAuditFindingsReportSchema } from "../../shared/types/questionReviewReport.js";
+import { QUESTION_AUDIT_FINDINGS_CONTRACT_VERSION } from "../../shared/types/questionReviewReport.js";
 import { writeCurrentStep } from "./stepWriter.js";
 import type { InputResolution, RemediationStep } from "./types.js";
 import {
@@ -54,12 +61,12 @@ function parseSuppliedInput(
   }
   if (isRecord(parsed)) {
     const sv = parsed.schema_version;
-    if (sv === "audit-findings/v1alpha1" || parsed.contract_version === "audit-tools/audit-findings/v1alpha2") {
+    if (sv === "audit-findings/v1alpha1") {
       return { ok: false, reason: `${path} is an archived audit report. Regenerate it with ${QUESTION_AUDIT_FINDINGS_CONTRACT_VERSION} before remediation.` };
     }
-    if (parsed.contract_version === QUESTION_AUDIT_FINDINGS_CONTRACT_VERSION) {
-      const report = QuestionAuditFindingsReportSchema.safeParse(parsed);
-      if (!report.success) return { ok: false, reason: `Invalid audit report: ${report.error.issues.map(issue => issue.message).join("; ")}` };
+    if (claimsAuditFindingsContract(parsed)) {
+      const errors = validateAuditFindingsReport(parsed).filter(issue => issue.severity === "error");
+      if (errors.length) return { ok: false, reason: `Invalid audit report: ${errors.map(issue => issue.message).join("; ")}` };
       return { ok: true, parsed };
     }
     if (typeof parsed.contract_version === "string" && parsed.contract_version.startsWith("audit-tools/audit-findings/")) {
@@ -105,7 +112,7 @@ type IntakeStepParams = {
 };
 
 type IntakePause = Extract<IntakeResult, { kind: "step" }>;
-type CollectStartingPointStep = (missing: string[], stopCondition: string) => Promise<IntakePause>;
+type CollectStartingPointStep = (missing: string[], stopCondition: string, diagnostic?: string) => Promise<IntakePause>;
 
 export async function resolveIntakeStep(params: IntakeStepParams): Promise<IntakeResult> {
   const { root, artifactsDir, inputResolution } = params;
@@ -116,7 +123,7 @@ export async function resolveIntakeStep(params: IntakeStepParams): Promise<Intak
   // blocked step (same stepKind/allowedCommands/artifactPaths and prompt source),
   // differing only by the missing-paths prompt argument and the stop condition.
   // Funnel them through one builder so the step shape stays consistent.
-  const collectStartingPointStep: CollectStartingPointStep = async (missingPaths, stopCondition) => ({
+  const collectStartingPointStep: CollectStartingPointStep = async (missingPaths, stopCondition, diagnostic) => ({
     kind: "step",
     step: await writeCurrentStep({
       stepKind: "collect_starting_point",
@@ -124,12 +131,8 @@ export async function resolveIntakeStep(params: IntakeStepParams): Promise<Intak
       runId: params.randomRunId("INPUT"),
       repoRoot: root,
       artifactsDir,
-      prompt: params.collectStartingPointPrompt(
-        root,
-        inputResolution.checked,
-        missingPaths,
-        paths,
-      ),
+      prompt: params.collectStartingPointPrompt(root, inputResolution.checked, missingPaths, paths) +
+        (diagnostic ? "\n\n" + diagnostic : ""),
       allowedCommands: [
         params.loaderCommand("next-step --input <path>"),
         params.loaderCommand("next-step --guidance-file <path>"),
@@ -317,11 +320,43 @@ export async function resolveIntakeStep(params: IntakeStepParams): Promise<Intak
   return { kind: "pipeline_ready", discoveredInput };
 }
 
-function sameDiscoveredInput(a: unknown, b: DiscoveredInputBinding): boolean {
-  return isRecord(a) && a.path === b.path && a.sha256 === b.sha256;
+export function sameDiscoveredInput(a: unknown, b: DiscoveredInputBinding): boolean {
+  return isRecord(a) && a.path === b.path && a.sha256 === b.sha256 &&
+    a.publication_sha256 === b.publication_sha256;
 }
 
-export async function readDiscoveredInput(path: string): Promise<VerifiedDiscoveredInput | undefined> {
+function discoveryBinding({ path, sha256, publication_sha256 }: DiscoveredInputBinding): DiscoveredInputBinding {
+  return { path, sha256, ...(publication_sha256 === undefined ? {} : { publication_sha256 }) };
+}
+
+export async function readDiscoveredInput(root: string, path: string): Promise<VerifiedDiscoveredInput | undefined> {
+  const auditDir = auditArtifactsDir(root);
+  const promotedFindings = promotedAuditFindingsPath(auditDir);
+  const promotedReport = promotedAuditReportPath(auditDir);
+  const workingFindings = auditFindingsPath(auditDir);
+  const workingReport = auditReportPath(auditDir);
+  if (path === promotedFindings || path === promotedReport) {
+    const pair = await readVerifiedReportPublication(auditDir);
+    if (!pair) return undefined;
+    const bytes = path === promotedFindings ? pair.findings : pair.markdown;
+    return { path, sha256: hashContent(bytes), publication_sha256: pair.receiptSha256, bytes };
+  }
+  if (path === workingFindings || path === workingReport) {
+    try {
+      const [markdown, findings] = await Promise.all([
+        readOptionalReportBytes(workingReport), readOptionalReportBytes(workingFindings),
+      ]);
+      if (!markdown || !findings || !await hasWorkingQuestionReportMarker(auditDir) ||
+          !await hasCurrentQuestionReport(auditDir) ||
+          !(await readOptionalReportBytes(workingReport))?.equals(markdown) ||
+          !(await readOptionalReportBytes(workingFindings))?.equals(findings)) return undefined;
+      const bytes = path === workingFindings ? findings : markdown;
+      return { path, sha256: hashContent(bytes),
+        publication_sha256: hashContent(JSON.stringify(reportPairIdentity({ markdown, findings }))), bytes };
+    } catch {
+      return undefined;
+    }
+  }
   const bytes = await readFile(path).catch(() => undefined);
   return bytes && { path, sha256: hashContent(bytes), bytes };
 }
@@ -343,14 +378,18 @@ async function selectDiscoveredInput(
 
   // The tool-owned offer records what was actually displayed, rather than
   // letting a host echo (or a changed ranking) define the subject retroactively.
-  const readCandidate = (path: string) => params.discoveryRead?.path === path
-    ? Promise.resolve(params.discoveryRead.input) : readDiscoveredInput(path);
+  const readCandidate = (path: string) => readDiscoveredInput(root, path);
   const offer = DiscoveredInputBindingSchema.safeParse(await readOptionalJsonFile<unknown>(paths.discoveredInputOffer));
   const offered = offer.success && inputResolution.allExisting.includes(offer.data.path)
     ? await readCandidate(offer.data.path) : undefined;
   const unchanged = offered !== undefined && offer.success && sameDiscoveredInput(offer.data, offered);
-  if (unchanged && ((isRecord(ack) && ack.status === "confirmed" &&
-      ack.path === toPromptPathToken(offered.path) && ack.sha256 === offered.sha256) ||
+  // A second read protects intake if publication advanced after the earlier
+  // intent decision. Re-offer instead of accepting across that decision.
+  const intentObservation = params.discoveryRead;
+  const matchesIntentObservation = intentObservation?.path !== offered?.path || intentObservation === undefined ||
+    (offered !== undefined && sameDiscoveredInput(intentObservation.input, offered));
+  if (unchanged && matchesIntentObservation && ((isRecord(ack) && ack.status === "confirmed" &&
+      ack.path === toPromptPathToken(offered.path) && ack.sha256 === offered.sha256 && ack.publication_sha256 === offered.publication_sha256) ||
       (ack === undefined && sameDiscoveredInput(prior, offered)))) {
     return offered;
   }
@@ -366,21 +405,24 @@ async function selectDiscoveredInput(
     return collectStartingPointStep(offer.success ? [offer.data.path] : [],
       "Stop after collecting a valid remediation starting point and rerunning next-step.");
   }
-  const binding = { path: selected.path, sha256: selected.sha256 };
+  const binding = discoveryBinding(selected);
   await writeJsonFile(paths.discoveredInputOffer, binding);
 
   const sourceRows: string[] = [];
   for (const path of inputResolution.allExisting) {
     const modified = await stat(path).then(file => file.mtime.toISOString(), () => undefined);
     let findingCount: number | undefined;
+    let claimedReport = false;
     if (path.toLowerCase().endsWith(".json")) {
       try {
         const parsed: unknown = JSON.parse(path === selected.path
           ? selected.bytes.toString("utf8") : await readFile(path, "utf8"));
-        if (isAuditFindingsReport(parsed)) findingCount = parsed.findings.length;
+        claimedReport = claimsAuditFindingsContract(parsed);
+        if (claimedReport && isAuditFindingsReport(parsed)) findingCount = parsed.findings.length;
       } catch { /* Metadata for other candidates is best-effort. */ }
     }
-    const details = [findingCount === undefined ? "type: document" : "type: structured_audit",
+    const details = [!claimedReport ? "type: document" :
+      findingCount === undefined ? "type: structured_audit (invalid report)" : "type: structured_audit",
       modified ? "modified " + modified : undefined,
       findingCount === undefined ? undefined : findingCount + " finding(s)"].filter(Boolean);
     sourceRows.push("- `" + toPromptPathToken(path) + "` - " + details.join(", "));
@@ -399,6 +441,7 @@ async function selectDiscoveredInput(
         "",
         "No `--input`/`--guidance-file` was supplied. Confirm the displayed report and exact revision with the user.",
         "Selected: `" + toPromptPathToken(binding.path) + "` (SHA-256: `" + binding.sha256 + "`).",
+        ...(binding.publication_sha256 ? ["Whole report identity: `" + binding.publication_sha256 + "`."] : []),
         "",
         "**Discovered sources:**",
         ...sourceRows,
@@ -406,7 +449,7 @@ async function selectDiscoveredInput(
         "To use the selected revision, write the following to `" + toPromptPathToken(paths.discoveredInputAck) + "`:",
         "",
         "```json",
-        JSON.stringify({ status: "confirmed", path: toPromptPathToken(binding.path), sha256: binding.sha256 }),
+        JSON.stringify({ status: "confirmed", ...binding, path: toPromptPathToken(binding.path) }),
         "```",
         "",
         "To use a different report, re-run with `--input <path>`. To use guidance alone, pass `--guidance-file <path>`.",
@@ -467,8 +510,8 @@ async function selectIntakeSource(
       for (const path of selectedPaths.filter(path => path.toLowerCase().endsWith(".json"))) {
         const content = await readFile(path, "utf8");
         const validation = parseSuppliedInput(path, content, true);
-        if (!validation.ok) return collectStartingPointStep([path], validation.reason);
-        if (isAuditFindingsReport(validation.parsed)) {
+        if (!validation.ok) return collectStartingPointStep([path], validation.reason, validation.reason);
+        if (claimsAuditFindingsContract(validation.parsed)) {
           reports.push(path);
           classifiedAudit = { path, content, parsed: validation.parsed };
         }
@@ -491,10 +534,11 @@ async function selectIntakeSource(
       if (!validation.ok) {
         return collectStartingPointStep(
           [singleInput],
-          `Stop after providing a valid remediation starting point. Error: ${validation.reason}`,
+          "Stop after providing a valid remediation starting point.",
+          validation.reason,
         );
       }
-      if (isAuditFindingsReport(validation.parsed)) {
+      if (claimsAuditFindingsContract(validation.parsed)) {
         classifiedAudit = { path: singleInput, content, parsed: validation.parsed };
         nextManifest = buildStructuredAuditSourceManifest(
           singleInput,
@@ -518,8 +562,7 @@ async function selectIntakeSource(
     } else {
       manifest = nextManifest;
       if (discoveredInput) {
-        const { path, sha256 } = discoveredInput;
-        manifest.discovered_input = { path, sha256 };
+        manifest.discovered_input = discoveryBinding(discoveredInput);
       }
     }
 

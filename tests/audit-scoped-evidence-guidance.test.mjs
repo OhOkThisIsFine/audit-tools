@@ -11,6 +11,11 @@ test("issued review distinguishes source-answerable cues from missing required e
   assert.match(packet, /justified complexity cue or a disproven relationship/);
   assert.match(packet, /missing or renamed test alone does not make an otherwise source-answerable claim inconclusive/);
   assert.match(packet, /external consumer usage in limitations when separate from the scoped claim/);
+  assert.match(packet, /supporting citations within authorized_scope and the frozen source inventory/);
+  assert.match(packet, /cite other authorized files without declaring them inspected/);
+  assert.match(packet, /Part and finding observation_ids refer to local answer.observations/);
+  assert.match(packet, /an issued evidence ID is not required for a source-only local observation/);
+  assert.match(packet, /must exist inside that bundle, not in answer.observations/);
   assert.match(packet, /If deciding the claim itself needs missing evidence, mark that part inconclusive/);
 });
 
@@ -19,6 +24,9 @@ test("supplemental coverage requires an inspected source observation, not runtim
   assert.match(fullFile, /Scope the verdict to what the file owns/);
   assert.match(fullFile, /local clean verdict does not establish runtime activation or downstream execution/);
   assert.match(fullFile, /missing downstream evidence is necessary to decide the scoped claim, report the part as inconclusive/);
+  assert.match(fullFile, /Only files assigned to this static inspection belong in inspected_sources/);
+  assert.match(fullFile, /Each declared file needs a line-anchored source-confirmed observation in its own part/);
+  assert.match(fullFile, /outside the assigned file list as supporting citations in source_refs/);
   assert.match(fullFile, /If you cannot read a file, omit its inspected_sources entry and submit its part as inconclusive/);
   assert.match(fullFile, /declared\.has\(ref\.path\) && \(ref\.start_line !== undefined \|\| emptyPaths\.has\(ref\.path\)\)/);
 });

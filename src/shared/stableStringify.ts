@@ -2,8 +2,8 @@
  * The single deterministic JSON serializer for content hashing across the
  * codebase (INV-CK-2 / content-key-seam-fail-2). Object keys are sorted, so two
  * structurally-equal values with differently-ordered keys serialize identically.
- * `undefined` is normalized to `null` (both top-level and inside arrays) so a
- * present-but-undefined field can never change the hash.
+ * Top-level `undefined`, array holes, and undefined array items become `null`;
+ * undefined object values are omitted.
  *
  * There must be exactly ONE such serializer — never write a second. Both the
  * artifact-freshness metadata hash (`src/shared/artifactFreshness.ts`,
@@ -20,7 +20,8 @@ export function stableStringify(value: unknown): string {
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) {
-    return `[${value.map((item) => stableStringify(item ?? null)).join(",")}]`;
+    const slots = Array.from({ length: value.length }, (_, index) => stableStringify(value[index] ?? null));
+    return `[${slots.join(",")}]`;
   }
   const entries = Object.entries(value as Record<string, unknown>)
     .filter(([, item]) => item !== undefined)

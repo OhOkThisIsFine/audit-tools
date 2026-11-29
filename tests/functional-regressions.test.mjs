@@ -79,3 +79,60 @@ test("verification can suggest a declared Make test without running or taking au
   await writeFile(join(root,"GNUmakefile"), "build:\n\t@echo fixture\n");
   assert.equal(suggestDeclaredMakeTest(root),undefined);
 });
+
+test("charter validation counts account lanes and assembly still requires one silent presence lane", async () => {
+  const { CharterComparisonSubmissionSchema, assembleComparison } = await load("shared/decompose/charterExtraction.js");
+  const { CharterDifferenceSchema, CharterDifferenceQuestionSchema } = await load("shared/types/charter.js");
+  const stated = { kind: "stated", claim: "Stated purpose", provenance: [] };
+  const structural = { kind: "structural", claim: "Structural purpose", provenance: [] };
+  const members = [stated, structural].map(({ kind }) => ({ kind, node_ids: [kind] }));
+  const correspondence = { verdict: "confirm", candidate_id: "candidate", members };
+  const withDifference = difference => ({ correspondences: [correspondence], differences: [difference] });
+  const params = {
+    candidates: [{ candidate_id: "candidate", members, evidence: [] }],
+    graphs: members.map(({ kind }) => ({ kind, nodes: [{ node_id: kind }], edges: [] })),
+    universe: new Set(),
+  };
+
+  for (const [dimension, accounts, valid] of [
+    ["purpose", [stated, structural], true],
+    ["purpose", [stated, { ...stated, claim: "Another stated purpose" }], false],
+    ["presence", [stated], true],
+  ]) {
+    const core = { dimension, accounts, relation: "complementary" };
+    const input = { ...core, correspondence: 0, gap: "Compare the reported purpose" };
+    const host = CharterComparisonSubmissionSchema.safeParse(withDifference(input));
+    assert.equal(host.success, valid, "host difference");
+    const persisted = CharterDifferenceSchema.safeParse({
+      ...core, difference_id: "difference", correspondence_id: "correspondence",
+      gap: input.gap, routed_to: "none", finding_candidate: false,
+    });
+    assert.equal(persisted.success, valid, "persisted difference");
+    const question = CharterDifferenceQuestionSchema.safeParse({
+      ...core, difference_id: "difference", request_id: "request",
+      question: "Which account governs?", value: { blast_radius: 0, cascade_count: 0 },
+      disposition: "interactive",
+    });
+    assert.equal(question.success, valid, "persisted question");
+    if (valid) {
+      const result = assembleComparison(host.data, params);
+      assert.deepEqual(result.validation_issues, []);
+      assert.equal(result.differences.length, 1);
+      assert.ok(CharterDifferenceSchema.safeParse(result.differences[0]).success);
+    } else {
+      for (const result of [host, persisted, question]) {
+        assert.equal(result.error.issues.length, 1);
+        assert.equal(result.error.issues[0].path.at(-1), "accounts");
+      }
+    }
+  }
+
+  const noSilentLane = CharterComparisonSubmissionSchema.parse(withDifference({
+    dimension: "presence", relation: "complementary", correspondence: 0,
+    accounts: [stated, structural], gap: "No channel is absent",
+  }));
+  const invalid = assembleComparison(noSilentLane, params);
+  assert.deepEqual(invalid.differences, []);
+  assert.equal(invalid.validation_issues.length, 1);
+  assert.match(invalid.validation_issues[0], /must leave EXACTLY ONE channel/);
+});

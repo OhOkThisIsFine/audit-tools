@@ -6,7 +6,7 @@ import test from "node:test";
 import { resolveRepoRoot } from "../dist/shared/io/repoRoot.js";
 
 const nativeRoots = [parse(resolve(".")).root];
-if (process.platform === "win32") nativeRoots.push("\\\\example\\share\\", "\\\\example\\.audit-tools\\");
+if (process.platform === "win32") nativeRoots.push("\\\\example\\share\\", "\\\\example\\.AUDIT-Tools\\");
 
 for (const root of nativeRoots) {
   test("artifact suffix preserves absolute root " + JSON.stringify(root), () => {
@@ -14,6 +14,10 @@ for (const root of nativeRoots) {
     assert.equal(resolved, root);
     assert.ok(isAbsolute(resolved));
     assert.equal(resolveRepoRoot(root), root);
+    const mixed = join(root, ".AUDIT-Tools", "audit", ".audit-tools", "run");
+    assert.equal(resolveRepoRoot(mixed), process.platform === "win32" ? root : join(root, ".AUDIT-Tools", "audit"));
+    const lookalike = join(root, ".AUDIT-TOOLS.backup", "audit");
+    assert.equal(resolveRepoRoot(lookalike), lookalike);
   });
 }
 

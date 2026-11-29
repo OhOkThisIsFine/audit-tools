@@ -1,3 +1,5 @@
+import { reportPublicationReceiptPath, withReportPublicationHold } from "../io/reportPublication.js";
+import type { AssertLockOwnership } from "../../shared/io/fileLock.js";
 // sites-pinned: tests/locked-json-publication.test.mjs
 import { assertOutsideAuthoritativeGuards, withExclusiveLifecycle } from "../../shared/io/processFileMutex.js";
 import { QuestionAuditFindingsReportSchema } from "../../shared/types/questionReviewReport.js";
@@ -24,10 +26,9 @@ import { AnalyzerRunConsentDecisionSchema, readRunConsentUnlocked, updateRunCons
 import { lstat, mkdir, readFile, rm, unlink } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import {
-  AUDIT_FINDINGS_FILENAME,
+  advance,
   auditFindingsPath,
   promotedAuditFindingsPath,
-  advance,
   ANALYZER_SETTINGS,
   describeStoppedFold,
   RunLogger,
@@ -58,7 +59,7 @@ import {
   hasWorkingQuestionReportMarker,
   isWorkingDirFullyPromoted,
 } from "../io/artifacts.js";
-import { acquiringSnapshotPath, runSnapshotPath, ensureRunSourceRoot, readRunSourceRoot, removeRunSnapshot, resolveRunSince } from "../io/runSnapshot.js";
+import { acquiringSnapshotPath, ensureRunSourceRoot, readRunSourceRoot, removeRunSnapshot, resolveRunSince, runSnapshotPath } from "../io/runSnapshot.js";
 import { markRunEnded } from "../io/rollover.js";
 import { readQuestionReviewRunId } from "./questionReviewSession.js";
 import {
@@ -418,70 +419,49 @@ export const FINALIZATION_CYCLE_TOLERANCE = 16;
  * Development reflection belongs to the repository's sprint closeout, not the
  * target repository's audit completion contract.
  */
-async function promoteCompletedReport(root: string, artifactsDir: string): Promise<string> {
-  const promotedPath = promotedAuditReportPath(artifactsDir);
-  // "Already promoted" must mean THIS run's render, not any file at the promoted
-  // path: a PREVIOUS audit's promoted report satisfies a bare existence check,
-  // which is exactly the dogfood 2026-07-30 false-green — `status: complete`
-  // named the promoted path while the root deliverables still held the prior
-  // run's report and this run's render sat only under `.audit-tools/audit/`.
-  // Identity, not existence: promoted content must equal the in-place render.
+async function promoteCompletedReport(
+  root: string, artifactsDir: string, assertTreeOwnership: AssertLockOwnership,
+): Promise<string> {
   const inPlacePath = auditReportPath(artifactsDir);
-  if (!(await hasCurrentQuestionReport(artifactsDir))) return inPlacePath;
-  const [promotedText, inPlaceText] = await Promise.all([
-    readFile(promotedPath, "utf8").catch(() => null),
-    readFile(inPlacePath, "utf8").catch(() => null),
-  ]);
-  // A missing in-place render alongside an existing promoted file is the
-  // legitimate re-entry AFTER promotion (the next run's rollover deletes it);
-  // a PRESENT in-place render that differs is precisely the stale-promotion
-  // case and must fall through to promote.
-  const alreadyPromoted =
-    promotedText !== null && (inPlaceText === null || promotedText === inPlaceText);
-  // The machine contract must be one level up before the run may end: the
-  // rollover deletes the in-place copy and re-archives only the append-only
-  // diagnostics (INV 1). Identity, not existence, here too — a PREVIOUS
-  // audit's promoted contract always exists — so a contract whose earlier copy
-  // failed is promoted again rather than taken as archived.
-  const [inPlaceFindings, promotedFindings] = await Promise.all([
-    readFile(auditFindingsPath(artifactsDir)).catch(() => null),
-    readFile(promotedAuditFindingsPath(artifactsDir)).catch(() => null),
-  ]);
-  const findingsCurrent =
-    inPlaceFindings === null || (promotedFindings !== null && inPlaceFindings.equals(promotedFindings));
-  let findingsArchived = true;
-  if (!alreadyPromoted || !findingsCurrent || !(await isWorkingDirFullyPromoted(artifactsDir))) {
-    const promoted = await promoteFinalAuditReport({ artifactsDir });
-    if (!promoted.promoted) return inPlacePath;
-    findingsArchived = !(promoted.unarchived ?? []).some((member) => member.startsWith(AUDIT_FINDINGS_FILENAME));
-  }
-  if (!findingsArchived || !(await isWorkingDirFullyPromoted(artifactsDir))) return inPlacePath;
-  // A presented, promoted report ENDS the run, whatever its status (a rendered
-  // report on a stopped fold included — re-reading the same frozen snapshot
-  // would only stop it again): its snapshot goes, and the marker lets the next
-  // next-step roll the dir over (`rollOverFinishedRun`).
+  const promotedPath = promotedAuditReportPath(artifactsDir);
   const witness = async () => Promise.all([
     inPlacePath, promotedPath, auditFindingsPath(artifactsDir), promotedAuditFindingsPath(artifactsDir),
+    reportPublicationReceiptPath(artifactsDir),
     runSnapshotPath(artifactsDir), acquiringSnapshotPath(artifactsDir), join(artifactsDir, "audit_state.json"),
   ].map(path => readFile(path).then(bytes => hashContent(bytes)).catch(error => {
     if (!isFileMissingError(error)) throw error;
     return undefined;
   })));
-  const before = await witness();
-  return withExclusiveLifecycle(async hold => {
-    await assertOutsideAuthoritativeGuards(artifactsDir);
-    if (await hasPendingFoldReceipt(artifactsDir) || !(await hasCurrentQuestionReport(artifactsDir)) ||
-        !(await isWorkingDirFullyPromoted(artifactsDir)) || JSON.stringify(await witness()) !== JSON.stringify(before)) {
-      return inPlacePath;
+  const before = await withReportPublicationHold(artifactsDir, async assertDestination => {
+    const assertOwnership = async () => { await assertTreeOwnership(); await assertDestination(); };
+    await assertOwnership();
+    if (await hasPendingFoldReceipt(artifactsDir) || !(await hasCurrentQuestionReport(artifactsDir))) return undefined;
+    if (!await isWorkingDirFullyPromoted(artifactsDir)) {
+      const result = await promoteFinalAuditReport({ artifactsDir }, { assertPublicationOwnership: assertOwnership });
+      if (!result.archived) return undefined;
     }
+    return witness();
+  });
+  if (!before) return inPlacePath;
+  // Do not hold destination ownership while acquiring lifecycle ownership.
+  // A sibling can publish in that interval, so confirm the exact receipt and
+  // archive again before releasing this run's snapshot and scratch evidence.
+  return withExclusiveLifecycle(hold => withReportPublicationHold(artifactsDir, async assertDestination => {
+    const assertOwnership = async () => { await assertTreeOwnership(); await assertDestination(); };
+    await assertOwnership();
+    await assertOutsideAuthoritativeGuards(artifactsDir);
+    if (await hasPendingFoldReceipt(artifactsDir) || !await isWorkingDirFullyPromoted(artifactsDir) ||
+        JSON.stringify(await witness()) !== JSON.stringify(before)) return inPlacePath;
     await assertOutsideAuthoritativeGuards(hostScratchDir(artifactsDir, AUDIT_GATE_SUBMISSION_SCOPE));
+    await assertOwnership();
     for (const problem of await removeRunSnapshot(artifactsDir, root, hold)) {
       process.stderr.write("[audit-code] run snapshot cleanup: " + problem + "\n");
     }
+    await assertOwnership();
     await markRunEnded(artifactsDir);
     await removeCompletedHostScratch(artifactsDir);
     return promotedPath;
-  });
+  }));
 }
 
 /** Terminal promotion holds the artifact-tree lock. Remove only the scope we
@@ -552,12 +532,12 @@ export async function buildTerminalStep(
     await persist(blockedReason, "blocked");
     return { kind: "blocked", state, bundle, reason: blockedReason };
   }
-  const { questionRun, finalReportPath } = await withArtifactTreeHold(params.artifactsDir, undefined, async () => {
+  const { questionRun, finalReportPath } = await withArtifactTreeHold(params.artifactsDir, undefined, async assertOwnership => {
     await assertNoPendingFoldReceipt(params.artifactsDir);
     const questionRun = bundle.review_plan !== undefined ||
       Boolean(await readQuestionReviewRunId(params.artifactsDir, { includeEnded: true })) ||
       await hasWorkingQuestionReportMarker(params.artifactsDir);
-    return { questionRun, finalReportPath: await promoteCompletedReport(params.root, params.artifactsDir) };
+    return { questionRun, finalReportPath: await promoteCompletedReport(params.root, params.artifactsDir, assertOwnership) };
   });
   if (finalReportPath === auditReportPath(params.artifactsDir)) {
     if (questionRun) {

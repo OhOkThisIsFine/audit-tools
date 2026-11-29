@@ -11,7 +11,7 @@
  * integrity check's replan concern, not a grounding concern.
  */
 import { existsSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import {
   checkCitations,
   enumerateTrackedFilePaths,
@@ -49,7 +49,7 @@ export interface AffectedFileGrounding {
 }
 
 /**
- * A cited path is real (grounded) when it resolves on disk relative to `root`
+ * Accept a cited path when it resolves on disk relative to `root`
  * (a full repo-relative or dotfile-dir path — the join resolves it directly), OR
  * when it is a bare basename that uniquely resolves to one tracked path in
  * `corpus`. The basename branch (INV-B3-3) fixes the false-negative where a bare
@@ -58,16 +58,56 @@ export interface AffectedFileGrounding {
  * only ADDS true-positives; a genuinely absent path / non-unique basename still
  * fails (INV-B3-6, monotonic widening).
  */
-function citedPathIsReal(
+function resolveAcceptedPath(
   root: string,
   path: string,
   corpus: ReadonlySet<string>,
-): boolean {
-  if (existsSync(resolveAffectedPath(root, path))) return true;
-  if (isBareBasename(path)) {
-    return resolveBasenameToTrackedPath(path, corpus) !== undefined;
+  preserveCitations: boolean,
+): string | undefined {
+  const absolute = resolveAffectedPath(root, path);
+  if (existsSync(absolute)) {
+    return preserveCitations || isAbsolute(path) ? path : relative(root, absolute).replace(/\\/g, "/") || ".";
   }
-  return false;
+  if (!isBareBasename(path)) return undefined;
+  const tracked = resolveBasenameToTrackedPath(path, corpus);
+  return tracked !== undefined && (preserveCitations || existsSync(resolveAffectedPath(root, tracked)))
+    ? (preserveCitations ? path : tracked)
+    : undefined;
+}
+
+type AffectedFile = Finding["affected_files"][number];
+
+/** Keep distinct spans, but collapse aliases of the same accepted location. */
+function resolveAffectedFiles(
+  root: string,
+  cited: AffectedFile[],
+  corpus: ReadonlySet<string>,
+  preserveCitations = false,
+): { accepted: AffectedFile[]; phantoms: string[] } {
+  const accepted: AffectedFile[] = [];
+  const phantoms: string[] = [];
+  const seen = new Set<string>();
+  for (const file of cited) {
+    const path = resolveAcceptedPath(root, file.path, corpus, preserveCitations);
+    if (path === undefined) {
+      phantoms.push(file.path);
+      continue;
+    }
+    // Canonical structured reports already carry bound locations; this pass
+    // should not normalize or dedupe those citations in the filter's copy.
+    if (preserveCitations) {
+      accepted.push(file);
+      continue;
+    }
+    const key = JSON.stringify([
+      resolveAffectedPath(root, path), file.line_start, file.line_end,
+      file.symbol, file.quoted_text, file.no_quotable_span, file.hash_at_plan_time,
+    ]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    accepted.push(path === file.path ? file : { ...file, path });
+  }
+  return { accepted, phantoms };
 }
 
 /**
@@ -88,15 +128,16 @@ export function groundAffectedFiles(
   for (const finding of findings) {
     const cited = finding.affected_files ?? [];
     if (cited.length === 0) continue;
-    const phantoms = cited
-      .map((af) => af.path)
-      .filter((path) => !citedPathIsReal(root, path, corpus));
+    const { accepted, phantoms } = resolveAffectedFiles(
+      root, cited, corpus, finding.question_review_sources !== undefined,
+    );
+    if (accepted.length !== cited.length || accepted.some((file, index) => file !== cited[index])) {
+      finding.affected_files = accepted;
+    }
     if (phantoms.length === 0) continue;
 
     phantomPathsByFinding.set(finding.id, phantoms);
-    const phantomSet = new Set(phantoms);
-    finding.affected_files = cited.filter((af) => !phantomSet.has(af.path));
-    if (finding.affected_files.length === 0) {
+    if (accepted.length === 0) {
       zeroRealPathFindingIds.push(finding.id);
     }
   }
@@ -182,6 +223,8 @@ export interface ExtractedFindingGrounding {
 
 export interface GroundExtractedFindingsOptions {
   root: string;
+  /** Reuse a tracked-path snapshot when the caller already has one. */
+  trackedPaths?: ReadonlySet<string>;
   /**
    * One bounded repair attempt for findings whose cited paths were all
    * phantom: given the findings and their phantom paths, return corrected
@@ -213,7 +256,7 @@ export async function groundExtractedFindings(
   const { root } = options;
   // ONE async enumeration per pass (INV-SSF); every predicate below is a sync
   // draw over this corpus.
-  const corpus = await enumerateTrackedFilePaths(root);
+  const corpus = options.trackedPaths ?? await enumerateTrackedFilePaths(root);
   const { phantomPathsByFinding, zeroRealPathFindingIds } = groundAffectedFiles(
     root,
     findings,
@@ -244,11 +287,9 @@ export async function groundExtractedFindings(
     for (const request of requests) {
       // Repair output is itself untrusted LLM output — re-ground it.
       const candidatePaths = repaired.get(request.finding.id) ?? [];
-      const realPaths = [...new Set(candidatePaths)].filter((path) =>
-        existsSync(resolveAffectedPath(root, path)),
-      );
-      if (realPaths.length > 0) {
-        request.finding.affected_files = realPaths.map((path) => ({ path }));
+      const { accepted } = resolveAffectedFiles(root, candidatePaths.map((path) => ({ path })), corpus);
+      if (accepted.length > 0) {
+        request.finding.affected_files = accepted;
       } else {
         dropped.push(request);
       }

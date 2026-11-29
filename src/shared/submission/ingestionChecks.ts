@@ -54,7 +54,7 @@ export const INGESTION_CHECKS = [
   {
     id: "result_path",
     verifies:
-      "The submission is read only from the tool-derived bound path (`<run dir>/<sha256(work item id)>.json`) inside the run's artifacts directory; a result written anywhere else is never consulted.",
+      "The submission is read only from the tool-derived bound path (`<run dir>/host-results/<sha256(work item id)>.json`) inside the run's artifacts directory; a result written anywhere else is never consulted.",
     draws: ["audit", "remediate"],
     cited_by: "shared",
   },

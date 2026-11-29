@@ -21,7 +21,7 @@
 // real break because a real repo doc is tracked and therefore never ignored.
 //
 // Three defect classes, reported separately because their fixes differ:
-//   missing        — the target does not exist at all (moved, renamed, deleted)
+//   missing        — no tracked target resolves at that worktree path
 //   line-suffixed  — `path/file.ts:1946`; the FILE exists but a line suffix can
 //                    never resolve as a path. Line numbers drift, so the standing
 //                    citation policy is to point at a symbol instead.
@@ -29,27 +29,38 @@
 //                    dead on a case-sensitive Linux CI checkout.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, resolve, relative, basename, sep } from "node:path";
+import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join, resolve, relative, sep } from "node:path";
 import { isGeneratedRender } from "./shared/generated-renders.mjs";
+import { trackedRepositoryPaths } from "./shared/tracked-repository-paths.mjs";
+import { markdownFenceFilter } from "./shared/markdownFenceFilter.mjs";
 import { compareCodeUnits, isScriptEntry, resolveWithinRoot } from './shared/primitives.mjs';
 
 const root = resolve(process.argv[2] ?? process.cwd());
 
-/** Tracked markdown, NUL-delimited so a path with spaces survives. */
-function trackedMarkdown() {
-  const out = execFileSync("git", ["ls-files", "-z", "--", "*.md"], {
-    cwd: root,
-    encoding: "utf8",
-    windowsHide: true,
-  });
-  return out
-    .split("\0")
-    .filter(Boolean)
-    // worker-authored render prose may quote link-shaped text — see the module
-    .filter((file) => !isGeneratedRender(file));
+/** Exact index names and the directories implied by their prefixes. */
+function linkIndex() {
+  const files = new Set(trackedRepositoryPaths(root));
+  const dirs = new Set([""]);
+  for (const file of files) {
+    let dir = file;
+    while (dir.includes("/")) {
+      dir = dir.slice(0, dir.lastIndexOf("/"));
+      if (dirs.has(dir)) break;
+      dirs.add(dir);
+    }
+  }
+  const folded = new Map();
+  for (const paths of [files, dirs]) {
+    for (const path of paths) folded.set(path.toLowerCase(), path);
+  }
+  const markdown = [...files].filter((file) => file.endsWith(".md") && !isGeneratedRender(file));
+  return { files, dirs, folded, markdown };
 }
 
+function repoPath(absolute) {
+  return resolveWithinRoot(root, absolute) === null ? null : relative(root, absolute).split(sep).join("/");
+}
 
 // Inline links `[text](target)` and reference definitions `[label]: target`.
 // The target group deliberately stops at whitespace so a `(path "title")` form
@@ -71,8 +82,10 @@ const REFERENCE_DEF = /^[ \t]{0,3}\[[^\]]+\]:[ \t]+<?([^\s<>]+)>?/gm;
  */
 export function maskCode(source) {
   const blank = (m) => m.replace(/[^\n]/g, " ");
-  return source
-    .replace(/^[ \t]{0,3}(`{3,}|~{3,})[\s\S]*?^[ \t]{0,3}\1[ \t]*$/gm, blank) // fenced
+  const isFenceLine = markdownFenceFilter({ allowIndented: false });
+  return source.split(/(\r?\n)/)
+    .map((line, index) => index % 2 === 0 && isFenceLine(line) ? blank(line) : line)
+    .join("")
     .replace(/(`+)(?:[^`]|(?!\1)`)*\1/g, blank); // inline spans, incl. ``a ` b``
 }
 
@@ -99,10 +112,9 @@ function lineAt(source, index) {
  * spelling from the root so a mismatched ancestor works on case-sensitive
  * filesystems too. Prefer an exact entry if two siblings differ only by case.
  */
-function caseMismatch(absolute) {
-  const inside = resolveWithinRoot(root, absolute) !== null;
-  let dir = inside ? root : dirname(absolute);
-  const segments = inside ? relative(root, absolute).split(sep).filter(Boolean) : [basename(absolute)];
+function caseMismatch(path) {
+  let dir = root;
+  const segments = path.split("/").filter(Boolean);
   let mismatch = null;
   try {
     for (const segment of segments) {
@@ -119,10 +131,15 @@ function caseMismatch(absolute) {
   }
 }
 
-function classify(sourceFile, target) {
+/** A tracked file or symlink cannot be replaced by an untracked directory. */
+function fileOnDisk(path) {
+  return existsSync(path) && lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === false;
+}
+
+function classify(sourceFile, target, { files, dirs, folded }) {
   // Strip a fragment, but keep `#` inside an encoded path.
   const hash = target.indexOf("#");
-  let pathPart = hash >= 0 ? target.slice(0, hash) : target;
+  const pathPart = hash >= 0 ? target.slice(0, hash) : target;
   if (!pathPart) return null; // pure `#anchor`
 
   let decoded;
@@ -135,33 +152,44 @@ function classify(sourceFile, target) {
   const fromDir = dirname(join(root, sourceFile));
   const absolute = resolve(fromDir, decoded);
 
-  if (existsSync(absolute)) {
-    const actual = caseMismatch(absolute);
+  const path = repoPath(absolute);
+  if (path !== null && (files.has(path) || dirs.has(path))) {
+    const actual = caseMismatch(path);
     if (actual) {
       return { kind: "case-mismatch", target, detail: `on-disk name is \`${actual}\`` };
     }
-    return null;
+    const present = dirs.has(path)
+      ? existsSync(absolute) && statSync(absolute, { throwIfNoEntry: false })?.isDirectory()
+      : fileOnDisk(absolute);
+    if (present) {
+      return null;
+    }
+    return { kind: "missing", target, detail: "no such file or directory" };
   }
 
   // `path/file.ts:1946` / `:120-140` — the file resolves, the suffix does not.
   const lineSuffix = decoded.match(/^(.*?):(\d+(?:-\d+)?)$/);
   if (lineSuffix) {
     const bare = resolve(fromDir, lineSuffix[1]);
-    if (existsSync(bare)) {
+    const barePath = repoPath(bare);
+    if (barePath !== null && files.has(barePath) && fileOnDisk(bare)) {
       return {
         kind: "line-suffixed",
         target,
-        detail: `\`${relative(root, bare).replace(/\\/g, "/")}\` exists, but \`:${lineSuffix[2]}\` cannot resolve as a path — cite a symbol, not a line`,
+        detail: `\`${barePath}\` exists, but \`:${lineSuffix[2]}\` cannot resolve as a path — cite a symbol, not a line`,
       };
     }
   }
 
-  const actual = caseMismatch(absolute);
-  if (actual) {
+  const actual = path === null ? undefined : folded.get(path.toLowerCase());
+  if (actual !== undefined) {
     return { kind: "case-mismatch", target, detail: `did you mean \`${actual}\`?` };
   }
 
-  return { kind: "missing", target, detail: "no such file or directory", absolute };
+  // Explicit directory slashes also match directory-only ignore rules when absent.
+  const ignorePath = path && decoded.endsWith("/") ? path + "/" : path;
+  const detail = path === null ? "no such file or directory" : "no tracked file or directory";
+  return { kind: "missing", target, detail, ignorePath };
 }
 
 /**
@@ -172,17 +200,7 @@ function classify(sourceFile, target) {
  * here, not a failure; and any other fault degrades to "nothing is ignored" so
  * a missing/odd git can never turn this gate green by accident.
  */
-function gitIgnored(absolutePaths) {
-  const relatives = [];
-  for (const absolute of absolutePaths) {
-    // Outside the repo entirely — git has no opinion, and check-ignore errors.
-    // resolveWithinRoot also rejects the allowRoot case (rel === ""), which is
-    // exactly what the old prefix test did: the repo root is not a path git
-    // can be asked to ignore.
-    const contained = resolveWithinRoot(root, absolute, { allowRoot: false });
-    if (contained === null) continue;
-    relatives.push(relative(root, contained).replace(/\\/g, "/"));
-  }
+function gitIgnored(relatives) {
   if (relatives.length === 0) return new Set();
   try {
     const out = execFileSync("git", ["check-ignore", "-z", "--stdin"], {
@@ -200,7 +218,12 @@ function gitIgnored(absolutePaths) {
   }
 }
 
-export function findDeadLinks(files = trackedMarkdown()) {
+/** @param {string[]} [files] */
+export function findDeadLinks(files) {
+  return scanDeadLinks(linkIndex(), files);
+}
+
+function scanDeadLinks(index, files = index.markdown) {
   let findings = [];
   for (const file of files) {
     const absolute = join(root, file);
@@ -214,7 +237,7 @@ export function findDeadLinks(files = trackedMarkdown()) {
       while ((match = re.exec(source))) {
         const target = match[1];
         if (isExternal(target)) continue;
-        const verdict = classify(file, target);
+        const verdict = classify(file, target, index);
         if (verdict) {
           findings.push({
             file: file.replace(/\\/g, "/"),
@@ -225,26 +248,20 @@ export function findDeadLinks(files = trackedMarkdown()) {
       }
     }
   }
-  // Drop links into install/build artifacts, in one batched git call. Only the
-  // `missing` class can qualify — the other classes already found a real file on
-  // disk, so an ignore verdict would say nothing about them.
-  const ignorable = findings.filter((f) => f.kind === "missing" && f.absolute !== undefined);
-  if (ignorable.length > 0) {
-    const ignored = gitIgnored(ignorable.map((f) => f.absolute));
-    findings = findings.filter(
-      (f) => !(f.kind === "missing" && f.absolute !== undefined && ignored.has(relative(root, f.absolute).replace(/\\/g, "/"))),
-    );
-  }
-  for (const f of findings) delete f.absolute; // internal only — never rendered
+  // Only unmatched repository paths can be ignored, whether on disk or not.
+  const ignored = gitIgnored(findings.flatMap((f) => f.ignorePath ? [f.ignorePath] : []));
+  findings = findings.filter((f) => !f.ignorePath || !ignored.has(f.ignorePath));
+  for (const f of findings) delete f.ignorePath; // internal only - never rendered
 
   findings.sort((a, b) => compareCodeUnits(a.file, b.file) || a.line - b.line);
   return findings;
 }
 
 function main() {
-  const findings = findDeadLinks();
+  const index = linkIndex();
+  const findings = scanDeadLinks(index);
   if (findings.length === 0) {
-    const count = trackedMarkdown().length;
+    const count = index.markdown.length;
     console.log(`✓ doc-links: every relative link in ${count} tracked markdown files resolves`);
     return;
   }

@@ -80,16 +80,21 @@ test("a plan replays without change and closes only after approval and a verifie
   });
   const artifactsDir = join(root, ".audit-tools", "remediation");
   const options = { root, artifactsDir };
-  const { executionPlanPaths, ingestExecutionPlan, readApprovedExecutionPlan, readCanonicalPlan } = await load("remediate/contractPipeline/executionPlan.js");
+  const { executionPlanPaths, ingestExecutionPlan, readApprovedExecutionPlan, readCanonicalPlan, readExecutionIntent } = await load("remediate/contractPipeline/executionPlan.js");
   const { buildNextContractPipelineStep } = await load("remediate/steps/contractPipeline.js");
   const { contentSha256: hash, hashContent } = await load("shared/index.js");
   const { readFinalGateReport, runClosePhase } = await load("remediate/phases/close.js");
   const paths = executionPlanPaths(artifactsDir);
   const put = (p,v) => writeFile(p,JSON.stringify(v));
   await mkdir(paths.directory,{recursive:true});
+  const { intakePaths } = await load("remediate/intake.js");
+  const gateIntake = intakePaths(artifactsDir);
+  await mkdir(gateIntake.dir, { recursive: true });
+  await put(gateIntake.intentCheckpoint, { schema_version: "intent-checkpoint/v1", confirmed_by: "host",
+    confirmed_at: new Date().toISOString(), scope_summary: "Only title", intent_summary: "Improve the title" });
   const code = "export const title = count => String(count);";
   await writeFile(join(root,"title.mjs"),code);
-  await put(join(root,"package.json"),{name:"approved-close-fixture",private:true,scripts:{test:"node verify.mjs"}});
+  await put(join(root,"package.json"),{name:"approved-close-fixture",private:true,scripts:{build:"node --version",test:"node verify.mjs"}});
   await writeFile(join(root,"verify.mjs"),'import assert from "node:assert/strict";import {appendFileSync} from "node:fs";import {title} from "./title.mjs";appendFileSync(".audit-tools/check-runs","test\\n");assert.equal(title(2),"Items (2)");');
   const git = (...args) => execFileSync("git",args,{cwd:root,windowsHide:true,encoding:"utf8"});
   const commit = label => git("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","--no-gpg-sign","-qm",label);
@@ -100,10 +105,12 @@ test("a plan replays without change and closes only after approval and a verifie
   const changed = Buffer.from([0x41, 0xfe]);
   assert.equal(agreed.toString("utf8"), changed.toString("utf8"));
   await writeFile(guidance, agreed);
-  git("add","package.json","title.mjs","verify.mjs","guidance.md");
+  await writeFile(join(root, "outside.test.mjs"), "");
+  await writeFile(join(root, "outside.mjs"), "");
+  git("add","package.json","title.mjs","verify.mjs","guidance.md","outside.test.mjs","outside.mjs");
   commit("Baseline");
   const request = {id:"title-request",text:"Expose the item count in the title",source_paths:[guidance]};
-  await put(paths.source,{plan_id:"title-plan",findings:[],request,audit_read:null,sources:[{path:guidance,sha256:hashContent(agreed)}]});
+  await put(paths.source,{plan_id:"title-plan",findings:[],request,audit_read:null,sources:[{path:guidance,sha256:hashContent(agreed)}],intent:await readExecutionIntent(artifactsDir)});
   const plan = {
     plan_id:"title-plan", objective:"Show the item count", non_goals:[],
     requirements:[{id:"title-count",description:"The title should contain its item count",source_finding_ids:[],change_kind:"behavior_change",
@@ -171,14 +178,33 @@ test("a plan replays without change and closes only after approval and a verifie
   const red = await readFinalGateReport(artifactsDir);
   assert.equal(red.outcome,"executed");
   assert.equal(red.passed,false);
-  assert.equal(red.commands_run,1);
+  assert.equal(red.commands_run,2);
   await assert.rejects(readFile(join(root,".audit-tools","remediation-outcomes.json")),{code:"ENOENT"});
 
   await writeFile(join(root,"title.mjs"),'export const title = count => "Items (" + count + ")";');
   git("add","title.mjs");
   commit("Include actual count");
   const landed = git("rev-parse","HEAD").trim();
-  const closing = {...state,items:{title:{...state.items.title,host_landed_commit:landed,host_landed_files:["title.mjs"]}}};
+  const closing = {...state,applied_edit_surface:["title.mjs"],items:{title:{...state.items.title,host_landed_commit:landed,host_landed_files:["title.mjs"]}}};
+  const { decideNextStep, renderRepositoryFloorPreview } = await load("remediate/steps/nextStep.js");
+  const { finalGateRecordPath } = await load("remediate/steps/finalGate.js");
+  const { StateStore } = await load("remediate/state/store.js");
+  await new StateStore(artifactsDir).saveState(closing);
+  await put(join(artifactsDir, "confirm_resume_ack.json"), { choice: "resume" });
+  for (const [files, verdict, explanation] of [
+    ["outside.test.mjs outside.mjs", "unattributable", /at least one failing path is a test file/],
+    ["outside.test.mjs title.mjs", "run", /Attribution: RUN/],
+    ["outside.mjs", "environment", /Attribution: ENVIRONMENT/],
+  ]) {
+    const redStep = await decideNextStep({ ...options, finalGateRunner: () => ({ status: 1, stdout: files }) });
+    assert.equal(redStep.step_kind, "final_gate_red", await readFile(redStep.prompt_path, "utf8"));
+    const record = JSON.parse(await readFile(finalGateRecordPath(artifactsDir), "utf8"));
+    assert.equal(record.attribution.verdict, verdict);
+    const prompt = await readFile(redStep.prompt_path, "utf8");
+    assert.match(prompt, explanation);
+    assert.doesNotMatch(prompt, /every path it named is a TEST|most plausibly caused/);
+  }
+
   // A deliberate filesystem obstruction interrupts reporting after verification.
   // Removing just that empty directory must resume the recorded operation.
   const markdownPath = join(root,".audit-tools","remediation-report.md");
@@ -203,7 +229,6 @@ test("a plan replays without change and closes only after approval and a verifie
   assert.equal(persisted.status,"complete");
   assert.equal(persisted.items.title.host_landed_commit,landed);
 
-  const { decideNextStep, renderRepositoryFloorPreview } = await load("remediate/steps/nextStep.js");
   const { readFinalGateVerdict, writeFinalGateVerdict } = await load("remediate/steps/finalGate.js");
   const preview = renderRepositoryFloorPreview(root, state, {}).join("\n");
   assert.match(preview, /unit: npm test/);
@@ -227,7 +252,6 @@ test("a plan replays without change and closes only after approval and a verifie
   assert.equal((await readFinalGateVerdict(artifactsDir, scope, landed, commandBinding, true)).passed, true);
   assert.equal(await readFinalGateVerdict(artifactsDir, scope, landed, "other binding", true), undefined);
 
-  const { intakePaths } = await load("remediate/intake.js");
   const { intentInterpretationPath } = await load("remediate/intent/intentPersistence.js");
   const discoverOptions = { root, artifactsDir: join(root, ".audit-tools", "discover-fixture") };
   const intake = intakePaths(discoverOptions.artifactsDir);
@@ -254,4 +278,57 @@ test("a plan replays without change and closes only after approval and a verifie
   await confirmSource();
   await assert.rejects(readFile(intake.intentCheckpoint), { code: "ENOENT" });
   await assert.rejects(readFile(interpretation), { code: "ENOENT" });
+
+  const { buildAuditFindingsDeliverable } = await load("shared/index.js");
+  const { isAuditFindingsReport } = await load("remediate/phases/plan.js");
+  const { buildOutcomeCoverageLedger } = await load("remediate/phases/close.js");
+  const finding = { id: "dropped", title: "Dropped finding", category: "confirmed_defect",
+    lens: "behavior", severity: "low", confidence: "high", summary: "Fixture evidence",
+    affected_files: [{ path: "title.mjs", line_start: 1, line_end: 1 }], evidence: ["title.mjs"] };
+  const legacy = buildAuditFindingsDeliverable([finding], null);
+  const question = { ...buildAuditFindingsDeliverable([], null), contract_version: "audit-tools/audit-findings/v2",
+    question_review: { schema_version: "audit-tools/question-review/v1", snapshot_id: "fixture", completion: "complete",
+      inventory: [], omissions: [], lens_decisions: [], signal_dispositions: [], questions: [],
+      findings: [], consolidations: [], accepted: [], adjudications: [], evidence: [] } };
+  const { findings: _omitted, ...missing } = question;
+  const reportPath = join(root, "audit-findings.json");
+  const coverageState = { ...state, plan_coverage: { entries: [
+    { finding_id: finding.id, disposition: "dropped_no_evidence" },
+  ] } };
+  for (const [name, source, count] of [
+    ["legacy", legacy, 1], ["question", question, 0],
+    ["missing", missing], ["string", { ...question, findings: "not an array" }],
+    ["invalid", { ...question, findings: [finding] }],
+  ]) {
+    const reportOptions = { root, artifactsDir: join(root, ".audit-tools", "discovery-" + name) };
+    const paths = intakePaths(reportOptions.artifactsDir);
+    await put(reportPath, source);
+    assert.equal(isAuditFindingsReport(source), count !== undefined, name);
+    const preview = await decideNextStep(reportOptions);
+    assert.equal(preview.step_kind, "confirm_auto_discovered_input");
+    const row = (await readFile(preview.prompt_path, "utf8")).split("\n").find(line => line.includes("type: structured_audit"));
+    assert.ok(row, name);
+    if (count === undefined) {
+      assert.match(row, /invalid report/);
+      assert.doesNotMatch(row, /finding\(s\)/);
+    } else {
+      assert.ok(row.includes(count + " finding(s)"), row);
+    }
+    const binding = JSON.parse(await readFile(paths.discoveredInputOffer, "utf8"));
+    await put(paths.discoveredInputAck, { ...binding, path: binding.path.replaceAll("\\", "/"), status: "confirmed" });
+    const next = await decideNextStep(reportOptions);
+    if (count === undefined) {
+      assert.equal(next.step_kind, "collect_starting_point", name);
+      assert.match(await readFile(next.prompt_path, "utf8"), /Invalid audit report:.*findings/s);
+      await assert.rejects(readFile(paths.sourceManifest), { code: "ENOENT" });
+      // Close may be looking at already-recorded sources that changed after intake.
+      await put(reportPath, legacy);
+      await decideNextStep({ ...reportOptions, input: reportPath });
+      await put(reportPath, source);
+    }
+    const manifest = JSON.parse(await readFile(paths.sourceManifest, "utf8"));
+    assert.equal(manifest.sources[0].type, "structured_audit");
+    const coverage = await buildOutcomeCoverageLedger(coverageState, reportOptions);
+    assert.deepEqual(coverage.entries[0].finding, name === "legacy" ? finding : undefined);
+  }
 });

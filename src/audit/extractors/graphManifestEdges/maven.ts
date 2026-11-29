@@ -9,13 +9,34 @@ function stripXmlComments(content: string): string {
   return content.replace(/<!--[\s\S]*?-->/g, "");
 }
 
-function decodeXmlText(value: string): string {
-  return value
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, "\"")
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&");
+const XML_NAMED_REFERENCES = new Map([
+  ["lt", "<"], ["gt", ">"], ["quot", '"'], ["apos", "'"], ["amp", "&"],
+]);
+
+function isXmlCharacter(code: number): boolean {
+  return code === 0x9 || code === 0xA || code === 0xD ||
+    (code >= 0x20 && code <= 0xD7FF) ||
+    (code >= 0xE000 && code <= 0xFFFD) ||
+    (code >= 0x10000 && code <= 0x10FFFF);
+}
+
+function decodeXmlText(value: string): string | undefined {
+  let invalid = false;
+  // Match bare ampersands too, so malformed references cannot resolve as paths.
+  // Replacement text is never scanned, preserving literal double-encoded text.
+  const decoded = value.replace(/&(?:(#x[0-9A-Fa-f]+|#[0-9]+|[A-Za-z]+);)?/g, (match, reference?: string) => {
+    if (reference?.startsWith("#")) {
+      const hex = reference.startsWith("#x");
+      const code = Number.parseInt(reference.slice(hex ? 2 : 1), hex ? 16 : 10);
+      if (isXmlCharacter(code)) return String.fromCodePoint(code);
+    } else if (reference !== undefined) {
+      const named = XML_NAMED_REFERENCES.get(reference);
+      if (named !== undefined) return named;
+    }
+    invalid = true;
+    return match;
+  });
+  return invalid ? undefined : decoded;
 }
 
 function mavenModuleSpecifiers(content: string): string[] {
@@ -29,8 +50,8 @@ function mavenModuleSpecifiers(content: string): string[] {
     const modulePattern = /<module(?:\s[^>]*)?>([\s\S]*?)<\/module>/gi;
     let moduleMatch: RegExpExecArray | null;
     while ((moduleMatch = modulePattern.exec(body))) {
-      const specifier = decodeXmlText(moduleMatch[1] ?? "").trim();
-      if (specifier.length > 0) {
+      const specifier = decodeXmlText(moduleMatch[1] ?? "")?.trim();
+      if (specifier) {
         specifiers.push(specifier);
       }
     }

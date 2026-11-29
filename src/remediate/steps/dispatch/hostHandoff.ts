@@ -1871,7 +1871,9 @@ async function validateHostResultBundle(input: {
         message:
           workloadRead.kind === "missing"
             ? "the persisted trusted handoff has no workload file"
-            : `the workload file is not valid JSON: ${workloadRead.detail}`,
+            : workloadRead.kind === "read_failed"
+              ? `the workload file could not be read: ${workloadRead.detail}`
+              : `the workload file is not valid JSON: ${workloadRead.detail}`,
       });
     }
     return noAcceptance(state.host_handoff?.work_item_ids ?? []);

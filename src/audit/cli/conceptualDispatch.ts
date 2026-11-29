@@ -124,10 +124,7 @@ export function renderReuseNotice(
  * report.
  *
  * The lead-in states only the fact the tool KNOWS (the block did not bind); the
- * binding's `reason` states WHY, and carries the "belongs to an earlier
- * confirmation" fact when that is in fact the reason. A reason that hard-coded
- * it would assert a provenance the tool cannot see for a block whose
- * `answered_at` is simply unreadable.
+ * binding's `reason` distinguishes unequal instants from unreadable timestamps.
  *
  * @internal Exported for testing purposes.
  */

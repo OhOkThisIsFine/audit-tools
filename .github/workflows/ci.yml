@@ -91,7 +91,6 @@ on:
       - "scripts/shared/nightlyDecisionKey.mjs"
       - "scripts/shared/rebase-relative-links.mjs"
       - "scripts/shared/runtime-artifact-names.generated.mjs"
-      - "scripts/shared/shipCoverage.mjs"
       - "scripts/shared/spec-mirror-data.mjs"
       - "skills/**"
       - "spec/audit/artifact-contract.md"
@@ -208,27 +207,7 @@ jobs:
   # Contract tests are exercised by audit-code-test-suite.yml and again on
   # the release runtime by publish-package.yml. This job checks the static
   # and packaging prerequisites independently.
-  # This `checks` job carries a release-bump skip guard: the `release: vX.Y.Z`
-  # commit's authoritative gate runs on Linux in publish-package.yml, so re-running
-  # it here is a pure duplicate. The predicate is version-digit-anchored (GitHub
-  # expressions have no regex): it matches only `release: v<digit>...` — the exact
-  # bump-commit format emitted by scripts/release-and-publish.mjs (`release: vX.Y.Z`)
-  # — so a non-bump message that merely shares the prefix (e.g. `release: verify
-  # hosts...`) does NOT skip CI (CE-004). Prepared release commits use a separate
-  # exact title, run this job normally, and may retain its smoke-qualified package.
   checks:
-    if: >-
-      ${{ github.event_name != 'push'
-          || !(startsWith(github.event.head_commit.message, 'release: v0')
-            || startsWith(github.event.head_commit.message, 'release: v1')
-            || startsWith(github.event.head_commit.message, 'release: v2')
-            || startsWith(github.event.head_commit.message, 'release: v3')
-            || startsWith(github.event.head_commit.message, 'release: v4')
-            || startsWith(github.event.head_commit.message, 'release: v5')
-            || startsWith(github.event.head_commit.message, 'release: v6')
-            || startsWith(github.event.head_commit.message, 'release: v7')
-            || startsWith(github.event.head_commit.message, 'release: v8')
-            || startsWith(github.event.head_commit.message, 'release: v9')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

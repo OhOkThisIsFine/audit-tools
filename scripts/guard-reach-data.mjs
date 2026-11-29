@@ -1548,14 +1548,11 @@ export const REACH = [
       'package.json',
       'audit-code.mjs',
       'remediate-code.mjs',
-      'scripts/shared/shipCoverage.mjs',
     ],
     guardedBy: ['smoke:packaged-audit-code', 'smoke:packaged-remediate-code'],
     note:
       'the two root bins are the package launchers and package.json `files` is the manifest this pair ' +
-      'of claims reads; shipCoverage.mjs is the shared walk substrate reached from the test named ' +
-      'here (so a change to the walk itself re-runs the closure). The smokes execute the packaged ' +
-      'bins end-to-end, which is the same property observed from outside the tree.',
+      'of smokes reads. They exercise both installed CLI entrypoints end-to-end.',
   },
   {
     area: 'tests',

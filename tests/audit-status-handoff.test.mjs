@@ -1,8 +1,11 @@
+import { writeHandoffOnly } from "../dist/audit/cli/reviewRun.js";
+import { buildAuditCodeHandoff } from "../dist/audit/supervisor/operatorHandoff.js";
+import { FRICTION_CAPTURE_SCHEMA_VERSION, frictionCaptureDir, frictionCapturePath } from "../dist/shared/io/frictionCapture.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -164,4 +167,60 @@ test("next-step warns against old instructions if it cannot publish a blocked st
   assert.match(failure.stderr, /audit-code next-step failed/);
   assert.match(failure.stderr, /Do not follow an existing current-step\.json or current-prompt\.md/);
   assert.equal(await readFile(f.latest, "utf8"), previous);
+});
+
+
+test("writeHandoffOnly links the validated existing friction path without materializing it", async t => {
+  const f = await fixture(t);
+  const dir = frictionCaptureDir(f.artifactsDir);
+  const legacy = join(dir, "run.json");
+  const canonical = frictionCapturePath(f.artifactsDir, "run");
+  const state = { status: "complete", obligations: [] };
+  const params = { root: f.root, artifactsDir: f.artifactsDir, bundle: {} };
+  const direct = buildAuditCodeHandoff({ ...params, state, progressSummary: "Done" });
+  assert.equal(direct.artifact_paths.friction_record, canonical);
+  const { operator_handoff_json: json, operator_handoff_markdown: md } = direct.artifact_paths;
+  const record = overrides => JSON.stringify({
+    schema_version: FRICTION_CAPTURE_SCHEMA_VERSION, tool: "audit-code", run_id: "run",
+    captured_at: "2026-01-01T00:00:00Z", frictions: [], step_run_ids: [], dispatch_run_ids: [],
+    ...overrides,
+  });
+  async function handoff(expected, files) {
+    await writeHandoffOnly({ ...params, audit_state: state, progress_summary: "Done" });
+    assert.equal(JSON.parse(await readFile(json, "utf8")).artifact_paths.friction_record, expected);
+    assert.ok((await readFile(md, "utf8")).includes(expected));
+    assert.deepEqual((await readdir(dir)).sort(), files.sort());
+  }
+  await mkdir(dir, { recursive: true });
+  await handoff(canonical, []);
+  for (const invalid of [record({ run_id: "other" }), record({ schema_version: "old" }), "{"]) {
+    await writeFile(legacy, invalid);
+    await handoff(canonical, ["run.json"]);
+    assert.equal(await readFile(legacy, "utf8"), invalid);
+  }
+
+  // Case aliases are rejected independently of the host's own folding behavior.
+  await rm(legacy);
+  const alias = join(dir, "RUN.json");
+  const valid = record();
+  await writeFile(alias, valid);
+  await handoff(canonical, ["RUN.json"]);
+  assert.equal(await readFile(alias, "utf8"), valid);
+  await rm(alias);
+
+  // A second directory entry for the same file is not an independent record.
+  const target = join(dir, "alias-target.json");
+  await writeFile(target, valid);
+  await link(target, legacy);
+  await handoff(canonical, ["alias-target.json", "run.json"]);
+  assert.equal(await readFile(legacy, "utf8"), valid);
+  await rm(target);
+
+  await handoff(legacy, ["run.json"]);
+  assert.equal(await readFile(legacy, "utf8"), valid);
+  const current = record({ captured_at: "2026-02-01T00:00:00Z" });
+  await writeFile(canonical, current);
+  await handoff(canonical, ["run.json", basename(canonical)]);
+  assert.equal(await readFile(legacy, "utf8"), valid);
+  assert.equal(await readFile(canonical, "utf8"), current);
 });

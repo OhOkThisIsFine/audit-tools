@@ -5,7 +5,7 @@
  *
  * Every submitted work item crosses the same four-step gate before any draw's
  * domain work begins: resolve the bound path inside the boundary, read the
- * bytes, classify a missing / unparseable / contract-invalid document, and
+ * bytes, classify a missing / unreadable / unparseable / contract-invalid document, and
  * refuse a `result_id` the caller has already seen. Both twins hand-rolled that
  * sequence — audit in `readSubmittedResult` plus an inline duplicate check,
  * remediate inline in its ingest loop — and the two copies had already drifted
@@ -16,7 +16,7 @@
  * What it deliberately does NOT own — because these are the places the draws
  * genuinely differ, not places they drifted:
  *
- * - the MESSAGE TEXT of each refusal (a per-draw renderer supplies it; the two
+ * - the DRAW-SPECIFIC MESSAGE TEXT (a per-draw renderer supplies it; the two
  *   vocabularies are test-pinned and address different readers);
  * - the DOMAIN PARSER (a callback; each draw's parser stays standalone, so the
  *   hand-recovery lane can wrap `parseResult` directly and stay parity-pinned);
@@ -55,7 +55,7 @@ export type SubmissionParse<TParsed> =
 export interface SubmissionScanMessages {
   /** Nothing exists at the bound path. */
   readonly missing: () => string;
-  /** Bytes exist but are not JSON; `detail` is the parse/IO reason. */
+  /** Bytes exist but are not JSON; `detail` is the parse reason. */
   readonly malformed: (detail: string) => string;
   /** JSON that the domain parser refused; `detail` is its stated reason. */
   readonly contractInvalid: (detail: string) => string;
@@ -122,6 +122,17 @@ export async function scanBoundSubmission<TParsed>(params: {
         code: "submission_missing",
         check: "result_path",
         message: params.messages.missing(),
+        ...locators,
+      },
+    };
+  }
+  if (read.kind === "read_failed") {
+    return {
+      ok: false,
+      issue: {
+        code: "submission_read_failed",
+        check: "result_path",
+        message: `result file at ${params.resultPath} could not be read: ${read.detail}`,
         ...locators,
       },
     };

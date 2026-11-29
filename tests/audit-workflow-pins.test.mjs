@@ -39,7 +39,7 @@ test("conceptual settings honor only this confirmation and disclose ignored sett
   assert.equal(stale.conceptual_depth, "shallow");
   assert.equal(stale.perspectives, undefined);
   assert.equal(stale.reuse_notice, undefined);
-  assert.match(stale.ignored_review_notice, /belongs to an earlier confirmation/);
+  assert.match(stale.ignored_review_notice, /its answer does not match this confirmation \(answered at `2026-11-27T12:00:00Z`; this run's confirmation is `2026-11-28T12:00:00Z`\)/);
   assert.match(stale.ignored_review_notice, /NOT in force for this run/);
 
   const absent = resolveConceptualReviewSettings({});

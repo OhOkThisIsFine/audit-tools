@@ -2,7 +2,7 @@
 import type { GraphEdge } from "audit-tools/shared";
 import { graphEdge, normalizeGraphPath } from "../graphPathUtils.js";
 import type { AnalyzerContext, AnalyzerOutput, LanguageAnalyzer } from "./types.js";
-import type { TsNode } from "./treeSitter.js";
+import { hasBundledTreeSitter, type TsNode } from "./treeSitter.js";
 import { analyzeTreeSitterFiles } from "./treeSitterBatch.js";
 import { resolveResourceUrl } from "./resourceUrl.js";
 
@@ -78,6 +78,7 @@ async function analyze(
 export const htmlAnalyzer: LanguageAnalyzer = {
   id: "html",
   dependency: "web-tree-sitter",
+  bundledAvailable: hasBundledTreeSitter,
   supports,
   analyze,
 };

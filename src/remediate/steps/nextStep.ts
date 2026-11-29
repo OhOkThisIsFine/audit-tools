@@ -79,7 +79,7 @@ import {
   type ClosingCommandRunner,
 } from "../phases/close.js";
 import { hasBoundRemediationSubmission, ingestRemediationHostResults, hostDependencyLevels, permanentlyDeadPendingUnits, prepareRemediationHostHandoff, RemediationHostPreparationError, remediationIssueRemedy } from "./dispatch/hostHandoff.js";
-import { RETIRED_DISPATCH_SHAPE_MESSAGE, type RemediationHostIngestSummary } from "./dispatch/hostContracts.js";
+import { RETIRED_DISPATCH_SHAPE_MESSAGE, type RemediationHostIngestSummary, type PreparedRemediationHostHandoff } from "./dispatch/hostContracts.js";
 // sites-pinned: tests/functional-regressions.test.mjs, tests/plan-authority.test.mjs
 import {
   FileLockTimeoutError,
@@ -111,7 +111,7 @@ import {
 } from "../state/itemStatus.js";
 import { applyIntentOrdering } from "../intent/intentOrdering.js";
 // sites-pinned: tests/functional-regressions.test.mjs, tests/remediate-resume-choice.test.mjs
-import { readDiscoveredInput, resolveIntakeStep, type DiscoveryRead } from "./intakeResolver.js";
+import { readDiscoveredInput, resolveIntakeStep, sameDiscoveredInput, type DiscoveryRead } from "./intakeResolver.js";
 import { hasStaleReopenedWorkingReport } from "../../audit/cli/questionReviewSession.js";
 import {
   RUNTIME_RESIDUAL_DECLARATION,
@@ -340,7 +340,7 @@ function inputValues(input?: string | string[]): string[] {
   return Array.isArray(input) ? input : [input];
 }
 
-async function resolveInputPaths(
+export async function resolveInputPaths(
   root: string,
   input?: string | string[],
 ): Promise<InputResolution> {
@@ -384,6 +384,14 @@ async function resolveInputPaths(
     if (allExisting[0] && workingReportPaths.has(allExisting[0])) throw new Error(staleMessage);
     allExisting = allExisting.filter(candidate => !workingReportPaths.has(candidate));
   }
+  const promotedFindings = promotedAuditFindingsPath(auditDir);
+  const promotedPaths = new Set([promotedFindings, promotedAuditReportPath(auditDir)]);
+  const [promoted, working] = await Promise.all([
+    allExisting.some(candidate => promotedPaths.has(candidate)) && readDiscoveredInput(root, promotedFindings),
+    allExisting.some(candidate => workingReportPaths.has(candidate)) && readDiscoveredInput(root, auditFindingsPath(auditDir)),
+  ]);
+  allExisting = allExisting.filter(path => promotedPaths.has(path) ? promoted :
+    workingReportPaths.has(path) ? working : true);
   const best = allExisting[0];
   return {
     supplied: false,
@@ -781,6 +789,49 @@ export function renderRepositoryFloorPreview(
   ];
 }
 
+export function renderImplementDispatchPrompt(
+  root: string,
+  state: RemediationState,
+  options: NextStepOptions,
+  handoff: Pick<PreparedRemediationHostHandoff, "workload" | "workload_path">,
+  ingested: RemediationHostIngestSummary,
+): string {
+  const report = remediationIngestReportLines(ingested);
+
+  const nextCommand = loaderCommand("next-step");
+  const promptLines = [
+    "# Implement the remediation work items",
+    "",
+    "Read the workload file:",
+    "",
+    `\`${handoff.workload_path}\``,
+    "",
+    ...renderRepositoryFloorPreview(root, state, options),
+    "## Issued work-item test prerequisites (before delegation)",
+    "",
+    ...handoff.workload.work_items.flatMap(item => [
+      "- " + backtickList([item.id]) + (item.required_tests.length ? " (required_tests):" : ": no required tests declared."),
+      ...item.required_tests.map(command => "  - " + backtickList([command])),
+    ]),
+    "",
+    "Review each exact declared command and the repository instructions or scripts it maps to. Before dispatch, report the required runtimes and dependencies and, for any necessary isolated fixtures, how startup, readiness checks, and teardown will be handled. Report missing, unverified, or separately authorized prerequisites as blockers instead of assuming readiness. Do not infer database access from arbitrary command text or substitute live services or production credentials.",
+    "This preview does not run the commands or start fixtures. These work-item tests are separate from repository verification.",
+    "",
+    "The file lists the issued wave. Give each item's prompt to a worker. Do not start unissued units; units with overlapping write scope wait for a later wave.",
+    "",
+    ...report,
+    ...(reportNamesResultFiles(ingested) ? ["Change only the result files named above.", ""] : []),
+    "Do not edit the workload file. If the host cannot delegate, complete exactly one emitted item in this context, ingest its bound result, then stop for fresh context. Do not self-review when independence is required.",
+    "",
+    "Submit each item's bound result. Only a landed change needs its commit on HEAD. A no-change, blocked, or clarification result does not need a commit.",
+    "",
+    "When a batch of bound results is available, ingest it by running:",
+    "",
+    `\`${nextCommand}\``,
+  ];
+  return `\n${promptLines.join("\n")}\n`;
+}
+
 async function buildImplementDispatchStep(ctx: {
   root: string;
   artifactsDir: string;
@@ -949,29 +1000,7 @@ async function buildImplementDispatchStep(ctx: {
   // its message text suggests, so rewording a message cannot move an item
   // between sections (the measured friction: a host parser special-casing "no
   // result file exists").
-  const report = remediationIngestReportLines(ingested);
-
   const nextCommand = loaderCommand("next-step");
-  const promptLines = [
-    "# Implement the remediation work items",
-    "",
-    "Read the workload file:",
-    "",
-    `\`${handoff.workload_path}\``,
-    "",
-    ...renderRepositoryFloorPreview(root, state, ctx.options),
-    "The file lists the issued wave. Give each item's prompt to a worker. Do not start unissued units; units with overlapping write scope wait for a later wave.",
-    "",
-    ...report,
-    ...(reportNamesResultFiles(ingested) ? ["Change only the result files named above.", ""] : []),
-    "Do not edit the workload file. If the host cannot delegate, complete exactly one emitted item in this context, ingest its bound result, then stop for fresh context. Do not self-review when independence is required.",
-    "",
-    "Submit each item's bound result. Only a landed change needs its commit on HEAD. A no-change, blocked, or clarification result does not need a commit.",
-    "",
-    "When a batch of bound results is available, ingest it by running:",
-    "",
-    `\`${nextCommand}\``,
-  ];
   return {
     kind: "emit",
     step: await writeCurrentStep({
@@ -980,7 +1009,7 @@ async function buildImplementDispatchStep(ctx: {
       runId,
       repoRoot: root,
       artifactsDir,
-      prompt: `\n${promptLines.join("\n")}\n`,
+      prompt: renderImplementDispatchPrompt(root, state, ctx.options, handoff, ingested),
       allowedCommands: [
         ...new Set(
           handoff.workload.work_items.flatMap((item) => item.required_tests),
@@ -2046,7 +2075,16 @@ async function emitFinalGateRedStep(ctx: {
   const attribution = (
     await readOptionalJsonFile<{ attribution?: GateRedAttribution }>(recordPath)
   )?.attribution;
-  const attributionBlock = renderGateAttribution(attribution);
+  const attributionBlock = attribution?.verdict === "unattributable"
+    ? [
+        "Attribution: UNATTRIBUTABLE - " + (attribution.failing_paths_count === 0
+          ? "the failing command named no resolvable file."
+          : attribution.run_paths_considered.length === 0
+            ? "there were no known run edits to compare with the failing paths."
+            : "no failing path overlaps the run edits, and at least one failing path is a test file."),
+        "This does not establish the cause. Inspect the failure before rerunning.",
+      ].join("\n")
+    : renderGateAttribution(attribution);
   runLogger.event({
     phase: "next-step",
     kind: "outcome",
@@ -3845,13 +3883,14 @@ async function advanceUnderPhaseLock(deps: {
     (sourceManifest?.created_from === "default_candidates" || existsSync(ip.discoveredInputOffer));
   const previousDiscovery = sourceManifest?.discovered_input;
   const explicitReplacement = inputResolution.supplied || existsSync(ip.conversationStart);
-  // The intent gate and intake draw share this observation, so an on-disk
-  // change between them cannot skip intent confirmation for a ready summary.
+  // Intake rechecks this observation before accepting a confirmed discovery;
+  // a concurrent change cannot skip intent confirmation for a ready summary.
   const discoveryRead = pendingDiscoveredIntake && previousDiscovery && !explicitReplacement && existsSync(ip.summary)
     ? { path: previousDiscovery.path, input: inputResolution.allExisting.includes(previousDiscovery.path)
-        ? await readDiscoveredInput(previousDiscovery.path) : undefined } : undefined;
+        ? await readDiscoveredInput(root, previousDiscovery.path) : undefined } : undefined;
   const replacingDiscoveredIntake = pendingDiscoveredIntake && previousDiscovery !== undefined &&
-    (explicitReplacement || (discoveryRead !== undefined && discoveryRead.input?.sha256 !== previousDiscovery.sha256));
+    (explicitReplacement || (discoveryRead !== undefined &&
+      (discoveryRead.input === undefined || !sameDiscoveredInput(previousDiscovery, discoveryRead.input))));
   const selectedSourceChanged = !pendingDiscoveredIntake && recordedSelection !== undefined && (!existsSync(recordedSelection.source_path) ||
     hashContent(await readFile(recordedSelection.source_path, "utf8")) !== recordedSelection.source_hash);
   const inputSelectionChanged = selectedSourceChanged ||

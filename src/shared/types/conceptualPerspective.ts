@@ -105,7 +105,7 @@ export function clampPerspectiveCount(requested?: number): number {
  */
 const REQUIRED_PERSPECTIVE_NAMES: readonly string[] = [
   "Mathematician seeking elegance",
-  "Minimalist",
+  OUTSIDE_IN_PERSPECTIVE_NAME,
 ];
 
 /**

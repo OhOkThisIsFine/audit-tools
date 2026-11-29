@@ -26,7 +26,9 @@ export async function analyzeTreeSitterFiles(
 ): Promise<AnalyzerOutput> {
   if (files.length === 0) return { edges: [] };
   const parser = await loadParser(grammar, context.dependencyPath);
-  if (!parser) return { edges: [] };
+  if (!parser) {
+    return { edges: [], unavailable: `Tree-sitter parser for '${grammar}' could not be loaded.` };
+  }
   try {
     prepareBatch?.();
 

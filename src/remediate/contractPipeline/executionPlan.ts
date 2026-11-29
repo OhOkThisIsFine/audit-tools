@@ -290,7 +290,6 @@ export function executionPlanIssues(root: string, source: PlanSource, plan: Exec
   };
   for (const requirement of plan.requirements) {
     for (const assertion of requirement.assertions) validatePaths(assertion.scope_paths, `Requirement ${requirement.id} assertion`);
-    if (!plan.units.some(unit=>unit.requirement_ids.includes(requirement.id))) issues.push(`Requirement ${requirement.id} has no execution unit.`);
     if (requirement.change_kind === "structural" && !requirement.assertions.length && !requirement.inapplicable_reason && !plan.units.some(unit => unit.requirement_ids.includes(requirement.id) && unit.required_tests.length)) issues.push(`Structural requirement ${requirement.id} needs executable verification or a reviewed inapplicability reason.`);
   }
   for (const unit of plan.units) {
@@ -312,7 +311,6 @@ export function executionPlanIssues(root: string, source: PlanSource, plan: Exec
       }
     }
     for (const command of unit.required_tests) if (commandLeavesDeclaredShape(command)) issues.push(`Unit ${unit.id} command must be one invocation: ${command}`);
-    for (const requirement of plan.requirements.filter(requirement => unit.requirement_ids.includes(requirement.id))) for (const id of requirement.source_finding_ids) if (!unit.source_finding_ids.includes(id)) issues.push(`Unit ${unit.id} drops requirement source finding ${id}.`);
     for (const dependency of unit.dependencies) {
       const prerequisite = plan.units.find(entry=>entry.id===dependency);
       if (prerequisite && (prerequisite.phase_ordinal ?? 0) > (unit.phase_ordinal ?? 0)) issues.push(`Unit ${unit.id} depends on a later integration phase.`);

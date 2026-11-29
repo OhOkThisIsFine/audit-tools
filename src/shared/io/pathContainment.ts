@@ -21,9 +21,9 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 /** Options for {@link resolveWithinRoot}. */
 export interface WithinRootOptions {
   /**
-   * Whether the root itself (`rel === ""`) counts as contained. Default `true`
-   * — a root-relative "" resolves to the root, which is inside it. Pass `false`
-   * where the caller wants a FILE strictly under the root.
+   * Whether a candidate resolving to the root itself (such as `"."` or the
+   * resolved absolute root) counts as contained. Defaults to `true`; pass
+   * `false` to accept only descendants. An empty candidate is always invalid.
    */
   allowRoot?: boolean;
 }

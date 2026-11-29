@@ -9,7 +9,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ArtifactBundle } from "../io/artifacts.js";
-import { hashContent, provenancePath, type CharterProvenance } from "audit-tools/shared";
+import { hashContent, type CharterProvenance } from "audit-tools/shared";
+import { parseCitationRef } from "../../shared/validation/citationGrounding.js";
 
 /** Lines of context shown on each side of a cited line or quote. */
 const CONTEXT_LINES = 12;
@@ -18,7 +19,8 @@ async function sliceFor(
   root: string,
   provenance: CharterProvenance,
 ): Promise<string[]> {
-  const path = provenancePath(provenance.ref);
+  const citation = parseCitationRef(provenance.ref);
+  const path = citation?.path ?? provenance.ref;
   let text: string;
   try {
     text = await readFile(join(root, path), "utf8");
@@ -26,20 +28,25 @@ async function sliceFor(
     return [`(source ${path} could not be read)`];
   }
   const lines = text.split(/\r?\n/);
-  let anchor = -1;
-  const lineRef = provenance.ref.match(/:(\d+)(?:-\d+)?$/);
-  if (lineRef) anchor = Number(lineRef[1]) - 1;
+  let anchor = (citation?.start_line ?? 0) - 1;
   if (anchor < 0 && provenance.quote) {
     anchor = lines.findIndex((l) => l.includes(provenance.quote!));
   }
   if (anchor < 0) {
-    const symbol = provenance.ref.includes("#") ? provenance.ref.slice(provenance.ref.indexOf("#") + 1) : undefined;
+    const ref = provenance.ref.trim();
+    const symbol = ref.includes("#") ? ref.slice(ref.indexOf("#") + 1) : undefined;
     if (symbol) anchor = lines.findIndex((l) => l.includes(symbol));
   }
-  const start = Math.max(0, (anchor < 0 ? 0 : anchor) - CONTEXT_LINES);
-  const end = Math.min(lines.length, (anchor < 0 ? CONTEXT_LINES * 2 : anchor) + CONTEXT_LINES + 1);
+  const citedEnd = citation?.end_line ?? citation?.start_line;
+  const lastAnchor = anchor < 0 ? CONTEXT_LINES * 2 : Math.max(anchor, (citedEnd ?? 0) - 1);
+  const start = Math.min(lines.length, Math.max(0, anchor - CONTEXT_LINES));
+  const end = Math.min(lines.length, lastAnchor + CONTEXT_LINES + 1);
   const width = String(end).length;
-  return lines.slice(start, end).map((l, i) => `${String(start + i + 1).padStart(width, " ")}| ${l}`);
+  return [
+    ...(start > 0 ? [`(source lines 1-${start} omitted)`] : []),
+    ...lines.slice(start, end).map((l, i) => `${String(start + i + 1).padStart(width, " ")}| ${l}`),
+    ...(end < lines.length ? [`(source lines ${end + 1}-${lines.length} omitted)`] : []),
+  ];
 }
 
 /**

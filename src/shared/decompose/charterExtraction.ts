@@ -33,6 +33,7 @@ import {
   DifferenceRelationSchema,
   DifferenceSplitSchema,
   DifferenceAccountSchema,
+  refineAccountMinimum,
   type CharterLaneGraph,
   type CharterLaneKind,
   type CorrespondenceCandidate,
@@ -411,16 +412,6 @@ const CorrespondenceInputSchema = z.discriminatedUnion("verdict", [
   RejectedCorrespondenceInputSchema,
 ]);
 
-/**
- * The account minimum is CONDITIONAL on the dimension (owner, 2026-09-17), not flat.
- * `presence` means one channel of the correspondence has no node for the goal, and
- * the tool identifies that channel by its ABSENCE from `accounts` — so a presence
- * difference always carries one account fewer than its correspondence has channels.
- * A flat minimum of two made a presence gap inexpressible on a two-channel
- * correspondence: the silent channel must supply nothing, which left one account.
- * Every other dimension still needs two, because an account that contradicts no
- * other account is not a difference.
- */
 const DifferenceInputSchema = z
   .object({
     /** The candidate_id, or the 0-based index into `correspondences`, this rests on. */
@@ -433,15 +424,7 @@ const DifferenceInputSchema = z
     covered_channel_gap: z.boolean().optional(),
   })
   .strict()
-  .superRefine((value, ctx) => {
-    if (value.dimension !== "presence" && value.accounts.length < 2) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["accounts"],
-        message: `a ${value.dimension} difference needs an account from at least two channels; only a presence difference may carry one`,
-      });
-    }
-  });
+  .superRefine(refineAccountMinimum);
 
 /**
  * The charter-COMPARISON submission (steps 2–3): the comparison reader's verdicts

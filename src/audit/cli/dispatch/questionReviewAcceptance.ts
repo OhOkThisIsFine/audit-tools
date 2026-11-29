@@ -17,7 +17,14 @@ export interface AuditQuestionBinding {
 
 export class QuestionSourceValidationError extends Error {
   constructor(readonly failure: { kind: "source_scope" } | { kind: "source_span"; lineCount: number }) {
-    super(failure.kind === "source_scope" ? "Source is outside this assignment" : "Source span is outside the issued file");
+    super(failure.kind === "source_scope" ? "Source reference is outside the authorized frozen scope" : "Source span is outside the issued file");
+  }
+}
+
+export class QuestionJoinValidationError extends Error {
+  constructor(readonly kind: "inspection_assignment" | "evidence_bundle" | "evidence_observation" |
+    "evidence_unavailable" | "part_observation" | "finding_observation") {
+    super(kind);
   }
 }
 
@@ -53,13 +60,19 @@ export function acceptQuestionReview(answers: readonly ReviewAcceptedAnswer[], b
   if (answers.some((row) => row.submission.assignment_id === submission.assignment_id)) {
     throw new Error("An assignment already has an accepted response; a second independent response requires an independently issued assignment");
   }
+  const assignedPaths = question.question_id.startsWith(FILE_INSPECTION_PREFIX)
+    ? new Set(question.source_dependencies.filter(row => row.kind === "source").map(row => row.key))
+    : undefined;
+  if (assignedPaths && submission.inspected_sources.some(ref => !assignedPaths.has(ref.path))) {
+    throw new QuestionJoinValidationError("inspection_assignment");
+  }
   const actual = new Set<string>();
   const bindSource = (ref: ReviewSourceRef) => { validateQuestionSource(binding, ref); actual.add(ref.path); };
   for (const ref of submission.inspected_sources) bindSource(ref);
   const evidence = new Map(binding.evidence.filter((row) => row.snapshot_id === submission.snapshot_id).map((row) => [row.evidence_id, row]));
   for (const id of submission.evidence_ids) {
     const issued = evidence.get(id);
-    if (!issued || !assignment.available_evidence_ids.includes(id)) throw new Error(`Evidence was not issued for this assignment: ${id}`);
+    if (!issued || !assignment.available_evidence_ids.includes(id)) throw new QuestionJoinValidationError("evidence_bundle");
     for (const ref of issued.source_refs) bindSource(ref);
   }
   const requested = new Set(question.requested_parts.map((part) => part.part_id));
@@ -70,15 +83,19 @@ export function acceptQuestionReview(answers: readonly ReviewAcceptedAnswer[], b
         observation.question_id !== submission.question_id || observation.revision_id !== submission.revision_id ||
         observation.snapshot_id !== submission.snapshot_id) throw new Error("Unknown, duplicate or misbound review observation");
     for (const ref of observation.source_refs) bindSource(ref);
-    if (observation.kind === "source_confirmed" && observation.source_refs.length === 0) throw new Error("Source confirmation requires inspected source");
+    if (observation.kind === "source_confirmed" && observation.source_refs.length === 0) throw new Error("Source confirmation requires a source reference");
     for (const ref of observation.evidence_refs) {
       const bundle = evidence.get(ref.evidence_id);
-      const named = bundle?.observations?.find((item) => item.observation_id === ref.observation_id);
-      if (!submission.evidence_ids.includes(ref.evidence_id) || !bundle ||
-          (observation.kind !== "unverified" && bundle.status !== "observed") ||
-          (ref.observation_id !== undefined && !named) ||
+      if (!submission.evidence_ids.includes(ref.evidence_id) || !bundle) {
+        throw new QuestionJoinValidationError("evidence_bundle");
+      }
+      const named = bundle.observations?.find((item) => item.observation_id === ref.observation_id);
+      if (ref.observation_id !== undefined && !named) {
+        throw new QuestionJoinValidationError("evidence_observation");
+      }
+      if ((observation.kind !== "unverified" && bundle.status !== "observed") ||
           (observation.kind === "runtime_observed" && (bundle.execution?.executed !== true || !named))) {
-        throw new Error(`Observation links unavailable or unissued evidence: ${ref.evidence_id}`);
+        throw new QuestionJoinValidationError("evidence_unavailable");
       }
       for (const source of named?.source_refs ?? []) bindSource(source);
     }
@@ -86,13 +103,16 @@ export function acceptQuestionReview(answers: readonly ReviewAcceptedAnswer[], b
   }
   for (const part of submission.answer.parts) {
     if (seen.has(part.part_id) || !requested.has(part.part_id)) throw new Error(`Unknown or duplicate requested part: ${part.part_id}`);
-    if ((part.outcome !== "inconclusive" && !part.observation_ids.some((id) => observations.get(id)?.kind !== "unverified")) ||
-        part.observation_ids.some((id) => observations.get(id)?.part_id !== part.part_id)) throw new Error(`Review part has unsupported observation links: ${part.part_id}`);
+    if (part.observation_ids.some((id) => observations.get(id)?.part_id !== part.part_id)) {
+      throw new QuestionJoinValidationError("part_observation");
+    }
+    if (part.outcome !== "inconclusive" && !part.observation_ids.some((id) => observations.get(id)?.kind !== "unverified")) {
+      throw new Error("Review part needs a supported local observation");
+    }
     seen.add(part.part_id);
   }
-  if (question.question_id.startsWith(FILE_INSPECTION_PREFIX)) {
+  if (assignedPaths) {
     const inspected = new Set(submission.inspected_sources.map(ref => ref.path));
-    const assignedPaths = new Set(question.source_dependencies.filter(row => row.kind === "source").map(row => row.key));
     for (const path of assignedPaths) {
       const part = submission.answer.parts.find(row => row.part_id === fileInspectionPartId(path));
       if (!part) throw new Error("Static inspection requires a result for each assigned file: " + path);
@@ -109,9 +129,6 @@ export function acceptQuestionReview(answers: readonly ReviewAcceptedAnswer[], b
         throw new Error("Each declared inspection requires source-confirmed evidence for its own assigned file: " + path);
       }
     }
-    if ([...inspected].some(path => !assignedPaths.has(path))) {
-      throw new Error("Static inspection can declare reads only for its assigned files.");
-    }
   }
   const findings = new Set<string>();
   const claimedObservations = new Set<string>();
@@ -120,15 +137,19 @@ export function acceptQuestionReview(answers: readonly ReviewAcceptedAnswer[], b
     findings.add(finding.finding_id);
     const links = finding.observation_ids ?? [];
     if (new Set(links).size !== links.length || links.some(id => !observations.has(id))) {
-      throw new Error("Finding has unknown or duplicate observation links");
+      throw new QuestionJoinValidationError("finding_observation");
     }
     if (finding.kind === "confirmed_defect" && !links.some(id =>
       observations.get(id)?.kind !== "unverified" && submission.answer.parts.some(part =>
         part.outcome === "findings" && part.observation_ids.includes(id)))) {
       throw new Error("Confirmed defect requires its own supported findings-part observation");
     }
-    if (finding.question_id !== submission.question_id || finding.revision_id !== submission.revision_id ||
-        finding.evidence_ids.some((id) => !submission.evidence_ids.includes(id))) throw new Error("Finding does not match accepted scope or evidence");
+    if (finding.question_id !== submission.question_id || finding.revision_id !== submission.revision_id) {
+      throw new Error("Finding does not match the current question binding");
+    }
+    if (finding.evidence_ids.some((id) => !submission.evidence_ids.includes(id))) {
+      throw new QuestionJoinValidationError("evidence_bundle");
+    }
     for (const ref of finding.source_refs) bindSource(ref);
     for (const obligation of finding.verification) if (obligation.kind === "assertion") {
       for (const ref of obligation.source_refs) bindSource(ref);

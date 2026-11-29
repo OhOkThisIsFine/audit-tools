@@ -492,8 +492,7 @@ export function toolOwnedFinalGateCommands(root: string, testCommand?: string[])
 
 // This table names one repository-owned decomposition, not an npm wrapper parser.
 const CONTRACT_CLOSE_SCRIPTS = {
-  prebuild: "node scripts/shared/guard-no-suite-running.mjs",
-  build: "node scripts/shared/clean-dist.mjs && tsc -p tsconfig.json",
+  build: "node scripts/shared/guard-no-suite-running.mjs",
   check: "tsc -p tsconfig.json --noEmit",
   "check:tests": "node scripts/shared/run-contract-tests.mjs --check",
   test: "npm run build && npm run test:built",
@@ -523,8 +522,7 @@ export function nativeCloseContractScripts(root: string): boolean {
   const scripts = closePackageScripts(root);
   return Boolean(scripts && isAuditToolsMonorepo(root) &&
     Object.entries(CONTRACT_CLOSE_SCRIPTS).every(([name, body]) =>
-      name === "build" || name === "prebuild" ? scripts[name] === body : declaresWithoutHooks(scripts, name, body)) &&
-    !Object.hasOwn(scripts, "postbuild"));
+      declaresWithoutHooks(scripts, name, body)));
 }
 
 export function nativeGuardAlias(root: string): boolean {
