@@ -4,7 +4,7 @@ import { contentSha256 } from "./submission/hostHandoffCore.js";
 import { compareCodeUnits } from "./compareCodeUnits.js";
 import { isRecord } from "./validation/basic.js";
 import { canonicalizeAffinityArtifactValue } from "./affinityArtifacts.js";
-import { DESIGN_REVIEW_PROVENANCE_FIELDS } from "./types/intentCheckpoint.js";
+import { DESIGN_REVIEW_PROVENANCE_FIELDS, projectLensSelectionBinding } from "./types/intentCheckpoint.js";
 
 // Non-semantic fields stripped before hashing, per artifact. A bare name is a
 // TOP-LEVEL field; a dotted name (`design_review.answered_at`) is provenance
@@ -147,7 +147,10 @@ export function normalizeForMetadataHash(
   if (!isRecord(value)) {
     return value;
   }
-  let record = value;
+  // sites-pinned: tests/review-evidence.test.mjs
+  let record = artifactName === "intent_checkpoint.json" && value.lens_selection !== undefined
+    ? { ...value, lens_selection: projectLensSelectionBinding(value.lens_selection, value.confirmed_at) }
+    : value;
   const nonSemantic = NON_SEMANTIC_FIELDS_BY_ARTIFACT[artifactName];
   if (nonSemantic) {
     record = stripFields(record, nonSemantic);

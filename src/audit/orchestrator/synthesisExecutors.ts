@@ -11,6 +11,7 @@ import { buildQuestionAuditFindingsReport, type QuestionReportInput } from "../r
 import type { ReviewPlan } from "../../shared/types/reviewQuestion.js";
 import { QuestionAuditFindingsReportSchema } from "../../shared/types/questionReviewReport.js";
 import { stableStringify } from "audit-tools/shared";
+import { projectConceptualAttribution } from "../reporting/conceptualAttribution.js";
 
 type QuestionBundle = ArtifactBundle & { review_plan?: ReviewPlan };
 export type QuestionSynthesisOptions = {
@@ -21,11 +22,16 @@ export type QuestionSynthesisOptions = {
 
 function currentQuestionReport(bundle: QuestionBundle, options: QuestionSynthesisOptions) {
   if (!bundle.review_plan) throw new Error("Question synthesis requires a current review_plan.");
-  return QuestionAuditFindingsReportSchema.parse(buildQuestionAuditFindingsReport({
+  const report = buildQuestionAuditFindingsReport({
     ...options.questionReview,
     plan: options.questionReview.effectivePlan ?? bundle.review_plan,
     auditRead: options.auditRead,
-  }));
+  });
+  const adjudication = bundle.design_assessment?.conceptual_reviewed ? bundle.conceptual_review_adjudication : undefined;
+  return QuestionAuditFindingsReportSchema.parse({
+    ...report,
+    ...(adjudication ? { conceptual_attribution: projectConceptualAttribution(adjudication, report.question_review) } : {}),
+  });
 }
 
 export function runQuestionSynthesisExecutor(

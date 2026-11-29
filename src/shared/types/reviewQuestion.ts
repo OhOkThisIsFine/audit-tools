@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/review-question-contract.test.ts, tests/audit/question-review-acceptance.test.ts
+// sites-pinned: tests/audit-smoke.test.mjs, tests/review-evidence.test.mjs
 import { z } from "zod";
 import { AnalyzerLeadProvenanceSchema } from "../analyzers/provenance.js";
 import { FindingConfidenceSchema, FindingSeveritySchema } from "./findingVocabulary.js";
@@ -14,9 +14,11 @@ export const BUILT_IN_REVIEW_LENSES = [
   "behavior", "security", "architecture", "performance", "operability", "config_deployment", "tests",
 ] as const;
 export const BuiltInReviewLensSchema = z.enum(BUILT_IN_REVIEW_LENSES);
+export const CustomReviewLensSchema =
+  z.string().regex(/^custom:[a-z0-9]+(?:-[a-z0-9]+)*$/).transform((lens) => lens as `custom:${string}`);
 export const ReviewLensSchema = z.union([
   BuiltInReviewLensSchema,
-  z.string().regex(/^custom:[a-z0-9]+(?:-[a-z0-9]+)*$/).transform((lens) => lens as `custom:${string}`),
+  CustomReviewLensSchema,
 ]);
 export type BuiltInReviewLens = z.infer<typeof BuiltInReviewLensSchema>;
 export type ReviewLens = z.infer<typeof ReviewLensSchema>;

@@ -15,6 +15,7 @@ import { REVIEW_LENS_PLAYBOOKS } from "./reviewLensPlaybooks.js";
 import { resolveIntentLensSelection } from "./lensSelection.js";
 import { discoverTestSuites } from "./testSuiteSubjects.js";
 import { explicitScopeExclusion } from "../../shared/intent/pathScope.js";
+import { isCustomLensConfirmationCurrent } from "../../shared/types/intentCheckpoint.js";
 import { reviewSourceScope } from "./reviewSourceScope.js";
 
 export { reviewSourceScope };
@@ -40,6 +41,7 @@ type PlanOptions = {
   scope?: AuditScopeManifest;
   /** Explicit operator or host-mediated questions only, not inferred custom lenses. */
   declaredQuestions?: readonly DeclaredReviewQuestion[];
+  declaredLineCounts?: Readonly<Record<string, number>>;
 };
 
 export interface DeclaredReviewQuestion {
@@ -415,20 +417,61 @@ export function buildReviewQuestionPlan(bundle: ArtifactBundle, options: PlanOpt
     add("config_deployment", `release:${release}`, "release_transition", `Release and recovery via ${release}`, [source(release)], [],
       "Trace the candidate revision, which checks actually qualify it, the artifact that ships, and recovery. If this is not a release workflow, determine its role.");
   }
-  for (const declaration of options.declaredQuestions ?? []) {
-    const refs = declaration.source_refs.filter(({ path }) => sourceStatus(path) === undefined);
+  const unavailableCustomLenses = new Map<string, string>();
+  const customSelection = intent?.lens_selection?.custom;
+  const requested = intent?.lens_selection?.include;
+  const customByLens = new Map(customSelection?.definitions.map(definition => [definition.lens, definition]));
+  const programmaticLenses = new Set(options.declaredQuestions?.map(({ lens }) => lens));
+  const customDeclarations: DeclaredReviewQuestion[] = [];
+  for (const lens of new Set(requested ?? [])) {
+    if (!lens.startsWith("custom:")) continue;
+    const customLens = lens as `custom:${string}`;
+    const definition = customByLens.get(customLens);
+    if (!definition && programmaticLenses.has(customLens)) continue;
+    const reason = !definition ? "No definition was supplied in lens_selection.custom.definitions."
+      : !isCustomLensConfirmationCurrent(customSelection?.answered_at, intent?.confirmed_at)
+        ? "The definition was not confirmed for this run: lens_selection.custom.answered_at must match confirmed_at."
+        : undefined;
+    if (reason) {
+      unavailableCustomLenses.set(lens, reason);
+      omissions.push({ surface_id: lens, source_refs: [], reason });
+    } else if (definition) {
+      for (const question of definition.questions) customDeclarations.push({
+        ...question, key: `${lens}:${question.key}`, lens: definition.lens, kind: "invariant",
+      });
+    }
+  }
+  const intentDeclarations = new Set(customDeclarations);
+  for (const declaration of [...(options.declaredQuestions ?? []), ...intentDeclarations]) {
+    const fromIntent = intentDeclarations.has(declaration);
+    const invalid = new Map<ReviewSourceRef, string>();
+    for (const ref of declaration.source_refs) {
+      const status = sourceStatus(ref.path);
+      const lastLine = ref.end_line ?? ref.start_line;
+      const count = options.declaredLineCounts?.[ref.path];
+      if (status) invalid.set(ref, status);
+      else if (fromIntent && lastLine !== undefined &&
+        (count === undefined || !Number.isInteger(count) || lastLine > count)) {
+        invalid.set(ref, count === undefined || !Number.isInteger(count)
+          ? "Frozen source line count could not be measured."
+          : `Anchor line ${lastLine} exceeds the frozen file length (${count}).`);
+      }
+    }
+    const refs = declaration.source_refs.filter(ref => !invalid.has(ref));
     const contracts = declaration.contract_refs?.filter(({ path }) => sourceStatus(path, true) === undefined) ?? [];
     const deferred = refs.length !== declaration.source_refs.length || refs.length === 0;
     if (deferred) {
-      omissions.push({ surface_id: declaration.key, source_refs: refs,
-        reason: "The explicitly declared question cannot be bound to all requested in-scope inputs." });
+      const reason = "The explicitly declared question cannot be bound to all requested in-scope inputs." +
+        [...invalid].map(([ref, why]) => ` ${locator(ref)}: ${why}`).join("");
+      if (!unavailableCustomLenses.has(declaration.lens)) unavailableCustomLenses.set(declaration.lens, reason);
+      omissions.push({ surface_id: declaration.key, source_refs: refs, reason });
       continue;
     }
     add(declaration.lens, `declared:${declaration.key}`, declaration.kind, declaration.title, refs, contracts, declaration.expectation,
-      { parts: declaration.parts ? [...declaration.parts] : undefined });
+      { parts: declaration.parts ? [...declaration.parts] : undefined,
+        ...(fromIntent ? { membership: refs.map(ref => stableStringify(ref)) } : {}) });
   }
 
-  const requested = intent?.lens_selection?.include;
   const effective = resolveIntentLensSelection(intent?.lens_selection);
   const allowed = effective === undefined ? undefined : new Set<string>(effective);
   const excluded = intent?.lens_selection?.exclude ?? [];
@@ -455,7 +498,8 @@ export function buildReviewQuestionPlan(bundle: ArtifactBundle, options: PlanOpt
       return { lens, decision: "excluded",
         reason: intent?.lens_selection?.omission_reasons?.[lens] ?? "Not selected in the confirmed audit lens scope." };
     }
-    if (!eligible.has(lens)) return { lens, decision: "not_applicable", reason: "No applicable subject was established from the admitted source, contract and structure evidence." };
+    if (!eligible.has(lens)) return { lens, decision: "not_applicable", reason: unavailableCustomLenses.get(lens)
+      ?? "No applicable subject was established from the admitted source, contract and structure evidence." };
     return { lens, decision: "selected", reason: requested ? "Selected in the confirmed audit lens scope." : "Applicable to a discovered in-scope subject." };
   });
   const selected = new Set(lensDecisions.filter(({ decision }) => decision === "selected").map(({ lens }) => lens));

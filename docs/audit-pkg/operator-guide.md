@@ -51,6 +51,39 @@ There are no provider, model, routing, quota, context-window, worker-command, or
 headless-launch settings in audit-tools. Parallelism and concrete execution
 choices belong to the host runtime.
 
+## Custom ordinary review lenses
+
+At scope confirmation, tell the host which question to investigate, where to
+start, and what each part should establish. The host records the lens in the
+current intent checkpoint. For example, inside that checkpoint's
+`lens_selection`:
+
+```json
+{
+  "include": ["behavior", "custom:maintainer-ownership"],
+  "custom": {
+    "answered_at": "<copy this checkpoint's confirmed_at>",
+    "definitions": [{
+      "lens": "custom:maintainer-ownership",
+      "questions": [{
+        "key": "route-owner",
+        "title": "Ownership of request routing",
+        "expectation": "Trace who can change the route and who supports its callers.",
+        "source_refs": [{"path": "src/routes.ts", "start_line": 10}],
+        "parts": [{"part_id": "owner", "expectation": "Name the owner and cite their declaration."}]
+      }]
+    }]
+  }
+}
+```
+
+`include` is the exact lens allowlist. Keep question keys stable and use unique
+lowercase hyphenated keys and part IDs. Each question needs at least one
+repository-relative frozen source path already admitted for this run. Line spans
+are optional, 1-based, and must fit the frozen file. An unconfigured custom
+name or an unbindable question is reported as omitted, not covered. These
+definitions do not configure conceptual design-review perspectives.
+
 ## Functional preflight and review context
 
 The first audit `next-step` emits a `functional_preflight` prompt with the exact
@@ -99,6 +132,21 @@ Use `audit-code plan` to prepare the question plan without dispatching review.
 Submit a response to an issued question with the exact `audit-code submit`
 command in its assignment. Submit validates the binding and records the result
 in the current run; a refusal does not change the ledger.
+
+For a deep conceptual review, the promoted `audit-findings.json` also retains
+`conceptual_attribution`, so candidate-to-finding links are available after
+temporary review files are removed. The issued prompt digest identifies the exact
+review context; the separate perspective instruction digest identifies the
+name and instructions for that reviewer, independent of the round. Missing
+digests in an older round mean they were not recorded. The Markdown report shows
+exclusive and shared judge-stage survivors, candidate rejections and pairwise
+overlaps. These are observed counts from this panel, not estimates of what a
+smaller panel would find. To query a subset, count distinct `finals` whose
+`perspective_ids` intersect that subset; count `judge_added` separately.
+Use comparable repeated rounds with different panels to test how much work each
+is worth. Source grounding, judge confirmation, and downstream independent
+verification remain separate: a linked question or finding is not itself credit
+for having independently verified its result.
 
 The question-based machine report records current and historical accepted
 answers, part-level coverage, gaps, disagreements and their recorded decisions,

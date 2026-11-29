@@ -128,7 +128,7 @@ export const ARTIFACT_DEPENDS_ON_MAP = {
   // structure_decomposition edge: no charter_register producer reads it.
   // Charters live in this OUTPUT artifact, never back on the checkpoint it
   // depends on, so there is no cycle.
-  // sites-pinned: tests/audit/dependency-slices.test.ts
+  // sites-pinned: tests/spec-mirror-generator-cli.test.mjs
   "charter_register.json": [
     "unit_manifest.json",
     "intent_checkpoint.json",
@@ -144,7 +144,7 @@ export const ARTIFACT_DEPENDS_ON_MAP = {
   // so the edge is declared here (sliced to consensus membership,
   // dependencySlices.ts); the register itself has no decomposition edge.
   // Deterministic: the loop assembles from the register, so re-running is idempotent.
-  // sites-pinned: tests/audit/dependency-slices.test.ts
+  // sites-pinned: tests/spec-mirror-generator-cli.test.mjs
   "charter_clarification.json": [
     "charter_register.json",
     "intent_checkpoint.json",
@@ -205,7 +205,7 @@ export const ARTIFACT_DEPENDS_ON_MAP = {
     // an unchanged file never churns finalization.
     AGENT_FEEDBACK_FILENAME,
   ],
-  "audit-findings.json": ["review_plan.json"],
+  "audit-findings.json": ["review_plan.json", "conceptual_review_adjudication.json"],
   "synthesis-narrative.json": ["audit-findings.json"],
 } satisfies DependencyMap;
 

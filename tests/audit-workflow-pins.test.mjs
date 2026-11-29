@@ -15,6 +15,8 @@ import { closeDispatchedLaneOutcomes, GATE_LANES, laneSubmissionPath, recordDisp
 import { commitFold, createFoldTransaction, recoverFoldReceipt } from "../dist/audit/cli/foldTransaction.js";
 import { foldReceiptPath } from "../dist/audit/io/foldReceiptPath.js";
 import { renderAuditReportMarkdown } from "../dist/audit/reporting/synthesis.js";
+import { runQuestionSynthesisExecutor } from "../dist/audit/orchestrator/synthesisExecutors.js";
+import { QuestionAuditFindingsReportSchema } from "../dist/shared/types/questionReviewReport.js";
 import { readSubmissionLedger } from "../dist/shared/submission/submissionLedger.js";
 import { EXECUTOR_REGISTRY } from "../dist/audit/orchestrator/executors.js";
 import { decideNextStep, findObligation, PRIORITY } from "../dist/audit/orchestrator/nextStep.js";
@@ -43,6 +45,121 @@ test("conceptual settings honor only this confirmation and disclose ignored sett
   const absent = resolveConceptualReviewSettings({});
   assert.equal(absent.conceptual_depth, "shallow");
   assert.equal(absent.ignored_review_notice, undefined);
+});
+
+test("adopted deep perspective attribution survives native report serialization and lane cleanup", async t => {
+  const root = await mkdtemp(join(tmpdir(), "audit-attribution-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const artifactsDir = join(root, "audit");
+  const bundle = { intent_checkpoint: asCheckpoint(confirmedAt), design_assessment: {} };
+  const issue = () => prepareConceptualDispatch({
+    artifactsDir, sourceRoot: root, bundle, settings: resolveConceptualReviewSettings(bundle),
+  });
+  const first = await issue();
+  const [a, b] = first.workload.pending_perspectives;
+  const all = [a, b];
+  const bindingDigests = new Map();
+  async function submit(lane, result) {
+    const binding = await readAuditReviewBinding(artifactsDir, lane.lane_id);
+    bindingDigests.set(lane.lane_id, binding.promptSha256);
+    await mkdir(dirname(lane.result_path), { recursive: true });
+    await writeFile(lane.result_path, JSON.stringify({
+      contract_version: "review-submission/v1", prompt_sha256: binding.promptSha256,
+      review: { mode: "independent", reason: "Independent-context contract fixture." }, result,
+    }));
+  }
+  const finding = (id, title) => ({ id, title, summary: title, affected_files: [{ path: "test.ts" }],
+    category: "design_simplification", lens: "architecture", severity: "low", confidence: "medium" });
+  await submit(a, { findings: [finding("DR-001", "Exclusive"), finding("DR-002", "Overlap A"), finding("DR-003", "Rejected")] });
+  await submit(b, { findings: [finding("DR-001", "Overlap B"), finding("DR-002", "Duplicate B")] });
+  const ready = await issue();
+  const manifest = JSON.parse(await readFile(ready.artifactPaths.conceptual_round_manifest, "utf8"));
+  const candidate = (lane, id, target, verification_status = "asserted") => ({
+    candidate_id: `${lane.lane_id}::${id}`, contributor_id: lane.lane_id, source_finding_id: id,
+    disposition: target ? target === "exclusive" ? "retained" : "merged" : "rejected",
+    target_final_finding_ids: target ? [target] : [], rationale: "Fixture adjudication",
+    modification_percent: 0, verification_status,
+    ...(verification_status === "judge_confirmed" ? { verification_note: "Fixture verdict." } : {}),
+  });
+  const dispositions = [candidate(a, "DR-001", "exclusive", "judge_confirmed"), candidate(a, "DR-002", "overlap"),
+    candidate(a, "DR-003"), candidate(b, "DR-001", "overlap"), candidate(b, "DR-002", "overlap")];
+  const judge = ready.workload.judge;
+  const share = (lane, percent, ids = []) => ({ contributor_id: lane.lane_id, contribution_percent: percent,
+    source_candidate_ids: ids.map(id => `${lane.lane_id}::${id}`), rationale: "Fixture share" });
+  await submit(judge, {
+    round_id: manifest.round_id,
+    findings: [finding("exclusive", "Exclusive"), finding("overlap", "Merged"), finding("judge-added", "Judge only")],
+    candidate_dispositions: dispositions,
+    final_finding_shares: [
+      { final_finding_id: "exclusive", contributors: [share(a, 100, ["DR-001"]), share(judge, 0)] },
+      { final_finding_id: "overlap", contributors: [share(a, 50, ["DR-002"]), share(b, 50, ["DR-001", "DR-002"]), share(judge, 0)] },
+      { final_finding_id: "judge-added", contributors: [share(judge, 100)] },
+    ],
+  });
+  const tx = createFoldTransaction();
+  const adopted = await handleDesignReviewBranch({ artifactsDir }, bundle, {}, tx);
+  assert.equal(adopted.action, "continue");
+  assert.equal(adopted.bundle.design_assessment.conceptual_reviewed, true);
+  const schema_version = "audit-tools/question-review/v1";
+  const identity = { schema_version, snapshot_id: "fixture", question_id: "explicit-follow-up", revision_id: "first" };
+  const source = { path: "test.ts", start_line: 1, end_line: 1 };
+  const dependency = { kind: "source", key: source.path, fingerprint: "fixture-source" };
+  const plan = { schema_version, snapshot_id: "fixture", inventory: [], questions: [{
+    ...identity,
+    lens: "architecture", inventory_item_ids: ["fixture-conceptual"], expected_outcome: "Independently check the merged claim.",
+    requested_parts: [{ part_id: "check", expectation: "Check the affected code." }],
+    source_dependencies: [dependency], evidence_dependencies: [], plan_status: "pending",
+  }], lens_decisions: [], omissions: [], signal_dispositions: [
+    { signal_id: "design-conceptual:overlap", outcome: "promoted", reason: "Send for independent verification.", question_id: "explicit-follow-up" },
+    { signal_id: "design-conceptual:judge-added", outcome: "not_promoted", reason: "No independent question." },
+  ] };
+  const submission = {
+    ...identity, assignment_id: "independent-assignment", submission_id: "independent-answer",
+    inspected_sources: [source], evidence_ids: [], limitations: [],
+    answer: { outcome: "findings", observations: [{
+      ...identity, observation_id: "verified-source", part_id: "check", kind: "source_confirmed",
+      statement: "This is the downstream reviewer's own observation.", source_refs: [source], evidence_refs: [],
+    }], parts: [{ part_id: "check", outcome: "findings", observation_ids: ["verified-source"] }], findings: [{
+      schema_version, question_id: identity.question_id, revision_id: identity.revision_id,
+      finding_id: "independent-option", kind: "design_opportunity", severity: "low", confidence: "medium",
+      claim: "Consider the proven alternative.", consequence: "It preserves the supported fixture behavior.",
+      next_step: "Compare the options.", evidence_ids: [], observation_ids: ["verified-source"], source_refs: [source],
+      verification: [],
+    }] },
+  };
+  const options = { auditRead: null, questionReview: {
+    accepted: [{ schema_version, accepted_at: confirmedAt, submission, dependency_bindings: [dependency] }],
+    evidence: [], dependenciesByQuestion: new Map([[identity.question_id, [dependency]]]),
+  } };
+  const synthesis = runQuestionSynthesisExecutor({ ...adopted.bundle, review_plan: plan }, options);
+  const saved = JSON.stringify(synthesis.updated.audit_findings);
+  // The promoted machine report needs no surviving lane/prompt files.
+  for (const lane of [...all, judge]) await rm(lane.result_path, { force: true });
+  const report = QuestionAuditFindingsReportSchema.parse(JSON.parse(saved));
+  const attribution = report.conceptual_attribution;
+  assert.equal(report.findings.length, 0, "attribution cannot promote an actionable defect");
+  assert.equal(attribution.round_id, manifest.round_id);
+  assert.deepEqual(attribution.contributors.map(row => row.prompt_sha256),
+    [...all, judge].map(row => bindingDigests.get(row.lane_id)));
+  assert.deepEqual(attribution.contributors.slice(0, 2).map(row => row.perspective),
+    manifest.perspectives.map(row => row.perspective));
+  assert.match(attribution.contributors[0].perspective_instruction_sha256, /^[a-f0-9]{64}$/);
+  assert.deepEqual(attribution.contributors.map(row => row.surviving_final_ids),
+    [["exclusive", "overlap"], ["overlap"], ["judge-added"]]);
+  assert.deepEqual(attribution.contributors[0].exclusive_final_ids, ["exclusive"]);
+  assert.deepEqual(attribution.contributors[0].judge_confirmed_final_ids, ["exclusive"]);
+  assert.deepEqual(attribution.overlaps, [{ perspective_ids: all.map(row => row.lane_id), final_finding_ids: ["overlap"] }]);
+  assert.equal(attribution.candidates.find(row => row.disposition === "rejected").title, "Rejected");
+  assert.equal(attribution.finals.find(row => row.final_finding_id === "overlap").source_candidate_ids.length, 3);
+  assert.equal(attribution.finals.find(row => row.final_finding_id === "overlap").follow_up_question_id, "explicit-follow-up");
+  const [linkedFinding] = report.question_review.findings;
+  assert.equal(linkedFinding.sources[0].finding_id, "independent-option");
+  assert.deepEqual(attribution.finals.find(row => row.final_finding_id === "overlap").linked_question_finding_ids,
+    [linkedFinding.canonical_finding_id]);
+  assert.deepEqual(attribution.finals.find(row => row.final_finding_id === "judge-added").linked_question_finding_ids, []);
+  assert.ok(attribution.finals.find(row => row.final_finding_id === "judge-added").judge_added);
+  assert.equal(renderAuditReportMarkdown(report), synthesis.updated.audit_report);
+  assert.match(synthesis.updated.audit_report, /3 judge-stage survivors, 1 judge-added/);
 });
 
 test("deep dispatch binds independent context and resumes only pending perspectives in one round", async t => {

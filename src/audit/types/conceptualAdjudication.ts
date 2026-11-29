@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/design-review-item-contract.test.ts, tests/audit/schema-contracts.test.ts, tests/audit/conceptual-adjudication.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -22,6 +22,7 @@ export const ConceptualRoundContributorSchema = z
   .object({
     contributor_id: z.string().min(1),
     perspective: z.string().min(1),
+    perspective_instruction_sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
     lane_id: z.string().min(1),
     prompt_path: z.string().min(1),
     result_path: z.string().min(1),
@@ -208,6 +209,8 @@ export interface ConceptualReviewContributor {
   contributor_id: string;
   role: "perspective" | "judge";
   perspective?: string;
+  perspective_instruction_sha256?: string;
+  prompt_sha256?: string;
   lane_id: string;
   prompt_path: string;
   result_path: string;
@@ -219,6 +222,8 @@ export interface ConceptualReviewAdjudication {
   round_id: string;
   contributors: ConceptualReviewContributor[];
   candidate_dispositions: ConceptualJudgeSubmission["candidate_dispositions"];
+  candidate_titles?: Record<string, string>;
+  final_titles?: Record<string, string>;
   final_finding_shares: ConceptualJudgeSubmission["final_finding_shares"];
   /**
    * CANDIDATE-scoped counts, DERIVED by `buildConceptualReviewAdjudication` and
@@ -426,6 +431,7 @@ export function buildConceptualReviewAdjudication(params: {
   perspectiveFindings: ReadonlyMap<string, readonly Finding[]>;
   submission: unknown;
   generatedAt: string;
+  promptDigests?: ReadonlyMap<string, string>;
 }): ConceptualReviewAdjudication {
   const manifest = ConceptualReviewRoundManifestSchema.parse(params.manifest);
   refuseSuppliedToolVerdict(params.submission);
@@ -449,7 +455,7 @@ export function buildConceptualReviewAdjudication(params: {
 
   const expectedCandidates = new Map<
     string,
-    { contributorId: string; findingId: string }
+    { contributorId: string; findingId: string; title: string }
   >();
   for (const contributor of manifest.perspectives) {
     const findings = params.perspectiveFindings.get(contributor.contributor_id);
@@ -468,6 +474,7 @@ export function buildConceptualReviewAdjudication(params: {
       expectedCandidates.set(id, {
         contributorId: contributor.contributor_id,
         findingId: finding.id,
+        title: finding.title,
       });
     }
   }
@@ -631,6 +638,8 @@ export function buildConceptualReviewAdjudication(params: {
         contributor_id: contributor.contributor_id,
         role: "perspective" as const,
         perspective: contributor.perspective,
+        ...(contributor.perspective_instruction_sha256 ? { perspective_instruction_sha256: contributor.perspective_instruction_sha256 } : {}),
+        ...(params.promptDigests?.has(contributor.lane_id) ? { prompt_sha256: params.promptDigests.get(contributor.lane_id)! } : {}),
         lane_id: contributor.lane_id,
         prompt_path: contributor.prompt_path,
         result_path: contributor.result_path,
@@ -638,12 +647,15 @@ export function buildConceptualReviewAdjudication(params: {
       {
         contributor_id: manifest.judge.contributor_id,
         role: "judge",
+        ...(params.promptDigests?.has(manifest.judge.lane_id) ? { prompt_sha256: params.promptDigests.get(manifest.judge.lane_id)! } : {}),
         lane_id: manifest.judge.lane_id,
         prompt_path: manifest.judge.prompt_path,
         result_path: manifest.judge.result_path,
       },
     ],
     candidate_dispositions: submission.candidate_dispositions,
+    candidate_titles: Object.fromEntries([...expectedCandidates].map(([id, value]) => [id, value.title])),
+    final_titles: Object.fromEntries(submission.findings.map(finding => [finding.id, finding.title])),
     final_finding_shares: submission.final_finding_shares,
     candidate_disposition_breakdown: countBy(
       submission.candidate_dispositions,

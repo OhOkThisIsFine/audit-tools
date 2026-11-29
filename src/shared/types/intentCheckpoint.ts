@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/n-r04-intent-checkpoint.test.ts, tests/audit/intent-checkpoint-gate.test.ts
+// sites-pinned: tests/audit-smoke.test.mjs, tests/review-evidence.test.mjs
 import { z } from "zod";
 import { ConceptualPerspectiveSelectionSchema } from "./conceptualPerspective.js";
 import { FileDispositionStatusSchema } from "./disposition.js";
@@ -6,6 +6,41 @@ import { CeilingSchema } from "./charter.js";
 import { CLOSING_ACTIONS } from "./closingActions.js";
 import { readOptionalJsonFile } from "../io/json.js";
 import { isRecord } from "../validation/basic.js";
+import { CustomReviewLensSchema, ReviewSourceRefSchema } from "./reviewQuestion.js";
+
+const customSlug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+const customQuestionText = z.string().trim().min(1);
+const CustomLensQuestionSchema = z.strictObject({
+  key: customSlug,
+  title: customQuestionText,
+  expectation: customQuestionText,
+  source_refs: z.array(ReviewSourceRefSchema).min(1),
+  parts: z.array(z.strictObject({ part_id: customSlug, expectation: customQuestionText })).min(1),
+}).refine(q => new Set(q.parts.map(p => p.part_id)).size === q.parts.length,
+  { path: ["parts"], message: "Custom question part IDs must be unique." });
+
+const CustomLensDefinitionSchema = z.strictObject({
+  lens: CustomReviewLensSchema,
+  questions: z.array(CustomLensQuestionSchema).min(1),
+}).refine(d => new Set(d.questions.map(q => q.key)).size === d.questions.length,
+  { path: ["questions"], message: "Custom question keys must be unique within a lens." });
+
+export const CustomLensSelectionSchema = z.strictObject({
+  answered_at: z.string().min(1),
+  definitions: z.array(CustomLensDefinitionSchema).min(1),
+}).refine(c => new Set(c.definitions.map(d => d.lens)).size === c.definitions.length,
+  { path: ["definitions"], message: "Custom lens IDs must be unique." });
+
+export function isCustomLensConfirmationCurrent(answeredAt: unknown, confirmedAt: unknown): boolean {
+  return typeof answeredAt === "string" && answeredAt.length > 0 && answeredAt === confirmedAt;
+}
+
+/** Hash the binding's meaning, not the wall-clock stamp used to express it. */
+export function projectLensSelectionBinding(selection: unknown, confirmedAt: unknown): unknown {
+  if (!isRecord(selection) || !isRecord(selection.custom)) return selection;
+  const { answered_at, ...definition } = selection.custom;
+  return { ...selection, custom: { ...definition, current: isCustomLensConfirmationCurrent(answered_at, confirmedAt) } };
+}
 
 /**
  * Remediate-only finding filters. One schema for the confirmed checkpoint and
@@ -142,6 +177,7 @@ export const IntentCheckpointSchema = z
         include: z.array(z.string()).optional(),
         exclude: z.array(z.string()).optional(),
         omission_reasons: z.record(z.string(), z.string()).optional(),
+        custom: CustomLensSelectionSchema.optional(),
       })
       .strict()
       .optional(),

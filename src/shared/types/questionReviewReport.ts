@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/question-report.test.ts, tests/remediate/intake-mixed-audit-provenance.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
 import { z } from "zod";
 import { AuditFindingsReportSchema, type Finding } from "./finding.js";
 import { confidenceRank, severityRank } from "./lens.js";
@@ -6,6 +6,7 @@ import { hashContent } from "../hash.js";
 import { uniqueSorted } from "../compareCodeUnits.js";
 import { countBy } from "../countBy.js";
 import { stableStringify } from "../stableStringify.js";
+import { ConceptualAttributionSchema } from "./conceptualAttribution.js";
 import {
   REVIEW_QUESTION_CONTRACT_VERSION,
   ReviewAcceptedAnswerSchema,
@@ -86,7 +87,7 @@ export const QuestionReviewReportSchema = z.strictObject({
 export type QuestionReviewReport = z.infer<typeof QuestionReviewReportSchema>;
 export type ReviewQuestionReport = QuestionReviewReport;
 
-// sites-pinned: tests/audit/question-report.test.ts, tests/remediate/intake-finding-selection.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
 type FindingRow = QuestionReviewReport["findings"][number];
 type Submission = ReviewAcceptedAnswer["submission"];
 type Answer = Submission["answer"];
@@ -159,6 +160,7 @@ export const QuestionAuditFindingsReportSchema = z.intersection(
   z.object({
     contract_version: z.literal(QUESTION_AUDIT_FINDINGS_CONTRACT_VERSION),
     question_review: QuestionReviewReportSchema,
+    conceptual_attribution: ConceptualAttributionSchema.optional(),
   }),
 ).superRefine((report, ctx) => {
   const { findings } = report.question_review;

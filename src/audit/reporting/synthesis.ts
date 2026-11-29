@@ -1,5 +1,5 @@
 import type { SystemicChallengeRegister } from "../types/systemicChallenge.js";
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: tests/audit-smoke.test.mjs, tests/audit-workflow-pins.test.mjs
 import type { Finding } from "../types.js";
 import type { AuditScopeManifest } from "../types/auditScope.js";
 import type {
@@ -8,6 +8,7 @@ import type {
   SubmissionLedgerEvent,
 } from "audit-tools/shared";
 import type { ConceptualReviewAdjudication } from "../types/conceptualAdjudication.js";
+import type { ConceptualAttribution } from "../../shared/types/conceptualAttribution.js";
 import {
   degradedAnalyzerEntries,
   type AnalyzerCapabilityRecord,
@@ -73,6 +74,7 @@ type CriticalBarCarrier = {
 /** Fields consumed by the canonical and legacy Markdown report renderers. */
 export interface RenderableAuditReport {
   question_review?: QuestionReviewReport;
+  conceptual_attribution?: ConceptualAttribution;
   summary: AuditReportSummary;
   findings: SharedFinding[];
   work_blocks: WorkBlock[];
@@ -1186,6 +1188,23 @@ function renderQuestionReport(report: RenderableAuditReport, review: QuestionRev
     "Coverage tracks accepted answers to planned questions. Source references and evidence are checked, but the reported inspection is not independently observed.",
     `Actionable confirmed defects: ${report.findings.length}. Repair work blocks: ${report.work_blocks.length}.`,
   ];
+  const attribution = report.conceptual_attribution;
+  if (attribution) {
+    const judgeAdded = attribution.finals.filter(row => row.judge_added).length;
+    lines.push("", "## Conceptual review attribution", "",
+      `Round \`${attribution.round_id}\`: ${attribution.finals.length} judge-stage survivors, ${judgeAdded} judge-added.`,
+      "Exclusive means exactly one perspective supplied a linked candidate in this run. Shared means at least two did. These are observed overlaps, not what a different reviewer subset or judge would have found. Judge confirmation describes the recorded judge verdict, not independent proof.", "");
+    for (const row of attribution.contributors) {
+      if (row.role !== "perspective") continue;
+      lines.push(`- **${row.perspective ?? row.contributor_id}**: ${row.candidates} submitted, ${row.rejected} rejected, ${row.surviving_final_ids.length} surviving (${row.exclusive_final_ids.length} exclusive, ${row.shared_final_ids.length} shared; ${row.judge_confirmed_final_ids.length} with a candidate marked judge-confirmed).`);
+    }
+    if (attribution.overlaps.length) {
+      const names = new Map(attribution.contributors.map(row => [row.contributor_id, row.perspective ?? row.contributor_id]));
+      lines.push("", "Observed pairwise overlaps:");
+      for (const pair of attribution.overlaps) lines.push(`- ${pair.perspective_ids.map(id => names.get(id) ?? id).join(" + ")}: ${pair.final_finding_ids.length}.`);
+    }
+    lines.push("", "See `audit-findings.json → conceptual_attribution` for bound prompt digests, individual candidate decisions, survivors, and exact follow-up links. Follow-up links are not independent reviewer credit.");
+  }
   if (report.executive_summary?.trim() || report.themes?.length || report.top_risks?.length) {
     lines.push("", "## Narrative (does not change coverage or findings)", "");
     if (report.executive_summary?.trim()) lines.push(report.executive_summary.trim());

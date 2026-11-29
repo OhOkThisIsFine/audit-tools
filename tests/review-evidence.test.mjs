@@ -328,6 +328,63 @@ test("shared entrypoints retain distinct flow evidence and explicitly chosen len
   assert.deepEqual(idsFor(mail),["mail"]);
 });
 
+test("native custom declarations respect delta scope and confirmation; programmatic declarations still work", async () => {
+  const { buildReviewQuestionPlan } = await load("audit/orchestrator/questionPlanning.js");
+  const hash = "a".repeat(64);
+  const lens = "custom:ownership";
+  const source_refs = [{path:"a.ts",start_line:2},{path:"b.ts",start_line:1}];
+  const draft = {key:"owner",title:"Ownership",expectation:"Identify who owns the workflow",source_refs,
+    parts:[{part_id:"owner",expectation:"Identify the owner"}]};
+  const files = source_refs.map(({path})=>({path,hash,status:"included"}));
+  const checkpoint = {confirmed_at:"confirmed",lens_selection:{include:[lens],
+    custom:{answered_at:"confirmed",definitions:[{lens,questions:[draft]}]}}};
+  const bundle = {intent_checkpoint:checkpoint,repo_manifest:{files},file_disposition:{files}};
+  const opts = {snapshotId:"frozen",declaredLineCounts:{"a.ts":3,"b.ts":3}};
+  const full = buildReviewQuestionPlan(bundle,opts);
+  assert.equal(full.questions.length,1);
+  const delta = buildReviewQuestionPlan(bundle,{...opts,scope:{mode:"delta",seed_files:["a.ts"],expanded_files:[]}});
+  assert.equal(delta.questions.length,0);
+  assert.match(delta.omissions.find(({surface_id})=>surface_id===lens+":owner").reason,/b\.ts:1: Outside the confirmed changed scope/);
+  assert.ok(delta.omissions.every(({source_refs})=>source_refs.every(({path})=>path!=="b.ts")));
+
+  const stale = structuredClone(bundle);
+  stale.intent_checkpoint.confirmed_at = "new confirmation";
+  const stalePlan = buildReviewQuestionPlan(stale,opts);
+  assert.equal(stalePlan.questions.length,0);
+  assert.match(stalePlan.lens_decisions.find(row=>row.lens===lens).reason,/not confirmed for this run/);
+  const { hashArtifactValue } = await load("shared/artifactFreshness.js");
+  const { normalizeCheckpointForms } = await load("audit/orchestrator/intentCheckpointGate.js");
+  const reconfirmed = structuredClone(stale.intent_checkpoint);
+  reconfirmed.lens_selection.custom.answered_at = reconfirmed.confirmed_at;
+  const hashIntent = value => hashArtifactValue("intent_checkpoint.json", value);
+  assert.notEqual(hashIntent(checkpoint),hashIntent(stale.intent_checkpoint));
+  assert.notEqual(normalizeCheckpointForms(checkpoint).structured,normalizeCheckpointForms(stale.intent_checkpoint).structured);
+  assert.equal(hashIntent(checkpoint),hashIntent(reconfirmed));
+  assert.deepEqual(normalizeCheckpointForms(checkpoint),normalizeCheckpointForms(reconfirmed));
+  assert.deepEqual(buildReviewQuestionPlan({...bundle,intent_checkpoint:reconfirmed},opts).questions,full.questions);
+
+  const invalid = structuredClone(bundle);
+  invalid.intent_checkpoint.lens_selection.include.push("custom:unconfigured");
+  invalid.intent_checkpoint.lens_selection.custom.definitions[0].questions.push(
+    {...draft,key:"outside-file",source_refs:[{path:"not-in-manifest.ts"}]},
+    {...draft,key:"outside-line",source_refs:[{path:"a.ts",start_line:99}]},
+  );
+  const partial = buildReviewQuestionPlan(invalid,opts);
+  assert.equal(partial.questions.length,1);
+  assert.equal(partial.lens_decisions.find(row=>row.lens==="custom:unconfigured").decision,"not_applicable");
+  assert.match(partial.omissions.find(row=>row.surface_id==="custom:unconfigured").reason,/No definition/);
+  assert.match(partial.omissions.find(row=>row.surface_id===lens+":outside-file").reason,/not-in-manifest\.ts/);
+  assert.match(partial.omissions.find(row=>row.surface_id===lens+":outside-line").reason,/Anchor line 99 exceeds/);
+
+  const programmatic = structuredClone(bundle);
+  delete programmatic.intent_checkpoint.lens_selection.custom;
+  const originalAPI = buildReviewQuestionPlan(programmatic,{
+    snapshotId:"frozen",declaredQuestions:[{...draft,lens,kind:"invariant"}],
+  });
+  assert.equal(originalAPI.questions.length,1);
+  assert.equal(originalAPI.omissions.some(({surface_id})=>surface_id===lens),false);
+});
+
 test("a file-level call does not attach an exact metric to an unrelated entry operation", async () => {
   const { buildReviewQuestionPlan } = await load("audit/orchestrator/questionPlanning.js");
   const paths = ["src/entry.js", "src/helpers.js"];

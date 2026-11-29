@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/next-step-helpers.test.ts, tests/audit/charter-emit-order.test.ts, tests/audit/executor-registry-sync.test.ts, tests/audit/pipeline-integration.test.ts, tests/audit/source-read-only-executors.test.ts
+// sites-pinned: tests/audit-smoke.test.mjs
 import { readAnalyzerCoverageGaps } from "./analyzerCalibration.js";
 import { readQuestionReportCharterOptions, type ArtifactBundle } from "../io/artifacts.js";
 import { EXECUTOR_REGISTRY } from "./executors.js";
@@ -192,7 +192,7 @@ export const EXECUTOR_RUNNERS: Record<string, AuditExecutorRunner> = {
           ? `delta since ${plannedScope.since}: ${plannedScope.seed_files.length} changed + ${plannedScope.expanded_files.length} neighbors; full audit advised before release`
           : "full audit scope",
     });
-    const result = buildQuestionPlanArtifacts(bundle, plannedScope);
+    const result = await buildQuestionPlanArtifacts(bundle, plannedScope, root);
     await addConfigurationStartingSources(result.updated, root);
     return result;
   },

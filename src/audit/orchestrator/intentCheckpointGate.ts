@@ -39,6 +39,7 @@
 import { hashContent, stableStringify } from 'audit-tools/shared';
 import { DESIGN_REVIEW_PROVENANCE_FIELDS } from 'audit-tools/shared';
 import type { IntentCheckpoint } from 'audit-tools/shared';
+import { projectLensSelectionBinding } from '../../shared/types/intentCheckpoint.js';
 
 /**
  * Deterministic normalization config. Bumping any field bumps `gate_version` and
@@ -71,7 +72,8 @@ export interface NormalizeConfig {
  * reinterpretation, not provenance).
  */
 export const DEFAULT_NORMALIZE_CONFIG: NormalizeConfig = {
-  version: 'intent-checkpoint-normalize/v5',
+  // sites-pinned: tests/review-evidence.test.mjs
+  version: 'intent-checkpoint-normalize/v6',
   structuredFields: [
     'schema_version',
     'excluded_scope',
@@ -161,7 +163,9 @@ function projectFields(
           ? value.trim()
           : field === 'design_review'
             ? stripDesignReviewProvenance(value)
-            : value;
+            : field === 'lens_selection'
+              ? projectLensSelectionBinding(value, checkpoint.confirmed_at)
+              : value;
     }
   }
   return stableStringify(projection);

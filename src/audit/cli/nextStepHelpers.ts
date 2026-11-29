@@ -1252,12 +1252,24 @@ async function consumeConceptualSubmission(
     const quarantinePath = await quarantineMisshapedSubmission(artifactsDir, incoming.path, lane, error.message, delivery);
     return { status: "quarantined", quarantinePath, lane, reason: error.message };
   }
+  // sites-pinned: tests/audit-workflow-pins.test.mjs
+  // Copy digests from tool-issued bindings, not from judge data. An input IO or
+  // authority problem is not a reason to quarantine an already decoded result.
+  const promptDigests = new Map(await Promise.all([...manifest.perspectives, manifest.judge].map(async lane => {
+    const binding = await readAuditReviewBinding(artifactsDir, lane.lane_id);
+    if (!binding || binding.requirement !== "independent" || binding.semanticInputRevision !== currentInputRevision ||
+        relative(binding.promptPath, lane.prompt_path) !== "") {
+      throw new Error(`Conceptual attribution cannot bind the issued prompt for ${lane.lane_id}.`);
+    }
+    return [lane.lane_id, binding.promptSha256] as const;
+  })));
   try {
     const adjudication = buildConceptualReviewAdjudication({
       manifest,
       perspectiveFindings,
       submission: parsed.data,
       generatedAt: new Date().toISOString(),
+      promptDigests,
     });
     const refusals = await readTrailingSubmissionRefusals(
       artifactsDir,

@@ -1045,6 +1045,30 @@
         "src/shared/loopCorePaths.ts": "0d51fe5fbea3a30f0a781b772b486badba5f701a"
       }
     },
+    "eb60cd3c1af114d2": {
+      "reviewed_by": "self05724_outside,self05724_q03",
+      "attester_class": "agent",
+      "checked": "Independent source checks of confirmation binding and frozen source anchors, actual custom ordinary planning/admission/report on the CLI, accepted conceptual adjudication and prompt binding, exact downstream canonical links and generated mirror. Fully integrated source builds, lints and passes all 117 contract tests.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "e1721dab0e5f34cae3b7e773f27246131723dfa8",
+        "ran_at": "2026-11-29T02:32:47.693Z"
+      },
+      "attested_at": "2026-11-29T02:33:14.611Z",
+      "vouches": {
+        "src/audit/cli/conceptualDispatch.ts": "876be6d6228f124704045c19cc19ab7cb6cc2a3b",
+        "src/audit/cli/confirmIntentStep.ts": "f00f5a20de4bc677d586ffe1774777c41e2d5f38",
+        "src/audit/cli/nextStepHelpers.ts": "d0176f580db3fc4a281319ab31560d0495ee57ab",
+        "src/audit/orchestrator/dependencyMap.ts": "d9a06bf35871db67f13387e0f5f108ecc0287e74",
+        "src/audit/orchestrator/executorRunners.ts": "51c1e3e968ab1f2cd4896c24cb4b6cb7978f13a6",
+        "src/audit/orchestrator/intentCheckpointGate.ts": "900917c901361c4a097cbf3b8c19d1d442bb6f66",
+        "src/audit/orchestrator/questionPlanExecutor.ts": "09aa5a28ae8caeea8d290a1060ecffae05b70bc8",
+        "src/audit/orchestrator/questionPlanning.ts": "d4c396123526da57a2f0a541ed463d4471182728",
+        "src/audit/orchestrator/synthesisExecutors.ts": "297d7827607253369d5bbf4b362b3d9b399cc7ca"
+      }
+    },
     "f20b857654eebefb": {
       "reviewed_by": "claude-opus-5-5 session 48f746a3 (orchestrator) + four simplify reviewer subagents (reuse, simplification, efficiency, altitude)",
       "attester_class": "agent",
@@ -1119,10 +1143,10 @@
       "review": "380a3e547fdf760b"
     },
     "src/audit/cli/conceptualDispatch.ts": {
-      "review": "004f203675a609b6"
+      "review": "eb60cd3c1af114d2"
     },
     "src/audit/cli/confirmIntentStep.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "eb60cd3c1af114d2"
     },
     "src/audit/cli/dispatch/hostHandoff.ts": {
       "review": "ada1fcbe3ebf166f"
@@ -1146,7 +1170,7 @@
       "review": "004f203675a609b6"
     },
     "src/audit/cli/nextStepHelpers.ts": {
-      "review": "ada1fcbe3ebf166f"
+      "review": "eb60cd3c1af114d2"
     },
     "src/audit/cli/prompts.ts": {
       "review": "a712756e4b77a26a"
@@ -1221,7 +1245,7 @@
       "baseline": "7b79934e86baf378"
     },
     "src/audit/orchestrator/dependencyMap.ts": {
-      "review": "d9632808536dd1ea"
+      "review": "eb60cd3c1af114d2"
     },
     "src/audit/orchestrator/dependencySlices.ts": {
       "review": "d9632808536dd1ea"
@@ -1245,7 +1269,7 @@
       "review": "ada1fcbe3ebf166f"
     },
     "src/audit/orchestrator/executorRunners.ts": {
-      "review": "a712756e4b77a26a"
+      "review": "eb60cd3c1af114d2"
     },
     "src/audit/orchestrator/executors.ts": {
       "review": "ada1fcbe3ebf166f"
@@ -1278,7 +1302,7 @@
       "review": "d9e2661ac6e501dd"
     },
     "src/audit/orchestrator/intentCheckpointGate.ts": {
-      "review": "f20b857654eebefb"
+      "review": "eb60cd3c1af114d2"
     },
     "src/audit/orchestrator/intentEquivalenceExecutor.ts": {
       "review": "f20b857654eebefb"
@@ -1311,10 +1335,10 @@
       "review": "05f8b80e6a4a4b67"
     },
     "src/audit/orchestrator/questionPlanExecutor.ts": {
-      "review": "e36223304299f9c6"
+      "review": "eb60cd3c1af114d2"
     },
     "src/audit/orchestrator/questionPlanning.ts": {
-      "review": "ada1fcbe3ebf166f"
+      "review": "eb60cd3c1af114d2"
     },
     "src/audit/orchestrator/requeueUtils.ts": {
       "review": "aca87556da5ba611"
@@ -1350,7 +1374,7 @@
       "review": "05f8b80e6a4a4b67"
     },
     "src/audit/orchestrator/synthesisExecutors.ts": {
-      "review": "004f203675a609b6"
+      "review": "eb60cd3c1af114d2"
     },
     "src/audit/orchestrator/systemicChallengeExecutor.ts": {
       "review": "004f203675a609b6"

@@ -53,6 +53,6 @@ See the [dependency rules and notes](dependency-map.md). Phase headings group ro
 | Artifact | Depends on |
 |---|---|
 | `audit-report.md` | `review_plan.json`, `repo_manifest.json`, `file_disposition.json`, `unit_manifest.json`, `surface_manifest.json`, `critical_flows.json`, `design_assessment.json`, `conceptual_review_adjudication.json`, `structure_decomposition.json`, `charter_register.json`, `charter_clarification.json`, `systemic_challenge.json`, `syntax_resolution_status.json`, `external_analyzer_results.json`, `agent-feedback.jsonl` |
-| `audit-findings.json` | `review_plan.json` |
+| `audit-findings.json` | `review_plan.json`, `conceptual_review_adjudication.json` |
 | `synthesis-narrative.json` | `audit-findings.json` |
 <!-- END GENERATED spec-mirror dependency-map#phase-4 -->

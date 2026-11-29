@@ -17,10 +17,8 @@ export const OUTSIDE_IN_PERSPECTIVE_NAME = "Novelty-seeker";
  * ORDER CARRIES NO MEANING. This list used to be documented as "ordered
  * most-to-least commonly useful", and the fan-out took the first N — which made
  * the last entries unreachable at any narrowed count. That ranking was never
- * measured: findings record a `lens`, never the perspective that produced them,
- * so nothing in this repo can say which reviewer contributes what. The claim was
- * removed rather than re-stated (owner, 2026-08-30), and per-perspective
- * attribution is the work that would let a future ordering be earned.
+ * measured. The native report now retains observed per-perspective attribution,
+ * but this does not establish what an alternative panel would have found.
  */
 export const CONCEPTUAL_PERSPECTIVES: readonly ConceptualPerspective[] = [
   {

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/intent-checkpoint.test.ts
+// sites-pinned: tests/audit-smoke.test.mjs
 import { IntentCheckpointSchema, FileDispositionStatusSchema } from "audit-tools/shared";
 import { BUILT_IN_REVIEW_LENSES } from "../../shared/types/reviewQuestion.js";
 import { REVIEW_LENS_PLAYBOOKS } from "../orchestrator/reviewLensPlaybooks.js";
@@ -348,6 +348,11 @@ export function renderConfirmIntentPrompt(
     "  Leave out `lens_selection` when the operator wants the planner to choose applicable lenses.",
     "- Lens IDs are the seven above or `custom:<slug>`. Reconfirm archived or invalid IDs instead of silently translating them.",
     "  A custom name alone does not establish a reviewable question or grant access to files.",
+    "- For an operator-approved custom ordinary lens, include its ID in the exact `lens_selection.include` list and add `lens_selection.custom`:",
+    '  `{"answered_at":"<same as confirmed_at>","definitions":[{"lens":"custom:example","questions":[{"key":"stable-question","title":"What to review","expectation":"What outcome to establish","source_refs":[{"path":"src/example.ts","start_line":1}],"parts":[{"part_id":"outcome","expectation":"Trace the expected outcome."}]}]}]}`',
+    "  Use unique lowercase hyphenated question keys and part IDs. Each question needs at least one admitted source path;",
+    "  positive line spans are optional and must fit the frozen source. Do not invent files or bindings.",
+    "  This defines ordinary review questions, not conceptual design-review perspectives.",
     "- `design_review.answered_at` MUST repeat this run's `confirmed_at` verbatim.",
     "  These dials are answered **per run** — the tool honors them only for the",
     "  confirmation that supplied them, so the next audit asks again rather than",

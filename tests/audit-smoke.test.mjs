@@ -109,6 +109,12 @@ test("saved question replies resume through fresh CLI invocations and both audit
       assert.equal(expectedAnswerIds,undefined,"Saved fixture replies should not be reissued");
       const {work_items}=JSON.parse(await readFile(step.artifact_paths.host_workload,"utf8"));
       assert.ok(work_items.length>=2,"Expected multiple fixture review assignments");
+      const custom = work_items.filter(({binding}) => binding.question.lens === "custom:calculation");
+      assert.equal(custom.length, 1, "Only the fully bound custom question should be issued");
+      assert.deepEqual(custom[0].binding.question.requested_parts.map(({part_id}) => part_id), ["arithmetic", "caller"]);
+      assert.deepEqual(custom[0].binding.assignment.suggested_sources[0], {
+        path:"src/value.ts",start_line:1,end_line:1,
+      });
       const answerFor = ({binding:{question,assignment}},i) => {
         const sources = assignment.suggested_sources.map(ref=>({start_line:1,...ref}));
         return {
@@ -248,9 +254,29 @@ syncBuiltinESMExports();`);
     }else if(step.step_kind==="synthesis_narrative"){
       await put(step.artifact_paths.synthesis_narrative_results,{themes:[],top_risks:[],executive_summary:"Fixture source was reviewed."});
     }else if(step.step_kind==="confirm_intent"){
-      await put(step.artifact_paths.intent_checkpoint,{
-        schema_version:"intent-checkpoint/v1",confirmed_at:new Date().toISOString(),confirmed_by:"host",scope_summary:"Two source fixture files",intent_summary:"full-audit"
+      const confirmedAt = new Date().toISOString();
+      assert.match(prompt, /lens_selection\.custom/);
+      const question = (key, source_refs) => ({
+        key,title:"Inspect the calculation boundary",expectation:"Verify what input reaches the total function.",
+        source_refs,parts:[
+          {part_id:"arithmetic",expectation:"Identify the arithmetic performed."},
+          {part_id:"caller",expectation:"Identify an observed consumer."},
+        ],
       });
+      const checkpoint = {
+        schema_version:"intent-checkpoint/v1",confirmed_at:confirmedAt,confirmed_by:"host",scope_summary:"Two source fixture files",intent_summary:"full-audit",
+        lens_selection:{
+          include:["behavior","security","architecture","performance","operability","config_deployment","tests","custom:calculation"],
+          custom:{answered_at:confirmedAt,definitions:[{lens:"custom:calculation",questions:[
+            question("valid",[{path:"src/value.ts",start_line:1,end_line:1}]),
+          ]}]},
+        },
+      };
+      const invalid = structuredClone(checkpoint);
+      invalid.lens_selection.custom.definitions[0].questions[0].source_refs[0].path = "../outside.ts";
+      await put(step.artifact_paths.intent_checkpoint, invalid);
+      await assert.rejects(next, /Correct the custom lens definition.*lens_selection\.custom\.definitions\.0\.questions\.0\.source_refs\.0\.path/s);
+      await put(step.artifact_paths.intent_checkpoint, checkpoint);
     }else if(step.step_kind==="present_report"){
       assert.equal(step.status,"complete");
       assert.ok(expectedAnswerIds);
@@ -258,6 +284,9 @@ syncBuiltinESMExports();`);
       assert.equal(machine.contract_version,"audit-tools/audit-findings/v2");
       assert.equal(machine.question_review.completion,"complete");
       assert.deepEqual(machine.question_review.accepted.map(({submission})=>submission.submission_id).sort(),[...expectedAnswerIds].sort());
+      const { lens_decisions, questions } = machine.question_review;
+      assert.equal(lens_decisions.find(({lens}) => lens === "custom:calculation")?.decision, "selected");
+      assert.equal(questions.filter(({lens}) => lens === "custom:calculation").length, 1);
       const markdown=await readFile(step.artifact_paths.final_report,"utf8");
       assert.match(markdown,/Coverage: \*\*complete\*\*/);
       assert.ok(markdown.includes(machine.question_review.snapshot_id));

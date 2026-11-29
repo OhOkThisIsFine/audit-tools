@@ -1,13 +1,14 @@
 import { admittedFileCoverage, extendFullFileReview } from "../orchestrator/fullFileReview.js";
 import { reviewSourceScope } from "../orchestrator/reviewSourceScope.js";
 import { assertNoPendingFoldReceipt } from "./foldReceiptPath.js";
-// sites-pinned: tests/audit/producer-contract-boundaries.test.ts, tests/audit/io-remediation.test.ts, tests/audit/seam-atomic-promote-findings.test.ts
+// sites-pinned: tests/audit-smoke.test.mjs
 import { z, type ZodTypeAny } from "zod";
 import { cp, lstat, mkdir, readFile, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { errorMessage } from "../../shared/io/json.js";
 import { hashContent } from "../../shared/hash.js";
 import { hashArtifactValue } from "../../shared/artifactFreshness.js";
+import { CustomLensSelectionSchema } from "../../shared/types/intentCheckpoint.js";
 import { GraphBundleSchema } from "audit-tools/shared";
 import { RepoManifestSchema } from "../types.js";
 import { buildReviewerGraph } from "../cli/reviewGraphCommand.js";
@@ -363,6 +364,14 @@ export function getArtifactValue(
 
 function assertIntentCheckpointVersion(checkpoint: IntentCheckpoint | undefined): void {
   throwOnSchemaVersionMismatch(checkpoint, ARTIFACT_DEFINITIONS.intent_checkpoint.fileName, "intent-checkpoint/v1");
+  const definitions = checkpoint?.lens_selection?.custom;
+  if (definitions === undefined) return;
+  const parsed = CustomLensSelectionSchema.safeParse(definitions);
+  if (!parsed.success) {
+    const details = parsed.error.issues.map(({ path, message }) =>
+      `lens_selection.custom${path.length ? "." + path.join(".") : ""}: ${message}`);
+    throw new Error(`Correct the custom lens definition in intent_checkpoint.json before continuing: ${details.join("; ")}`);
+  }
 }
 
 export async function loadArtifactBundle(

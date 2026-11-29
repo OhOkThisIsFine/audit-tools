@@ -6,6 +6,8 @@ import { INDEPENDENT_CONTEXT, renderFanoutExecutionLines } from "../../shared/pr
 // sites-pinned: tests/audit-workflow-pins.test.mjs
 import {
   isFileMissingError,
+  hashContent,
+  stableStringify,
   type DesignReviewBinding,
   type IntentCheckpoint,
   readTrailingSubmissionRefusals,
@@ -563,6 +565,7 @@ export async function prepareConceptualDispatch(opts: {
   ]);
   const perspectiveFiles: Array<{
     name: string;
+    instructionSha256: string;
     lane: string;
     promptFilename: string;
     promptText: string;
@@ -571,6 +574,7 @@ export async function prepareConceptualDispatch(opts: {
     const lane = conceptualPerspectiveLane(i + 1, roundToken);
     return {
       name: p.name,
+      instructionSha256: hashContent(stableStringify(p)),
       lane,
       promptFilename: `design-review-conceptual-p${i + 1}-prompt.md`,
       promptText: perspectiveTexts[i]!,
@@ -670,6 +674,7 @@ export async function prepareConceptualDispatch(opts: {
     perspectives: perspectivePrompts.map((perspective) => ({
       contributor_id: perspective.lane,
       perspective: perspective.name,
+      perspective_instruction_sha256: perspective.instructionSha256,
       lane_id: perspective.lane,
       prompt_path: perspective.promptPath,
       result_path: perspective.resultsPath,
