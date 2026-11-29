@@ -601,6 +601,21 @@ export async function prepareConceptualDispatch(opts: {
     { runId: AUDIT_GATE_SUBMISSION_SCOPE },
   );
 
+  const pending: Array<{ ordinal: number; diagnostic: string }> = [];
+  for (const [i, f] of perspectiveFiles.entries()) {
+    const result = await inspectPerspective(artifactsDir, f.lane, f.resultsPath, semanticInputRevision);
+    if (result.status === "delivered") continue;
+    const diagnostic = result.status === "malformed"
+      ? `malformed result: ${result.reason}. Correct and resubmit to the same result path`
+      : result.status === "unavailable"
+        ? "declared unavailable; retry only if independent review is available"
+        : perspectiveRefusals.has(laneSubmissionId(f.lane))
+          ? "previous result rejected; correct it and resubmit to the same result path"
+          : "result not received";
+    pending.push({ ordinal: i + 1, diagnostic });
+  }
+  const judgeReady = pending.length === 0;
+
   const laneSpecs: FanoutLaneSpec[] = [
     ...perspectiveFiles.map((f) => ({
       id: f.lane,
@@ -629,6 +644,7 @@ export async function prepareConceptualDispatch(opts: {
       contextPaths,
       generatedContext: deepContext,
       promptText: judgePromptText,
+      deferred: !judgeReady,
     },
   ];
   await closePriorRound(roundToken);
@@ -669,23 +685,7 @@ export async function prepareConceptualDispatch(opts: {
   // Work (both structured and rendered) narrows on resume; access and the
   // manifest retain the full, stable bindings for this round, including the
   // landed perspective submissions the judge still needs to read.
-  const pendingPerspectives: Array<{
-    ordinal: number;
-    f: (typeof perspectivePrompts)[number];
-    diagnostic: string;
-  }> = [];
-  for (const [i, f] of perspectivePrompts.entries()) {
-    const result = await inspectPerspective(artifactsDir, f.lane, f.resultsPath, semanticInputRevision);
-    if (result.status === "delivered") continue;
-    const diagnostic = result.status === "malformed"
-      ? `malformed result: ${result.reason}. Correct and resubmit to the same result path`
-      : result.status === "unavailable"
-        ? "declared unavailable; retry only if independent review is available"
-        : perspectiveRefusals.has(laneSubmissionId(f.lane))
-          ? "previous result rejected; correct it and resubmit to the same result path"
-          : "result not received";
-    pendingPerspectives.push({ ordinal: i + 1, f, diagnostic });
-  }
+  const pendingPerspectives = pending.map(entry => ({ ...entry, f: perspectivePrompts[entry.ordinal - 1]! }));
   const pendingCount = pendingPerspectives.length;
   const deliveredCount = perspectivePrompts.length - pendingCount;
 
@@ -713,7 +713,7 @@ export async function prepareConceptualDispatch(opts: {
         lane_id: GATE_LANES.design_review_conceptual,
         prompt_path: judgePromptPath,
         result_path: conceptualResultsPath,
-        ready: pendingCount === 0,
+        ready: judgeReady,
       },
     },
     conceptualResultsPath,
@@ -746,12 +746,16 @@ export async function prepareConceptualDispatch(opts: {
         : [
             `1. All ${total} perspective lanes have already delivered a submission this round — nothing to execute here.`,
           ]),
-      `2. When all ${total} perspectives have written their findings in independent contexts, execute ONE **independent judge** lane in a fresh context that is not any of the perspectives. Merge only their written findings. If a perspective is unavailable, declare the judge unavailable as well and continue to record the pause; preserve completed independent perspectives.`,
-      ...renderFanoutExecutionLines({
-        lanes: [{ label: "Independent judge", promptPath: judgePromptPath, resultPath: conceptualResultsPath }],
-        independenceRequired: true,
-        unavailableReview: "declare",
-      }),
+      ...(judgeReady ? [
+        "Execute ONE **independent judge** lane in a fresh context that is not any of the perspectives. Merge only their written findings.",
+        ...renderFanoutExecutionLines({
+          lanes: [{ label: "Independent judge", promptPath: judgePromptPath, resultPath: conceptualResultsPath }],
+          independenceRequired: true,
+          unavailableReview: "declare",
+        }),
+      ] : [
+        "Do not dispatch the judge yet. Run next-step after the pending perspective submissions are saved so the tool can validate them and issue the ready judge. If a perspective is unavailable, preserve the completed submissions and let next-step record the pause.",
+      ]),
       "Each prompt file above defines the reviewer's persona, scope, evidence paths, and output schema. Before dispatch, ensure the executor can open the frozen source and the bound read-only context files named in its prompt. If the worker runs elsewhere, stage those exact files at the paths visible to that worker; a path on the dispatcher's computer alone is not access. Do not treat an executor without those reads as a full reviewer. Pass the `prompt_path` to the executor as its instruction verbatim; do NOT restate the persona or re-describe the task in your dispatch message (the parenthesised name is only a label for you).",
     ],
     artifactPaths,
@@ -760,15 +764,15 @@ export async function prepareConceptualDispatch(opts: {
     readPaths: [
       ...perspectivePrompts.map((f) => f.promptPath),
       ...perspectivePrompts.map((f) => f.resultsPath),
-      judgePromptPath,
+      ...(judgeReady ? [judgePromptPath] : []),
       ...new Set(fanout.lanes.flatMap((lane) => lane.generatedContextPaths)),
       ...contextPaths,
       // The snapshot every prompt tells its reader to verify against.
       opts.sourceRoot,
     ],
     writePaths: [
-      ...perspectivePrompts.map((f) => f.resultsPath),
-      conceptualResultsPath,
+      ...pendingPerspectives.map(({ f }) => f.resultsPath),
+      ...(judgeReady ? [conceptualResultsPath] : []),
     ],
     shortfall: fanout.shortfall,
   };

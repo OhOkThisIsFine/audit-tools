@@ -8,7 +8,7 @@ import { validateAuditArguments, NEXT_STEP_ARGUMENTS } from "./argumentContract.
 import { degradedDepthConflict, resolveFunctionalPreflight, type FunctionalPreflightScope } from "./functionalPreflight.js";
 import { SEMANTIC_REVIEW_DEMAND } from "../../shared/types/stepContract.js";
 import { INDEPENDENT_CONTEXT, SEPARATE_CONTEXT_OR_SELF } from "../../shared/prompts.js";
-// sites-pinned: tests/audit/next-step-helpers.test.ts, tests/audit/charter-emit-order.test.ts, tests/audit/executor-registry-sync.test.ts, tests/audit/pipeline-integration.test.ts, tests/audit/review-file-map-context.test.ts, tests/audit/artifacts-dir-rollover.test.ts
+// sites-pinned: tests/audit-status-handoff.test.mjs, tests/audit-workflow-pins.test.mjs
 import { resolveContainedPath } from "../../shared/submission/submissionIdentity.js";
 import { errorMessage } from "../../shared/io/json.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -321,15 +321,8 @@ export async function cmdNextStep(argv: string[]): Promise<void> {
   warnIfNotGitRepo(root);
   await cleanupStaleArtifactsDir(artifactsDir, { repositoryRoot: root, terminalOnly: true });
   let terminalFailure: TerminalCleanupError | undefined;
-  // Terminal-exit backstop (backlog: abnormal-exit no-step-contract): ANY throw
-  // out of the body — a host-handoff abort, a mis-shaped-submission parse crash,
-  // an IO failure — writes a blocked step naming the cause before propagating,
-  // so a consumer can never read the PREVIOUS current-step.json as a live
-  // instruction after a fatal exit. Exit semantics are unchanged (cli.ts still
-  // reports the error and exits nonzero); only the on-disk step contract is
-  // guaranteed fresh. A non-convergent obligation fold is NOT in this class:
-  // the engine reports its bound as an outcome, so that path emits its own
-  // resumable blocked step rather than throwing.
+  // Publish a new blocked step when possible. The CLI exit diagnostic applies
+  // even when publication fails or terminal cleanup must preserve its inventory.
   await runWithBlockedStepBackstop(
     async () => {
       try { await cmdNextStepBody(argv, root, artifactsDir); }
@@ -809,6 +802,7 @@ function renderIgnoredReviewNoticeLines(
     : [];
 }
 
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 const emitDesignReviewParallel = emissionRow<"design_review_parallel">(
   async ({ root, sourceRoot, artifactsDir }, result) => {
     // Both passes are unsatisfied — dispatch the contract pass and the
@@ -838,6 +832,7 @@ const emitDesignReviewParallel = emissionRow<"design_review_parallel">(
       contract.shortfall,
       conceptual.shortfall,
     ]);
+    const perspectivesPending = conceptual.workload?.judge.ready === false;
     const dispatchPrompt = [
       "# Design review — parallel dispatch",
       "",
@@ -847,7 +842,9 @@ const emitDesignReviewParallel = emissionRow<"design_review_parallel">(
       `1. ${contract.instructionLine}`,
       `2. ${conceptual.instructionLines.join("\n   ")}`,
       "",
-      "When the contract results and the conceptual results have both been written, run:",
+      perspectivesPending
+        ? "When the contract result and pending perspective submissions are saved, run next-step to obtain the ready judge:"
+        : "When the contract results and the conceptual results have both been written, run:",
       "",
       `  ${continueCommand}`,
       "",
@@ -859,8 +856,9 @@ const emitDesignReviewParallel = emissionRow<"design_review_parallel">(
       status: "ready",
       runId: null,
       allowedCommands: [continueCommand, ...(conceptual.graphLookupCommand ? [conceptual.graphLookupCommand] : [])],
-      stopCondition:
-        "Run the contract and conceptual reviews in parallel independent contexts, then run next-step once both results are written.",
+      stopCondition: perspectivesPending
+        ? "Run the contract review and pending perspectives in parallel independent contexts. Once their results are saved, run next-step; do not dispatch the judge until it is ready."
+        : "Run the contract and conceptual reviews in parallel independent contexts, then run next-step once both results are written.",
       repoRoot: root,
       artifactPaths: {
         ...contract.artifactPaths,
@@ -939,6 +937,7 @@ const emitDesignReviewConceptual = emissionRow<"design_review_conceptual">(
       result.bundle,
       conceptualSettings,
     );
+    const perspectivesPending = conceptual.workload?.judge.ready === false;
 
     const prompt = [
       "# Design review — conceptual pass",
@@ -946,7 +945,9 @@ const emitDesignReviewConceptual = emissionRow<"design_review_conceptual">(
       ...renderLaneShortfallLines(conceptual.shortfall),
       conceptual.instructionLines.join("\n"),
       "",
-      "When the conceptual results have been written, run:",
+      perspectivesPending
+        ? "When the pending perspective submissions are saved, run next-step to obtain the ready judge:"
+        : "When the conceptual results have been written, run:",
       "",
       `  ${continueCommand}`,
       "",
@@ -961,7 +962,7 @@ const emitDesignReviewConceptual = emissionRow<"design_review_conceptual">(
       stopCondition: conceptual.workload
         ? conceptual.workload.judge.ready
           ? "Run the independent judge, then run next-step once the merged conceptual results are written."
-          : "Run only the pending conceptual perspectives in independent contexts, then the independent judge, then run next-step once the merged conceptual results are written."
+          : "Run only the pending conceptual perspectives in independent contexts, then run next-step once their submissions are saved. Do not dispatch the judge until it is ready."
         : "Write conceptual review findings to the results path, then run next-step.",
       repoRoot: root,
       artifactPaths: {
@@ -1295,26 +1296,18 @@ const emitCharterClarification = emissionRow<"charter_clarification">(
 const emitSystemicChallenge = emissionRow<"systemic_challenge">(
   async (ctx, result) => {
     const { root, sourceRoot, artifactsDir } = ctx;
-    // Phase E second-order adversary (loop-until-dry): the tool has opened the loop
-    // and computed the language-neutral aggregate-metrics digest. The host dispatches
-    // a SEPARATE adversary agent whose mandate is optimization/better-way; it writes
-    // the round's improvement findings (true-lens) back, and the executor folds them
-    // + decides convergence after two consecutive quiet rounds.
     const continueCommand = nextStepCommand(root, artifactsDir);
     const lane = systemicChallengeLane(result.bundle.systemic_challenge?.rounds ?? []);
-    const submissionPath = laneSubmissionPath(
-      artifactsDir,
-      lane,
-    );
-  const metrics = aggregateMetricsDigest(result.bundle);
-  const evidencePaths = systemicEvidencePaths(result.bundle, artifactsDir);
-  const adversaryPrompt = renderSecondOrderAdversaryPrompt({
-    round: (result.bundle.systemic_challenge?.rounds.length ?? 0) + 1,
-    metrics,
-    submissionPath,
-    bundle: result.bundle,
-    evidencePaths,
-  });
+    const submissionPath = laneSubmissionPath(artifactsDir, lane);
+    const metrics = aggregateMetricsDigest(result.bundle);
+    const evidencePaths = systemicEvidencePaths(result.bundle, artifactsDir);
+    const adversaryPrompt = renderSecondOrderAdversaryPrompt({
+      round: (result.bundle.systemic_challenge?.rounds.length ?? 0) + 1,
+      metrics,
+      submissionPath,
+      bundle: result.bundle,
+      evidencePaths,
+    });
     // Always-materialized (design resolution 2): the adversary prompt is a lane
     // FILE — the adversary is a SEPARATE agent by lane class, on every host.
     const fanout = await materializeFanoutLanes({
@@ -1330,7 +1323,8 @@ const emitSystemicChallenge = emissionRow<"systemic_challenge">(
           ...SEMANTIC_REVIEW_DEMAND,
           contextPaths: evidencePaths,
           generatedContext: adversaryFileMapContext(result.bundle).contextFiles,
-          label: "Second-order adversary (improvement-seeking challenge)",
+          label: result.bundle.systemic_challenge?.decisions
+            ? "Independent systemic decision checks" : "Independent systemic design discovery",
           promptFilename: "systemic-challenge-prompt.md",
           promptText: adversaryPrompt,
         },
@@ -1347,7 +1341,7 @@ const emitSystemicChallenge = emissionRow<"systemic_challenge">(
       progress: questionStep?.progress,
       allowedCommands: [continueCommand],
       stopCondition:
-        "Execute the second-order-adversary lane prompt (a separate agent from the one that drove this audit), write its findings to the results path, then run next-step. If no independent context is available, stop and report that the review could not be performed; do not write adversary results or advance the challenge. Two consecutive rounds with no new findings converge the loop." +
+        "Execute the independent systemic lane prompt, write its bound result, then run next-step. Use a fresh agent distinct from the orchestrator and prior systemic wave. Without independent context, report the gap; do not manufacture results." +
         (questionStep ? " Dispatch pending ordinary question assignments alongside the adversary. They use independent submissions; do not wait for all ordinary answers to continue the challenge." : ""),
       repoRoot: root,
     artifactPaths: {
@@ -1365,7 +1359,7 @@ const emitSystemicChallenge = emissionRow<"systemic_challenge">(
           title: "# audit-code systemic challenge (second-order adversary)",
           shortfallLines: renderLaneShortfallLines(fanout.shortfall),
           leadIn:
-            "This round's adversary lane challenges the audit process itself (optimization/better-way mandate). The adversary must NOT be the agent that drove this audit.",
+            "Run discovery or challenge only the selected design decisions, as specified by the lane prompt.",
           executionLines: renderFanoutExecutionLines({
             independenceRequired: true,
             lanes: fanout.pendingLanes.map((lane) => ({
@@ -1375,10 +1369,10 @@ const emitSystemicChallenge = emissionRow<"systemic_challenge">(
             reviewRequirement: lane.reviewRequirement,
             })),
           }),
-          writeSentence: "The executor must write its findings JSON to:",
+          writeSentence: "The executor must write the bound systemic result to:",
           resultPath: submissionPath,
           resultNote:
-            "An EMPTY findings array records a quiet round. The loop ends after two consecutive rounds find nothing new.",
+            "Side findings are preserved but do not open another wave. Only pending evidence checks continue the challenge.",
           continueCommand,
         }),
         ...(questionStep ? ["", "## Independent work available now", "Dispatch ordinary assignments alongside this adversary if the host has delegation capacity. Ordinary answers already in flight need not be redone. Do not wait for all ordinary answers before advancing the systemic round.", questionStep.prompt] : []),

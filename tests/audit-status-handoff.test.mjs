@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { copyFile, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -146,4 +146,22 @@ test("status keeps functional preflight and completed conceptual progress distin
   assert.equal(complete.status, "complete");
   assert.equal(complete.conceptual_review_progress.state, "stale");
   assert.equal(complete.recorded_blocked_publication, undefined);
+});
+
+test("next-step warns against old instructions if it cannot publish a blocked step", async t => {
+  const f = await fixture(t);
+  await f.publish({ stepKind: "blocked", stopCondition: "A prior invocation's instruction." });
+  const previous = await readFile(f.latest, "utf8");
+  const sharedPrompt = join(f.artifactsDir, "steps", "current-prompt.md");
+  await rm(sharedPrompt, { force: true });
+  await mkdir(sharedPrompt);
+  const failure = await exec(process.execPath, [
+    bin, "next-step", "--root", f.root, "--artifacts-dir", f.artifactsDir,
+    "--guidance-file", join(f.root, "missing-guidance.md"),
+  ], { cwd: f.root, windowsHide: true, timeout: 15000 })
+    .then(() => assert.fail("next-step should have failed"), error => error);
+  assert.equal(failure.code, 1);
+  assert.match(failure.stderr, /audit-code next-step failed/);
+  assert.match(failure.stderr, /Do not follow an existing current-step\.json or current-prompt\.md/);
+  assert.equal(await readFile(f.latest, "utf8"), previous);
 });

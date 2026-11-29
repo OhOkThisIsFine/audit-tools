@@ -414,18 +414,8 @@ export function deriveAuditState(
     ),
   );
 
-  // Phase E systemic improvement-seeking challenge — the loop-until-dry second-order
-  // adversary pass. Runs alongside ordinary review after base planning. The
-  // base satisfaction is the usual exists+fresh check on systemic_challenge.json (its
-  // deps: charter_register / intent_checkpoint / repo_manifest). At a shallow ceiling
-  // (the default) the executor writes an `omitted` register in one deterministic step,
-  // so this never blocks the conversation-first path — mirrors charter_clarification.
-  //
-  // The interruptible LOOP-UNTIL-DRY: when the register exists+fresh but has NOT yet
-  // ENDED, the obligation stays unmet so the relay step re-fires for the next
-  // challenge round. A register that has ended — by dry convergence, by reaching
-  // the round ceiling, or by a recorded host-forced stop — satisfies it, and
-  // `stop_reason` on the register says which ending it was.
+  // sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
+  // Open systemic evidence checks block synthesis; omitted and terminal agendas do not.
   const systemicBase = staleOrSatisfied(
     staleArtifacts,
     ["systemic_challenge.json"],
@@ -433,16 +423,12 @@ export function deriveAuditState(
   );
   const systemicOpen =
     systemicBase === "satisfied" && !systemicChallengeEnded(bundle.systemic_challenge);
-  const systemicCeiling = bundle.systemic_challenge?.convergence_rule?.round_ceiling;
   obligations.push(
     obligation(
       "systemic_challenge_current",
       systemicOpen ? "missing" : systemicBase,
       systemicOpen
-        ? "Systemic challenge loop still open (a challenge round has not yet returned nothing-new) before synthesis proceeds." +
-          (systemicCeiling !== undefined
-            ? ` The loop also ends at ${systemicCeiling} rounds, or on a recorded host-forced stop — neither is a dry signal.`
-            : "")
+        ? "Systemic design discovery or a named evidence check is pending before synthesis."
         : undefined,
     ),
   );

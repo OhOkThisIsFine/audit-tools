@@ -335,7 +335,7 @@ export const SPEC_MIRROR_REGIONS = [
       },
       {
         executor: "systemic_challenge_executor",
-        note: "Phase E second-order-adversary loop-until-dry; omits deterministically at a shallow ceiling",
+        note: "Phase E second-order-adversary decision challenge; omits deterministically at a shallow ceiling",
       },
       { executor: "syntax_resolution_executor", note: "" },
     ],

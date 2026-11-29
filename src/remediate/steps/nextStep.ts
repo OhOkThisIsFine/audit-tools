@@ -111,7 +111,7 @@ import {
   isVerifiedCompleteStatus,
 } from "../state/itemStatus.js";
 import { applyIntentOrdering } from "../intent/intentOrdering.js";
-// sites-pinned: tests/remediate-exact-intake-cycle6.test.mjs
+// sites-pinned: tests/functional-regressions.test.mjs, tests/remediate-resume-choice.test.mjs
 import { readDiscoveredInput, resolveIntakeStep, type DiscoveryRead } from "./intakeResolver.js";
 import { hasStaleReopenedWorkingReport } from "../../audit/cli/questionReviewSession.js";
 import {
@@ -226,7 +226,7 @@ export interface NextStepOptions extends FindingSelectionOptions {
    * True when this invocation supplied `--guidance-file` (folded into
    * intake/conversation-start.md before the step decision). Like a fresh
    * `--input`, a guidance file introduces NEW intake, so against a run already
-   * past intake it must trip the resume-vs-restart conflict gate rather than
+   * past intake it must trip the existing-run input conflict gate rather than
    * silently resuming (and executing) the old, unrelated run. Set once at the
    * bootstrap call; bare `next-step` follow-ups leave it undefined.
    */
@@ -425,7 +425,7 @@ function isDefaultCandidateFresherThanReport(
  * supplied paths; the guidance entry is not an input, so it is excluded from the
  * comparison). The `/remediate-code` loader re-passes the same `--input` on every
  * `next-step`; treating that unchanged input as a RESUME — not an
- * `input_conflict` — spares the host a needless resume/restart ack dance, while a
+ * `input_conflict` — spares the host a needless resume acknowledgement, while a
  * genuinely DIFFERENT input still trips the conflict gate. Enforced in the tool,
  * never by asking the loader to remember to drop the flag (a needed manual flag
  * is a bug signal).
@@ -1744,6 +1744,19 @@ async function handleNoState(
   });
 }
 
+// sites-pinned: tests/remediate-resume-choice.test.mjs
+function existingRunCommand(root: string, artifactsDir: string): string {
+  return loaderCommand(["next-step", "--root", root, "--artifacts-dir", artifactsDir]);
+}
+
+function separateRunCommand(root: string, artifactsDir: string, inputFlag = "--input"): string {
+  // Reports live beside the artifacts directory, so the parent must differ too.
+  return loaderCommand([
+    "next-step", "--root", root, "--artifacts-dir",
+    join(dirname(artifactsDir), "<unused-run-folder>", "remediation"), inputFlag, "<path>",
+  ]);
+}
+
 async function handleInputConflict(
   root: string,
   artifactsDir: string,
@@ -1757,13 +1770,16 @@ async function handleInputConflict(
     inputResolution.checked.length > 0
       ? backtickList(inputResolution.checked)
       : "(new intake source via `--guidance-file`)";
+  const resumeCommand = existingRunCommand(root, artifactsDir);
+  const freshInput = separateRunCommand(root, artifactsDir);
+  const freshGuidance = separateRunCommand(root, artifactsDir, "--guidance-file");
   const selectionPrompt = selectionConflict ? [
     "# Finding selection changed during an existing intake", "",
     "The earlier selected report and its scope have been preserved. No new selection has been published.",
     selectionConflict.sourceChanged
       ? "The original audit report changed. Restore the original source bytes to resume the existing intake, or explicitly start a fresh run from the changed report. A bare resume cannot accept changed source evidence."
       : "The requested severity/ID selectors differ from this intake's selection. Drop the new selector flags to resume the existing selection, or explicitly start a fresh run with the new selectors.",
-    `To start fresh, first move aside the existing ${artifactsDir} directory, then rerun next-step with --input and the intended --severity/--finding-id flags.`,
+    `To start a separate run, replace \`<unused-run-folder>\` with a new folder name and use \`${freshInput}\` with the intended \`--severity\`/\`--finding-id\` flags. This preserves this run and gives the new run a separate report directory.`,
     "Stop and present this choice to the user before continuing.",
   ].join("\n") : undefined;
   return writeCurrentStep({
@@ -1776,8 +1792,8 @@ async function handleInputConflict(
 # New intake source given, but a remediation run is already in progress
 
 A remediation run already exists in \`${artifactsDir}\` and has advanced past intake,
-so the new intake source you passed (\`--input\` or \`--guidance-file\`) will **not**
-replace it — it would be ignored and the existing plan resumed and executed.
+so the new intake source you passed (\`--input\` or \`--guidance-file\`) cannot
+replace it. The command stopped without applying the new input.
 
 - **Current state**: \`${state.status}\`
 - **Plan**: \`${planId}\` (${itemCount} item(s))
@@ -1785,20 +1801,15 @@ replace it — it would be ignored and the existing plan resumed and executed.
 
 Choose one explicitly and report the choice to the user:
 
-1. **Resume the existing run** — re-run WITHOUT any \`--input\`/\`--guidance-file\`: \`${loaderCommand("next-step")}\`
-2. **Start fresh from the new source** — first move aside or delete the existing
-   \`${artifactsDir}\` directory (and the stale \`remediation-report.md\` /
-   \`remediation-outcomes.json\` in \`.audit-tools/\`, which would otherwise be overwritten on completion),
-   then re-run with your new source (\`${loaderCommand("next-step --input <path>")}\` or \`--guidance-file <path>\`).
+1. **Resume the existing run** - run \`${resumeCommand}\` without an intake source and follow its resume confirmation if prompted.
+2. **Start a separate run** - replace \`<unused-run-folder>\` with a new folder name and run
+   \`${freshInput}\` or \`${freshGuidance}\`. This keeps the existing run and its reports in place.
 
 Stop after presenting this choice. Do not advance the run until the user decides.
 `,
-    allowedCommands: [
-      loaderCommand("next-step"),
-      loaderCommand("next-step --input <path>"),
-    ],
+    allowedCommands: [resumeCommand, freshInput, ...(selectionConflict ? [] : [freshGuidance])],
     stopCondition:
-      "Stop after presenting the resume-vs-restart choice to the user.",
+      "Stop after presenting resume and separate-run options to the user.",
     artifactPaths: {
       state_file: join(artifactsDir, STATE_FILENAME),
     },
@@ -2702,7 +2713,8 @@ export async function decideNextStep(
   }
 }
 
-async function buildConfirmResumeOrRestartStep(ctx: {
+// sites-pinned: tests/remediate-resume-choice.test.mjs
+async function buildConfirmResumeStep(ctx: {
   root: string;
   artifactsDir: string;
   state: RemediationState;
@@ -2710,7 +2722,8 @@ async function buildConfirmResumeOrRestartStep(ctx: {
 }): Promise<RemediationStep> {
   const { root, artifactsDir, state, ackPath } = ctx;
   const runId = stateRunId(state);
-  const nextCommand = loaderCommand("next-step");
+  const nextCommand = existingRunCommand(root, artifactsDir);
+  const freshInput = separateRunCommand(root, artifactsDir);
 
   const itemsByStatus = countBy(Object.values(state.items ?? {}), (item) => item.status);
   const statusLines = Object.entries(itemsByStatus)
@@ -2718,7 +2731,7 @@ async function buildConfirmResumeOrRestartStep(ctx: {
     .join("\n");
 
   return writeCurrentStep({
-    stepKind: "confirm_resume_or_restart",
+    stepKind: "confirm_resume",
     status: "blocked",
     runId,
     repoRoot: root,
@@ -2726,7 +2739,7 @@ async function buildConfirmResumeOrRestartStep(ctx: {
     prompt: [
       "# Remediation Run Already In Progress",
       "",
-      "A remediation run is already in progress. Choose what to do:",
+      "A remediation run is already in progress. The acknowledgement file only resumes this run.",
       "",
       `- **Current state**: \`${state.status}\``,
       `- **Plan**: \`${state.plan?.plan_id ?? "(none)"}\``,
@@ -2738,25 +2751,19 @@ async function buildConfirmResumeOrRestartStep(ctx: {
       "",
       "## Choices",
       "",
-      "1. **Resume** — continue the existing run. Write to the ack file:",
+      `1. **Resume this run** - write the following to \`${ackPath}\`:`,
       "   ```json",
       '   { "choice": "resume" }',
       "   ```",
       "   Then re-run without `--input`:",
       `   \`${nextCommand}\``,
       "",
-      "2. **Restart from new input** — delete the existing run and start fresh.",
-      "   Write to the ack file:",
-      "   ```json",
-      '   { "choice": "restart" }',
-      "   ```",
-      `   Then delete \`${artifactsDir}\` and re-run with \`--input <path>\`.`,
-      "",
-      `Write your choice to: \`${ackPath}\``,
+      "2. **Start a separate run** - no acknowledgement is needed. Use a different artifacts directory and leave the existing run intact.",
+      `   Replace \`<unused-run-folder>\` with a new folder name, then run \`${freshInput}\`.`,
     ].join("\n"),
-    allowedCommands: [nextCommand, loaderCommand("next-step --input <path>")],
+    allowedCommands: [nextCommand, freshInput],
     stopCondition:
-      "Stop after presenting the resume/restart choice to the user and writing the ack.",
+      "Wait for the user to choose. Write a resume acknowledgement only if they choose to resume this run.",
     artifactPaths: {
       state_file: join(artifactsDir, STATE_FILENAME),
       confirm_resume_ack: ackPath,
@@ -2996,7 +3003,7 @@ export interface RemediateCtx {
 }
 
 /** The once-async-read signals the pre-intake derive()s consume synchronously. */
-// sites-pinned: tests/remediate-exact-intake-cycle6.test.mjs
+// sites-pinned: tests/functional-regressions.test.mjs, tests/remediate-resume-choice.test.mjs
 export interface PreIntakeSnapshot {
   existingCheckpoint: IntentCheckpoint | undefined;
   /**
@@ -3077,7 +3084,7 @@ function requireState(state: RemediationState | null): RemediationState {
   return state;
 }
 
-// sites-pinned: tests/remediate-exact-intake-cycle6.test.mjs
+// sites-pinned: tests/functional-regressions.test.mjs, tests/remediate-resume-choice.test.mjs
 /**
  * The linear pre-intake gates as declarative obligations (A3 slice 1). Built per
  * call so each `derive` can close over `ctx` paths + the pre-read `snapshot` and
@@ -3105,7 +3112,7 @@ export function buildPreIntakeObligations(
     {
       // A new, DIFFERENT intake source against a run already past intake must not
       // silently resume (and re-execute) the old plan; require an explicit
-      // resume-vs-restart choice. Two ways a fresh source arrives: a new `--input`
+      // resume-or-separate-run choice. Two ways a fresh source arrives: a new `--input`
       // (the SAME --input re-passed by the loader every next-step is an unchanged
       // input → a resume, not a conflict), OR a `--guidance-file` (a one-shot
       // bootstrap that lands as conversation-start.md — it has no
@@ -3128,8 +3135,8 @@ export function buildPreIntakeObligations(
       },
     },
     {
-      // Bare re-invocation without bound returned work: present resume/restart
-      // once (gated on the ack file) rather than silently resuming. An ack of
+      // Bare re-invocation without bound returned work: ask before resuming
+      // rather than silently advancing the existing run. An ack of
       // choice==='resume' is satisfied — fall through to normal dispatch. Derives
       // from the frozen entry state (a resume is of a *pre-existing* run).
       id: "confirm_resume",
@@ -3151,7 +3158,7 @@ export function buildPreIntakeObligations(
         await c.countStep(s);
         return {
           kind: "emit",
-          step: await buildConfirmResumeOrRestartStep({
+          step: await buildConfirmResumeStep({
             root: c.root,
             artifactsDir: c.artifactsDir,
             state: s,
@@ -3814,7 +3821,7 @@ async function advanceUnderPhaseLock(deps: {
     if (options.guidanceText !== undefined) applyGuidanceText(artifactsDir, options.guidanceText);
   }
 
-  // sites-pinned: tests/remediate-exact-intake-cycle6.test.mjs
+  // sites-pinned: tests/functional-regressions.test.mjs, tests/remediate-resume-choice.test.mjs
   if (options.verificationCommand !== undefined && state?.plan) {
     if (!parseCommandString(options.verificationCommand)[0]) {
       throw new Error("--verification-command must name an executable command");

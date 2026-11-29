@@ -1,6 +1,6 @@
 import { auditReviewBinding } from "./reviewSubmission.js";
 import { parseReviewSubmissionEnvelope } from "../../shared/types/reviewIndependence.js";
-// sites-pinned: tests/audit/recover-submission-mis-route.test.ts, tests/shared/hand-recovery-uses-the-same-validator.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/locked-json-publication.test.mjs
 import { outputJson } from "./cliHelpers.js";
 //   The first suite drives this verb's own mis-route guard through the CLI; the
 //   second pins that the rescue path validates through the same gate the normal
@@ -24,11 +24,15 @@ import {
 import { getArtifactsDir, getFlag } from "./args.js";
 import {
   AUDIT_GATE_SUBMISSION_SCOPE,
+  SYSTEMIC_CHALLENGE_LANE_PREFIX,
+  GATE_LANES,
   charterExtractionCoverageFilename,
   charterKindForLane,
   laneSubmissionId,
   laneSubmissionRoots,
 } from "./laneSubmissions.js";
+import { loadArtifactBundle } from "../io/artifacts.js";
+import { systemicChallengeSchemaForBundle } from "../orchestrator/systemicChallengeExecutor.js";
 import { laneSubmissionValidator } from "./laneValidators.js";
 
 interface RepoManifestShape {
@@ -164,6 +168,9 @@ export async function cmdRecoverSubmission(argv: string[]): Promise<void> {
 
   const schemaValidate = laneSubmissionValidator(lane, {
     repoFiles: await repoFileUniverse(artifactsDir),
+    ...(lane === GATE_LANES.systemic_challenge || lane.startsWith(SYSTEMIC_CHALLENGE_LANE_PREFIX)
+      ? { systemicSchema: systemicChallengeSchemaForBundle(await loadArtifactBundle(artifactsDir)) }
+      : {}),
   });
   if (schemaValidate === null) {
     // No contract to check against must never read as "passes".

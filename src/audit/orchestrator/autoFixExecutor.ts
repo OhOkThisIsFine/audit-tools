@@ -1,11 +1,11 @@
-// sites-pinned: tests/audit/auto-fix-executor.test.ts, tests/audit/auto-fix-write-scope.test.ts
+// sites-pinned: tests/formatter-snapshot-only.test.mjs
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { ExecutorRunResult } from "./executorResult.js";
-import { access, readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { repinRunSnapshot, writeBackSnapshotEdits } from "../io/runSnapshot.js";
+import { access, lstat, readFile, realpath } from "node:fs/promises";
+import { join } from "node:path";
+import { repinRunSnapshot } from "../io/runSnapshot.js";
 import type { AnalyzerConsentDecisions } from "audit-tools/shared";
-import { uniqueSorted } from "audit-tools/shared";
+import { hashContent, resolveWithinRoot, uniqueSorted } from "audit-tools/shared";
 import { isAuditExcludedStatus } from "../extractors/disposition.js";
 import {
   resolveNodeTool,
@@ -121,6 +121,22 @@ export function buildInScopePathsByExtension(
   return byExtension;
 }
 
+/** Reject symlinks and links through external snapshot directories as targets. */
+async function readFormatterTarget(root: string, path: string): Promise<Buffer | undefined> {
+  const target = resolveWithinRoot(root, path, { allowRoot: false });
+  if (target === null) return undefined;
+  try {
+    if (!(await lstat(target)).isFile() || resolveWithinRoot(root, await realpath(target)) === null) {
+      return undefined;
+    }
+    return await readFile(target);
+  } catch {
+    return undefined;
+  }
+}
+
+const PRETTIER_EXTENSIONS = ["ts", "js", "tsx", "jsx", "html", "css", "json", "yml", "yaml", "md"];
+
 /** Collect the in-scope paths whose extension is in `extensions`, sorted+deduped. */
 function pathsForExtensions(
   byExtension: Map<string, string[]>,
@@ -166,10 +182,8 @@ export async function runAutoFixExecutor(
      */
     autoFix?: { enabled?: boolean; dryRun?: boolean };
     /**
-     * The LIVE repository root when `root` is the run's frozen snapshot. The
-     * formatters rewrite the SNAPSHOT (so the run audits the formatted bytes);
-     * each rewritten file is then written back here only when its live bytes are
-     * still the run-start bytes, and the snapshot is re-pinned.
+     * The live repository identity for repinning. Formatters only run in a
+     * separate snapshot and never publish edits to this directory.
      */
     repositoryRoot?: string;
     /** The run's artifacts dir, holding the snapshot record to re-pin. */
@@ -186,7 +200,16 @@ export async function runAutoFixExecutor(
   // already run has already rewritten the sources, and a crash between the write
   // and the undo would leave the mutation behind — so "dry run" has to mean the
   // spawn never happens, not that it is taken back.
-  const refusal = autoFixGateRefusal(options.autoFix ?? {});
+  let refusal = autoFixGateRefusal(options.autoFix ?? {});
+  let snapshotRoot = root;
+  if (refusal === null) {
+    const liveRoot = options.repositoryRoot && await realpath(options.repositoryRoot);
+    snapshotRoot = await realpath(root);
+    if (!liveRoot || resolveWithinRoot(liveRoot, snapshotRoot) !== null ||
+        resolveWithinRoot(snapshotRoot, liveRoot) !== null) {
+      refusal = "no separate audit snapshot";
+    }
+  }
   if (refusal !== null) {
     return {
       updated: {
@@ -206,25 +229,27 @@ export async function runAutoFixExecutor(
   }
 
   const byExtension = buildInScopePathsByExtension(bundle);
+  const prettierConfigured = await hasPrettierConfig(root);
+  const before = new Map<string, string>();
+  const excludedTargets: string[] = [];
+  const candidatePaths = pathsForExtensions(byExtension, [
+    ...(prettierConfigured ? PRETTIER_EXTENSIONS : []), "py", "sql", "go",
+  ]);
+  for (const path of candidatePaths) {
+    const source = await readFormatterTarget(snapshotRoot, path);
+    if (source === undefined) excludedTargets.push(path);
+    else before.set(path, hashContent(source));
+  }
+  const formatterPaths = (extensions: string[]) =>
+    pathsForExtensions(byExtension, extensions).filter(path => before.has(path));
 
   const executedTools: string[] = [];
   const failedTools: string[] = [];
   const toolTimings: { tool: string; duration_ms: number }[] = [];
 
   // JS, TS, HTML, CSS, JSON, YAML, MD — restricted to the audited in-scope files.
-  const prettierPaths = pathsForExtensions(byExtension, [
-    "ts",
-    "js",
-    "tsx",
-    "jsx",
-    "html",
-    "css",
-    "json",
-    "yml",
-    "yaml",
-    "md",
-  ]);
-  if (prettierPaths.length > 0 && (await hasPrettierConfig(root))) {
+  const prettierPaths = formatterPaths(PRETTIER_EXTENSIONS);
+  if (prettierConfigured && prettierPaths.length > 0) {
     const display = `prettier --write (${prettierPaths.length} in-scope file${prettierPaths.length === 1 ? "" : "s"})`;
     // NO npx fallback arm: `npx --yes prettier` fetches a package from the npm
     // registry and executes it against the audited tree — an acquisition the
@@ -242,7 +267,7 @@ export async function runAutoFixExecutor(
   }
 
   // Python
-  const pythonPaths = pathsForExtensions(byExtension, ["py"]);
+  const pythonPaths = formatterPaths(["py"]);
   if (pythonPaths.length > 0) {
     const display = `black (${pythonPaths.length} in-scope file${pythonPaths.length === 1 ? "" : "s"})`;
     await runFormatter(root, "black", [
@@ -262,7 +287,7 @@ export async function runAutoFixExecutor(
   }
 
   // SQL
-  const sqlPaths = pathsForExtensions(byExtension, ["sql"]);
+  const sqlPaths = formatterPaths(["sql"]);
   if (sqlPaths.length > 0) {
     const display = `sqlfluff fix --force (${sqlPaths.length} in-scope file${sqlPaths.length === 1 ? "" : "s"})`;
     await runFormatter(root, "sqlfluff", [
@@ -284,7 +309,7 @@ export async function runAutoFixExecutor(
   }
 
   // Go
-  const goPaths = pathsForExtensions(byExtension, ["go"]);
+  const goPaths = formatterPaths(["go"]);
   if (goPaths.length > 0) {
     const display = `gofmt -w (${goPaths.length} in-scope file${goPaths.length === 1 ? "" : "s"})`;
     await runFormatter(root, "gofmt", [
@@ -292,36 +317,34 @@ export async function runAutoFixExecutor(
     ], executedTools, failedTools, toolTimings, options.analyzerConsent);
   }
 
-  const hasSeparateLiveTree = options.repositoryRoot !== undefined &&
-    resolve(options.repositoryRoot) !== resolve(root);
-  let writeBackDetail = "";
-  // A nonzero formatter may already have rewritten files. Keep those actual
-  // audit inputs, but do not copy a partially failed phase into the live tree.
-  if (failedTools.length > 0) {
-    writeBackDetail = hasSeparateLiveTree
-      ? " No formatter edits were written back to the live tree because a formatter failed." +
-        " Partial formatter edits may remain in the audit snapshot and will be audited."
-      : " Partial formatter edits may remain in the source tree and will be audited.";
+  // Persist proposals in the normal JSON result. No live writes, individually
+  // atomic or otherwise: a hash check cannot arbitrate an editor's writes.
+  const proposals: Array<{
+    path: string;
+    before_sha256: string;
+    formatted_sha256: string;
+    formatted_content_base64: string;
+  }> = [];
+  const unavailableProposals: string[] = [];
+  if (executedTools.length > 0 && failedTools.length === 0) {
+    for (const [path, beforeHash] of before) {
+      const formatted = await readFormatterTarget(snapshotRoot, path);
+      if (formatted === undefined) {
+        unavailableProposals.push(path);
+        continue;
+      }
+      const formattedHash = hashContent(formatted);
+      if (formattedHash !== beforeHash) {
+        proposals.push({
+          path, before_sha256: beforeHash, formatted_sha256: formattedHash,
+          formatted_content_base64: formatted.toString("base64"),
+        });
+      }
+    }
   }
-  if (executedTools.length > 0 && failedTools.length === 0 && hasSeparateLiveTree) {
-    const startHashes = new Map(
-      (bundle.repo_manifest?.files ?? []).flatMap((file) =>
-        file.hash === undefined ? [] : [[file.path, file.hash] as const],
-      ),
-    );
-    const { written, skipped } = await writeBackSnapshotEdits({
-      sourceRoot: root,
-      repositoryRoot: options.repositoryRoot!,
-      paths: [...byExtension.values()].flat(),
-      startHashes,
-    });
-    writeBackDetail =
-      ` Wrote ${written.length} formatted file(s) back to the live tree.` +
-      (skipped.length > 0
-        ? ` Not written back, because the live file changed since the run started: ${skipped.join(", ")}.`
-        : "");
-  }
-
+  const writeBackDetail = failedTools.length > 0
+    ? " No proposals were published because a formatter failed. Partial edits may remain in the audit snapshot."
+    : ` ${proposals.length} formatting proposal(s) recorded in auto_fixes_applied.json for review, not applied to the live tree.`;
   // Reconcile the pin even when every formatter failed. A frozen source also
   // requires the caller's live repository identity; restoration preserves audited bytes.
   if ((executedTools.length > 0 || failedTools.length > 0) && options.artifactsDir !== undefined) {
@@ -332,9 +355,12 @@ export async function runAutoFixExecutor(
     ...(failedTools.length > 0 ? {
       failure_reconciliation: {
         source_edits: "retained",
-        live_writeback: hasSeparateLiveTree ? "withheld" : "not_applicable",
+        live_writeback: "withheld",
       },
     } : {}),
+    proposals,
+    excluded_targets: excludedTargets,
+    unavailable_proposals: unavailableProposals,
     executed_tools: executedTools,
     failed_tools: failedTools,
     tool_timings: toolTimings,

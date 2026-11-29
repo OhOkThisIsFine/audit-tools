@@ -1,28 +1,5 @@
-// sites-pinned: tests/audit/systemic-challenge.test.ts
-// Phase E — the SYSTEMIC IMPROVEMENT-SEEKING CHALLENGE LOOP (audit-side assembly).
-//
-// A second-order adversary (a SEPARATE agent) re-interrogates the whole system with
-// human-grade pressure and folds newly-surfaced improvements back in, LOOP-UNTIL-DRY:
-// done only when CONSECUTIVE challenge rounds yield NOTHING NEW — this module marks
-// each round dry or not; the EXECUTOR decides convergence over the rounds register
-// (design of record
-// spec/conceptual-design-review-design.md §"Convergence (loop-until-dry)"). The
-// mandate is OPTIMIZATION / BETTER-WAY — superior alternatives to things that
-// currently work — not only defect-finding.
-//
-// This module is the DETERMINISTIC ENFORCEMENT half (the adversary's JUDGMENT is the
-// findings it submits). It REUSES the Phase-D D1 pure primitives rather than
-// reimplementing them: `goalBlastRadius` ranks a finding by how far up the goal DAG
-// its improvement ripples, and the risk-gate threshold gates a high-blast improvement
-// (a confident-but-wrong high-blast "better way" is catastrophic). It never forks the
-// ranking substrate.
-//
-// The true-lens invariant: every surfaced finding keeps the lens the adversary tagged
-// (`tests`/`performance` for a test-parallelization finding, `operability` for an ops
-// finding), NEVER a hardcoded `architecture` label — the seam that lets synthesis
-// route each improvement to its real lens.
-//
-// PURE + deterministic + language-neutral: no IO, no LLM.
+// sites-pinned: tests/audit-workflow-pins.test.mjs
+// Ground, rank and deduplicate systemic design findings; the decision agenda controls continuation.
 
 import type { Finding } from "../types.js";
 import type { GoalGraph } from "audit-tools/shared";
@@ -61,11 +38,6 @@ export interface SystemicRoundResult {
   findings: Finding[];
   /** The ids this round added that no prior round had (empty ⇒ dry). */
   new_finding_ids: string[];
-  /**
-   * True when this round surfaced nothing new — a QUIET round. Convergence is
-   * the executor's call over CONSECUTIVE quiet rounds, not this flag alone.
-   */
-  dry: boolean;
   /** Assembly notes (e.g. a finding was dropped as ungrounded), surfaced. */
   validation_issues: string[];
 }
@@ -86,24 +58,6 @@ export interface SystemicRoundResult {
  * recorded an id in an earlier round still resolves after the next fold.
  */
 export const SYSTEMIC_FINDING_ID_PREFIX = "sc-r";
-
-/**
- * The hard ceiling on adversary rounds.
- *
- * The loop had NO bound: `MAX_DRAIN_STEPS` bounds the deterministic drain, but
- * this loop is host-driven, and its only exit was a dry round — a signal a fresh
- * no-memory adversary structurally cannot judge, so a host that could see the
- * loop was finished had no sanctioned way to end it (the no-ceiling entry; the
- * 2026-08-21 lap's loop was stopped by a hand-written empty submission). Six
- * rounds is generous against the observed yields — every recorded run has
- * converged by round 3 — while making the bound FINITE, and the stop it produces
- * is recorded as `stop_reason: "round_ceiling"` rather than as convergence on a
- * dry signal the loop never reached.
- *
- * It lives here, in the loop's own pure module, because the prompt states the
- * bound to the lane and the executor enforces it: one number, one home.
- */
-export const SYSTEMIC_ROUND_CEILING = 6;
 
 /** A filesystem- and report-safe slug for an adversary-minted id fragment. */
 function idSlug(raw: string): string {
@@ -148,11 +102,8 @@ function mintRoundFindingId(params: {
  *   4. DEDUPE against prior rounds on CONTENT: an exact re-emission (lens+category+
  *      title) and a re-worded RESTATEMENT of a banked improvement both collapse into
  *      the banked finding, unioning its evidence and files. Neither is new — the
- *      convergence signal cannot rest on a worker choosing to repeat itself verbatim
+ *      finding register does not rely on a worker choosing to repeat itself verbatim
  *      (`findingRestatesBanked` carries the measured instance).
- *   5. Mark dryness: a round that adds zero new findings is `dry`; an empty
- *      submission is trivially dry. The EXECUTOR converges the loop only after
- *      consecutive dry rounds (the register's `convergence_rule`).
  * Deterministic: the returned `findings` are ordered by descending blast radius, ties
  * broken by finding id, so the register never churns on submission order.
  */
@@ -199,10 +150,8 @@ export function foldChallengeRound(params: {
   };
 
   const new_finding_ids: string[] = [];
-  let droppedCount = 0;
   for (const [index, finding] of grounded.entries()) {
     if (finding.grounding?.status === "ungrounded") {
-      droppedCount += 1;
       validation_issues.push(
         `Dropped ungrounded improvement "${finding.title}" (${finding.grounding.reason ?? "no component"}).`,
       );
@@ -235,8 +184,7 @@ export function foldChallengeRound(params: {
     if (restated) {
       // A re-wording of a banked improvement is the SAME improvement. Folding it
       // back in (rather than dropping it) keeps whatever the new round verified —
-      // evidence and files union into the banked finding — while the round stays
-      // quiet, which is what makes convergence a statement about content.
+      // evidence and files union into the banked finding — without adding another finding to the register.
       absorbIntoBanked(restated, enriched);
       validation_issues.push(
         `Folded restatement of banked improvement "${restated.title}" (submitted as "${finding.title}") — not a new finding.`,
@@ -254,20 +202,5 @@ export function foldChallengeRound(params: {
     return compareCodeUnits(a.id, b.id);
   });
 
-  // A round is DRY when it surfaced nothing the prior set lacked — an empty
-  // submission is trivially dry. `new_finding_ids` already captures the newness.
-  // Convergence over consecutive dry rounds is the executor's decision.
-  //
-  // A REMOVAL is not nothing, and must never read as one. Dryness counted new
-  // findings alone, so a round whose every improvement the grounding pass deleted
-  // produced the exact signal the executor treats as proof the loop is finished —
-  // two of them converge the register with `stop_reason: "converged"`, on work the
-  // adversary did deliver. The submission gate now refuses an ungrounded
-  // improvement outright (`systemicChallengeSchema`), so this is the backstop for
-  // any door that reaches the fold without it, and it is what makes the quiet
-  // signal a statement about what the reader FOUND rather than about what survived.
-  const dry = new_finding_ids.length === 0 && droppedCount === 0;
-
-  return { findings, new_finding_ids, dry, validation_issues };
+  return { findings, new_finding_ids, validation_issues };
 }
-

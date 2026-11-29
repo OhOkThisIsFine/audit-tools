@@ -1,11 +1,12 @@
-// sites-pinned: none — the changed line only describes the completed smoke command in its success message
-// Linked smoke: `npm link` this checkout, then run the whole audit flow through
-// the global bin. Flow + assertions live in ./smoke-audit-flow.mjs, shared with
+// sites-pinned: tests/linked-prefix-and-retirement.test.mjs
+// Linked smoke: `npm link` this checkout into a disposable npm prefix, then run
+// the whole audit flow through that prefix's bin. Flow + assertions live in ./smoke-audit-flow.mjs, shared with
 // the packaged smoke; this file owns only the linked installation shape.
 
 import "../shared/hermetic-state-dir.mjs";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -31,19 +32,31 @@ const liveCommandOutput = true;
 const log = createSmokeLog(SMOKE_LABEL);
 const runCommand = createRunCommand({ smokeLabel: SMOKE_LABEL, defaultCwd: repoRoot });
 
-async function main() {
+async function main(prefix) {
   const smokeStart = Date.now();
   let stepStart = Date.now();
   log.step("npm link");
-  await runCommand(platformCommand("npm"), ["link"], {
+  // npm's CLI --prefix changes the local package root as well as the global
+  // destination. The env setting changes the destination but keeps cwd as
+  // the source checkout. Remove conflicting spellings, including on Windows.
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => key.toLowerCase() !== "npm_config_prefix"),
+  );
+  env.NPM_CONFIG_PREFIX = prefix;
+  await runCommand(platformCommand("npm"), [
+    "link", "--global=false", "--dry-run=false", "--bin-links", "--ignore-scripts", "--no-audit", "--no-fund",
+  ], {
     cwd: repoRoot,
+    env,
     liveOutput: liveCommandOutput,
     label: "npm link",
     failureHint:
-      "Confirm the repository builds locally and that npm link has permission to create the global symlink for this user.",
+      "Confirm the repository builds locally and npm can create a link in the temporary prefix.",
   });
   log.elapsed("npm link", stepStart);
-  const auditCodeCommand = platformCommand("audit-code");
+  const auditCodeCommand = process.platform === "win32"
+    ? join(prefix, "audit-code.cmd")
+    : join(prefix, "bin", "audit-code");
 
   stepStart = Date.now();
   log.step("--version check");
@@ -51,7 +64,7 @@ async function main() {
     await runCommand(auditCodeCommand, ["--version"], {
       label: "audit-code --version",
       failureHint:
-        "Confirm npm link completed successfully and that the linked audit-code binary is on PATH before retrying.",
+        "Confirm npm link created the audit-code binary in the temporary prefix.",
     })
   ).stdout.trim();
   assert.equal(versionOutput, packageVersion);
@@ -84,28 +97,20 @@ async function main() {
   );
 }
 
-// Remove the global `npm link` this smoke creates. Leaving it behind is a real
-// footgun: when this checkout (often an ephemeral git worktree) is later
-// removed, the global `audit-tools` package junction dangles and every
-// global `audit-code` invocation dies with a raw MODULE_NOT_FOUND. Always clean
-// up — even when the smoke fails partway — and never let cleanup failure mask
-// the smoke's own result.
-async function removeGlobalLink() {
-  await runCommand(platformCommand("npm"), ["rm", "--global", "audit-tools"], {
-    cwd: repoRoot,
-    label: "npm unlink (cleanup)",
-    failureHint:
-      "Run `npm rm --global audit-tools` to remove the smoke test's global link.",
-  }).catch((error) => {
-    log.warning(
-      "could not remove the global link; run `npm rm --global audit-tools` manually: " +
-        `${error instanceof Error ? error.message : String(error)}`,
-    );
-  });
-}
-
+const tempRoot = await realpath(tmpdir());
+const prefix = await mkdtemp(join(tempRoot, "audit-code-linked-prefix-"));
 try {
-  await main();
+  await main(prefix);
 } finally {
-  await removeGlobalLink();
+  // Do not follow a replaced prefix, call npm uninstall or touch the
+  // caller's default installation, even when link fails partway through.
+  try {
+    const target = await realpath(prefix);
+    if (target !== prefix || dirname(target) !== tempRoot) {
+      throw new Error("the temporary prefix no longer resolves to its original directory");
+    }
+    await rm(target, { recursive: true, force: true });
+  } catch (error) {
+    log.warning(`could not remove temporary npm prefix ${prefix}: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }

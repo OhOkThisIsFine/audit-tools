@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: tests/audit-status-handoff.test.mjs, tests/audit-smoke.test.mjs
 import { validateAuditArguments, auditArgumentNames, auditHelpRequested, NEXT_STEP_ARGUMENTS, type AuditArgumentContract } from "./cli/argumentContract.js";
 import { requireFunctionalPreflight } from "./cli/functionalPreflight.js";
 import { resolve } from "node:path";
@@ -106,6 +106,10 @@ async function main(argv: string[]): Promise<void> {
 export async function runCli(argv: string[]): Promise<void> {
   await main(argv).catch((error) => {
     console.error(errorMessage(error));
+    if (argv[2] === "next-step") {
+      console.error("audit-code next-step failed. Do not follow an existing current-step.json or current-prompt.md " +
+        "unless this invocation published it; the files may be from an older invocation.");
+    }
     process.exitCode = 1;
   });
 }

@@ -1,3 +1,4 @@
+// sites-pinned: tests/linked-prefix-and-retirement.test.mjs
 // The win32 spawn shim — ONE home for every script that spawns a package-manager
 // shim or a `.bin` wrapper.
 //
@@ -11,14 +12,18 @@ export function quoteForCmd(arg) {
   return `"${arg.replace(/"/g, '""')}"`;
 }
 
-export function resolveSpawn(command, args) {
+export function resolveSpawn(command, args, { verbatim = false } = {}) {
   if (!(process.platform === "win32" && /\.(cmd|bat)$/iu.test(command))) {
     return { command, args };
   }
 
+  const shellCommand = [command, ...args].map(quoteForCmd).join(" ");
   return {
     command: process.env.ComSpec ?? "cmd.exe",
-    args: ["/d", "/s", "/c", [command, ...args].map(quoteForCmd).join(" ")],
+    // cmd /s strips the outer pair. Node's normal Windows argument escaping
+    // instead backslash-escapes the inner quotes, which cmd does not understand.
+    args: ["/d", "/s", "/c", verbatim ? `"${shellCommand}"` : shellCommand],
+    windowsVerbatimArguments: verbatim,
   };
 }
 

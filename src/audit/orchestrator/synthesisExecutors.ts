@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/audit-read-synthesis.test.ts, tests/audit/lens-coverage-real-report.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
 import { AUDIT_REPORT_FILENAME } from "../io/artifacts.js";
 import type { ArtifactBundle, QuestionReportCharterOptions } from "../io/artifacts.js";
 import type { ExecutorRunResult } from "./executorResult.js";
@@ -37,7 +37,7 @@ export function runQuestionSynthesisExecutor(
     updated: {
       ...bundle,
       audit_findings: report,
-      audit_report: renderAuditReportMarkdown(report, { reflections: bundle.agent_reflections, ...options.charter }),
+      audit_report: renderAuditReportMarkdown(report, { reflections: bundle.agent_reflections, ...options.charter, systemic_challenge: bundle.systemic_challenge ?? options.charter?.systemic_challenge }),
     },
     artifacts_written: ["audit-findings.json", AUDIT_REPORT_FILENAME],
     progress_summary: `Rendered ${report.question_review.completion} coverage for ${report.question_review.questions.length} review question(s).`,
@@ -76,7 +76,7 @@ export function runQuestionSynthesisNarrativeExecutor(
   });
   return {
     updated: {
-      ...bundle, audit_findings: report, audit_report: renderAuditReportMarkdown(report, { reflections: bundle.agent_reflections, ...options.charter }),
+      ...bundle, audit_findings: report, audit_report: renderAuditReportMarkdown(report, { reflections: bundle.agent_reflections, ...options.charter, systemic_challenge: bundle.systemic_challenge ?? options.charter?.systemic_challenge }),
       synthesis_narrative: {
         status: "applied", theme_count: themes?.length ?? 0,
         executive_summary_present: Boolean(executive_summary?.trim()), top_risk_count: top_risks?.length ?? 0,

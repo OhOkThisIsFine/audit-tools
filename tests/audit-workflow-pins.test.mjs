@@ -10,6 +10,7 @@ import {
   resolveConceptualReviewSettings,
 } from "../dist/audit/cli/conceptualDispatch.js";
 import { handleDesignReviewBranch, tryConsumeSubmission } from "../dist/audit/cli/nextStepHelpers.js";
+import { readAuditReviewBinding } from "../dist/audit/cli/auditReviewBindings.js";
 import { closeDispatchedLaneOutcomes, GATE_LANES, laneSubmissionPath, recordDispatchedLanes } from "../dist/audit/cli/laneSubmissions.js";
 import { commitFold, createFoldTransaction, recoverFoldReceipt } from "../dist/audit/cli/foldTransaction.js";
 import { foldReceiptPath } from "../dist/audit/io/foldReceiptPath.js";
@@ -68,7 +69,15 @@ test("deep dispatch binds independent context and resumes only pending perspecti
   const { pending_perspectives: all, judge } = initial.workload;
   assert.equal(all.length, 2);
   assert.equal(judge.ready, false);
-  assert.match(initial.instructionLines.join("\n"), /Execute these 2 independent perspective lane\(s\)/);
+  const initialText = initial.instructionLines.join("\n");
+  assert.match(initialText, /Execute these 2 independent perspective lane\(s\)/);
+  assert.match(initialText, /Do not dispatch the judge yet\. Run next-step/);
+  assert.ok(!initialText.replaceAll("\\", "/").includes(judge.prompt_path.replaceAll("\\", "/")));
+  assert.ok(!initial.writePaths.includes(judge.result_path));
+  assert.equal(await readAuditReviewBinding(artifactsDir, GATE_LANES.design_review_conceptual), undefined);
+  const judgeEvents = async () => (await readSubmissionLedger(artifactsDir))
+    .filter(event => event.lane === GATE_LANES.design_review_conceptual);
+  assert.deepEqual(await judgeEvents(), []);
   const evidencePath = initial.readPaths.find(path => path.endsWith("design-review-shared-evidence.md"));
   assert.ok(evidencePath, "Publish shared evidence as separately readable bound context");
   const evidenceHash = digest(await readFile(evidencePath));
@@ -111,6 +120,8 @@ test("deep dispatch binds independent context and resumes only pending perspecti
   const resumeText = resumed.instructionLines.join("\n");
   assert.match(resumeText, /1 of 2 perspective lane\(s\).*reusing/);
   assert.match(resumeText, /1 still-pending independent perspective lane\(s\)/);
+  assert.match(resumeText, /Do not dispatch the judge yet\. Run next-step/);
+  assert.deepEqual(await judgeEvents(), []);
   assert.doesNotMatch(resumeText, /Perspective 1: result not received/);
 
   await deliver(1);
@@ -120,7 +131,12 @@ test("deep dispatch binds independent context and resumes only pending perspecti
   assert.equal(await readFile(manifestPath, "utf8"), round);
   const readyText = ready.instructionLines.join("\n");
   assert.match(readyText, /nothing to execute here/);
+  assert.match(readyText, /Execute ONE \*\*independent judge\*\*/);
   assert.doesNotMatch(readyText, /result not received/);
+  assert.deepEqual(ready.shortfall.outstanding, []);
+  assert.ok(ready.writePaths.includes(judge.result_path));
+  assert.equal((await readAuditReviewBinding(artifactsDir, GATE_LANES.design_review_conceptual)).promptPath, judge.prompt_path);
+  assert.deepEqual((await judgeEvents()).map(event => event.kind), ["dispatched", "prompt_bound", "expected"]);
 });
 
 test("conceptual judge delivery follows the emitted binding through refusal, replay, and shallow transition", async t => {
@@ -151,11 +167,21 @@ test("conceptual judge delivery follows the emitted binding through refusal, rep
     }, { submission_ledger: events });
   }
 
-  const first = await issue();
+  const makeReady = async reReviewSection => {
+    const pending = await issue(reReviewSection);
+    assert.equal(pending.workload.judge.ready, false);
+    assert.equal(await readAuditReviewBinding(artifactsDir, lane), undefined,
+      "a deferred round clears any previous ready deep or shallow judge binding");
+    for (const perspective of pending.workload.pending_perspectives) {
+      await submit(perspective.result_path, await envelope(perspective.prompt_path, { findings: [] }));
+    }
+    return issue(reReviewSection);
+  };
+  const first = await makeReady();
   await issue();
   assert.equal((await rows()).length, 1, "same-binding re-poll does not redispatch");
   const firstJudge = first.workload.judge;
-  const second = await issue("Synthetic revised review scope.");
+  const second = await makeReady("Synthetic revised review scope.");
   const secondJudge = second.workload.judge;
   assert.equal(firstJudge.result_path, secondJudge.result_path, "artifact route is stable");
   assert.notEqual(firstJudge.prompt_path, secondJudge.prompt_path);
@@ -175,9 +201,6 @@ test("conceptual judge delivery follows the emitted binding through refusal, rep
   assert.ok(report(await ledger()).includes(`round \`${a.round_id}\`: 0 of 1 delivered (not_run 1)`));
   assert.ok(report(await ledger()).includes(`round \`${b.round_id}\`: 1 of 1 delivered (findings 1)`));
 
-  for (const perspective of second.workload.pending_perspectives) {
-    await submit(perspective.result_path, await envelope(perspective.prompt_path, { findings: [] }));
-  }
   const valid = await envelope(secondJudge.prompt_path, {
     round_id: b.round_id, findings: [], candidate_dispositions: [], final_finding_shares: [],
   });
@@ -235,7 +258,7 @@ test("conceptual judge delivery follows the emitted binding through refusal, rep
   await submit(shallowSlot, await envelope(shallow.artifactPaths.conceptual_prompt, { findings: [] }));
   const pending = createFoldTransaction();
   assert.equal((await tryConsumeSubmission(artifactsDir, lane, pending)).status, "ok");
-  const replacement = await issue("Synthetic third revision.");
+  const replacement = await makeReady("Synthetic third revision.");
   await submit(shallowSlot, await envelope(replacement.workload.judge.prompt_path, {}));
   await commitFold(artifactsDir, consumed.bundle, pending, async () => {});
   const superseded = (await ledger()).filter(event => event.kind === "rejected").at(-1);
@@ -262,4 +285,100 @@ test("next-step priority selects an actionable obligation with exactly one regis
   assert.equal(complete.state, saved);
   assert.equal(complete.selected_obligation, null);
   assert.equal(complete.selected_executor, null);
+});
+
+test("systemic waves consume a frozen evidence agenda independently of side findings", async () => {
+  const { runSystemicChallengeExecutor: run, systemicChallengeSchemaForBundle: schema,
+    systemicReviewInputRevision: revision } = await import("../dist/audit/orchestrator/systemicChallengeExecutor.js");
+  const { systemicChallengeLane } = await import("../dist/audit/cli/laneSubmissions.js");
+  const { renderSecondOrderAdversaryPrompt: render } = await import("../dist/audit/systemic/secondOrderAdversaryPrompt.js");
+  const prompt = bundle => render({
+    round: bundle.systemic_challenge.rounds.length + 1, metrics: bundle.systemic_challenge.metrics,
+    bundle, submissionPath: "bound.json", evidencePaths: [],
+  });
+  const example = bundle => JSON.parse(prompt(bundle).match(/```json\r?\n([\s\S]*?)\r?\n```/)[1]);
+  const policy = asCheckpoint(confirmedAt);
+  const initial = { intent_checkpoint: policy };
+  const checks = Array.from({ length: 7 }, (_, i) => ({
+    id: `check-${i}`, claim: `Invariant ${i} holds in both workflows`,
+    how: `Trace caller ${i}`, decision_effect: `If unsupported, preserve boundary ${i}`,
+  }));
+  const agenda = [{ id: "share-planner", question: "Share planning?",
+    options: ["Keep separate", "Share the function", "Share the planner"],
+    recommendation: "Try sharing the whole planner.", checks }];
+  const opening = { phase: "discover", agenda, discovery_summary: "Compared planner ownership.", findings: [] };
+  let bundle = run(initial).updated;
+  assert.notEqual(bundle.systemic_challenge.status, "omitted");
+  assert.match(prompt(bundle), /Build the decision agenda/);
+  assert.equal(schema(bundle).safeParse(example(bundle)).success, true);
+  assert.equal(schema(bundle).safeParse({ findings: [] }).success, false);
+  assert.equal(schema(bundle).safeParse({ ...opening, agenda: [...agenda, agenda[0]] }).success, false);
+  const original = bundle;
+  bundle = run(bundle, opening, "discovery-hash").updated;
+  assert.deepEqual(run(bundle, opening, "discovery-hash").updated.systemic_challenge, bundle.systemic_challenge);
+  assert.notEqual(revision(bundle), revision(original));
+  assert.notEqual(systemicChallengeLane(bundle.systemic_challenge.rounds), systemicChallengeLane([]));
+  assert.equal(schema(bundle).safeParse(opening).success, false);
+  assert.equal(schema(bundle).safeParse({ phase: "challenge", results: [], findings: [] }).success, false);
+  for (let i = 0; i < checks.length; i++) {
+    assert.equal(bundle.systemic_challenge.stop_reason, undefined, `must still be open before check ${i}`);
+    const decision = bundle.systemic_challenge.decisions[0];
+    assert.equal(decision.active_check_id, `check-${i}`);
+    assert.doesNotMatch(prompt(bundle), /Build the decision agenda/);
+    assert.equal(schema(bundle).safeParse(example(bundle)).success, true);
+    if (i > 0) assert.match(prompt(bundle), new RegExp(`"focus": "Check whether caller ${i} owns persistence`));
+    const final = i === checks.length - 1;
+    const answer = { decision_id: "share-planner", check_id: `check-${i}`,
+      outcome: final ? "decided" : "narrowed",
+      evidence: [`planner.ts#caller${i}: boundary ${i} cannot be shared.`],
+      conclusion: final ? "Keep the planners separate." : `Leave boundary ${i} separate; test the remaining case.`,
+      ...(final ? {} : { next_check_id: `check-${i + 1}`, next_focus: `Check whether caller ${i + 1} owns persistence.` }) };
+    const wave = result => ({ phase: "challenge", results: [result], findings: [] });
+    assert.equal(schema(bundle).safeParse(wave({ ...answer, check_id: "unissued" })).success, false);
+    if (!final) {
+      assert.equal(schema(bundle).safeParse(wave({ ...answer, next_focus: agenda[0].question })).success, false);
+      assert.equal(schema(bundle).safeParse(wave({ ...answer, next_check_id: "check-0" })).success, false);
+      if (i > 0) {
+        const old = decision.history[0];
+        assert.equal(schema(bundle).safeParse(wave({ ...answer, conclusion: old.conclusion })).success, false);
+        assert.equal(schema(bundle).safeParse(wave({ ...answer, evidence: old.evidence })).success, false);
+      }
+    }
+    bundle = run(bundle, wave(answer), `hash-${i}`).updated;
+  }
+  assert.equal(bundle.systemic_challenge.stop_reason, "converged");
+  assert.equal(bundle.systemic_challenge.converged, true);
+  assert.equal(bundle.systemic_challenge.rounds.length, 8);
+  assert.equal(schema(bundle).safeParse(opening).success, false);
+  assert.equal(run(bundle).updated.systemic_challenge.stop_reason, "converged");
+  const nonDecision = run(original, { ...opening, agenda: [] }).updated.systemic_challenge;
+  assert.equal(nonDecision.stop_reason, "converged");
+
+  const opened = run(original, opening).updated;
+  const blocked = run(opened, { phase: "challenge", findings: [{
+    id: "cleanup", title: "Avoid a redundant tree read", category: "systemic_improvement",
+    lens: "performance", severity: "low", confidence: "high", summary: "Reuse the prior read.",
+    evidence: ["planner.ts#readTree repeats an existing observation."], affected_files: [{ path: "planner.ts" }],
+  }], results: [{
+    decision_id: "share-planner", check_id: "check-0", outcome: "unresolved",
+    evidence: ["resume state fixture is unavailable"], conclusion: "Need saved run state to distinguish identity rules.",
+  }] }).updated.systemic_challenge;
+  assert.equal(blocked.stop_reason, "unresolved");
+  assert.equal(blocked.converged, false);
+  assert.equal(blocked.findings.length, 1);
+  assert.equal(blocked.decisions[0].active_check_id, undefined);
+  const stopped = run(opened, { phase: "challenge", results: [], findings: [],
+    stop: { forced: true, reason: "Independent reviewer unavailable." },
+  }).updated.systemic_challenge;
+  assert.equal(stopped.stop_reason, "host_forced");
+  assert.equal(stopped.host_stop_reason, "Independent reviewer unavailable.");
+  assert.equal(stopped.decisions[0].active_check_id, "check-0");
+
+  const report = renderAuditReportMarkdown({
+    findings: [], work_blocks: [],
+    question_review: { completion: "complete", snapshot_id: "sample", questions: [], accepted: [],
+      adjudications: [], evidence: [], lens_decisions: [], findings: [], consolidations: [], inventory: [], omissions: [] },
+  }, { systemic_challenge: blocked });
+  assert.match(report, /agenda is exhausted; the decisions marked unresolved/);
+  assert.match(report, /resume state fixture is unavailable/);
 });

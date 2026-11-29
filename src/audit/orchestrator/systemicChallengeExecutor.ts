@@ -1,13 +1,13 @@
-// sites-pinned: tests/audit/systemic-evidence-projection.test.ts, tests/audit/systemic-round-identity.test.ts, tests/audit/review-file-map-context.test.ts, tests/audit/review-evidence-right-sizing.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { ExecutorRunResult } from "./executorResult.js";
 import type {
   SystemicChallengeRegister,
   SystemicChallengeRound,
+  SystemicDecisionReview,
 } from "../types/systemicChallenge.js";
 import type {
   Ceiling,
-  SystemicChallengeStop,
   SystemicChallengeSubmission,
 } from "audit-tools/shared";
 import {
@@ -15,6 +15,7 @@ import {
   repoPathUniverse,
   stableStringify,
   systemicChallengeSchema,
+  systemicTextKey,
 } from "audit-tools/shared";
 import type { ZodTypeAny } from "zod";
 import { hashArtifactValue } from "../../shared/artifactFreshness.js";
@@ -24,32 +25,8 @@ import {
   renderSecondOrderAdversaryPrompt,
 } from "../systemic/secondOrderAdversaryPrompt.js";
 import { aggregateMetricsDigest } from "../systemic/aggregateMetricsDigest.js";
-import {
-  SYSTEMIC_ROUND_CEILING,
-  foldChallengeRound,
-} from "../systemic/systemicChallengeLoop.js";
+import { foldChallengeRound } from "../systemic/systemicChallengeLoop.js";
 import { summarizeCoveredThemes } from "../systemic/coveredThemes.js";
-
-/**
- * Convergence rule: the loop terminates only after this many CONSECUTIVE quiet
- * (dry) rounds. Owner decision 2026-08-28: under a one-round rule, a single
- * re-consumed or duplicate submission reports a dry round and terminates the
- * adversary loop permanently — durable submission staging is the class fix
- * (CX-02 blocker 3); two consecutive quiet rounds remove the single-event
- * trigger. Cost accepted: one extra adversary round per audit. The applied
- * rule is recorded on the register (`convergence_rule`) so the artifact is
- * self-describing.
- */
-const QUIET_ROUNDS_TO_CONVERGE = 2;
-
-function appliedConvergenceRule(): NonNullable<
-  SystemicChallengeRegister["convergence_rule"]
-> {
-  return {
-    quiet_rounds_required: QUIET_ROUNDS_TO_CONVERGE,
-    round_ceiling: SYSTEMIC_ROUND_CEILING,
-  };
-}
 
 /**
  * The PREMISE token: a digest of the upstream artifacts the loop reasons over,
@@ -111,7 +88,13 @@ export function systemicPremiseToken(bundle: ArtifactBundle): string {
  * selection is the round's focus, stated in its prompt, never an admission filter.
  */
 export function systemicChallengeSchemaForBundle(bundle: ArtifactBundle): ZodTypeAny {
-  return systemicChallengeSchema(repoPathUniverse(bundle.repo_manifest));
+  const prior = currentSystemicRegister(bundle);
+  return systemicChallengeSchema(repoPathUniverse(bundle.repo_manifest)).superRefine(
+    (submission: SystemicChallengeSubmission, ctx) => {
+      const issue = systemicProgressIssue(prior, submission);
+      if (issue) ctx.addIssue({ code: "custom", message: issue });
+    },
+  );
 }
 
 /** Pending review identity includes the actual carried evidence; it never resets loop history. */
@@ -139,44 +122,87 @@ function omittedRegister(ceiling: Ceiling, generated_at: string): SystemicChalle
     status: "omitted",
     rounds: [],
     converged: false,
-    convergence_rule: appliedConvergenceRule(),
     findings: [],
     validation_issues: [],
   };
 }
 
-/**
- * Systemic improvement-seeking challenge executor (Phase E). Deterministic
- * ENFORCEMENT half of the loop-until-dry pass — the second-order adversary's JUDGMENT
- * (the improvement findings) arrives as a host submission; this executor grounds,
- * dedupes-across-rounds, ranks, and decides convergence (design of record
- * spec/conceptual-design-review-design.md §"Convergence (loop-until-dry)"). Two modes,
- * gated by the ceiling:
- *
- * - **omit** (`shallow` ceiling / no charter layer requested): write an empty
- *   `status:omitted` register so the obligation is satisfied with no host turn (the
- *   conversation-first default; mirrors the charter-clarification omit).
- * - **run** (`deep`/`deepest` ceiling): assemble the metrics digest and fold each
- *   submitted challenge round into the register. A round that surfaced nothing
- *   new and was not host-forced is QUIET; the register marks `converged` only
- *   after {@link QUIET_ROUNDS_TO_CONVERGE} CONSECUTIVE quiet rounds.
- *
- * A round ends the loop when it demonstrably went dry (two consecutive quiet rounds —
- * `stop_reason: "converged"`), when the submission carries a host-forced stop
- * (`"host_forced"`), or when it reaches {@link SYSTEMIC_ROUND_CEILING} without ever
- * having gone dry (`"round_ceiling"`, never a silent or fabricated dry one). The
- * endings are ranked in that order, because a ceiling round that IS the second
- * consecutive quiet one converged on a real signal and reporting it as a budget stop
- * would say the loop never demonstrated one.
- *
- * The loop lives inside one RUN. Its rounds, banked findings and premise token are
- * carried forward only while {@link systemicPremiseToken} matches what the register
- * was opened against; a different premise opens a fresh loop (see that function).
- *
- * The first run (no submission yet) computes the digest and writes an OPEN register
- * (converged:false) so the relay step can dispatch the adversary; each subsequent run
- * with a submission folds a round.
- */
+function currentSystemicRegister(bundle: ArtifactBundle): SystemicChallengeRegister | undefined {
+  const carried = bundle.systemic_challenge;
+  return carried?.round_token === undefined || carried.round_token === systemicPremiseToken(bundle)
+    ? carried
+    : undefined;
+}
+
+/** Refuse invalid transitions before committing a staged answer. */
+function systemicProgressIssue(
+  prior: SystemicChallengeRegister | undefined,
+  submission: SystemicChallengeSubmission,
+): string | undefined {
+  if (prior?.stop_reason || prior?.converged) return "The systemic challenge has already ended.";
+  const agenda = prior?.decisions;
+  if (!agenda) {
+    return submission.phase === "discover" ? undefined : "Submit discovery before challenge results.";
+  }
+  if (submission.phase !== "challenge") return "The discovery agenda is already fixed; answer its pending checks.";
+  const pending = agenda.filter((d) => d.active_check_id !== undefined);
+  const byDecision = new Map(submission.results.map((r) => [r.decision_id, r]));
+  if (byDecision.size !== submission.results.length) return "Answer each pending decision at most once.";
+  const mismatch = submission.results.find((r) => !pending.some((d) => d.id === r.decision_id));
+  if (mismatch) return `Decision ${mismatch.decision_id} is not open for review.`;
+  for (const decision of pending) {
+    const result = byDecision.get(decision.id);
+    if (!result) {
+      if (submission.stop) continue;
+      return `Return a result for pending decision ${decision.id}, check ${decision.active_check_id}.`;
+    }
+    if (result.check_id !== decision.active_check_id) {
+      return `Decision ${decision.id} expects check ${decision.active_check_id}, not ${result.check_id}.`;
+    }
+    const conclusion = systemicTextKey(result.conclusion);
+    const focus = result.next_focus === undefined ? undefined : systemicTextKey(result.next_focus);
+    if (result.outcome === "narrowed" &&
+        (conclusion === systemicTextKey(decision.recommendation) ||
+         decision.history.some((r) => systemicTextKey(r.conclusion) === conclusion) ||
+         (decision.history.length > 0 && result.evidence.every((item) =>
+           decision.history.some((r) => r.evidence.some((seen) => systemicTextKey(seen) === systemicTextKey(item))))))) {
+      return `Decision ${decision.id} did not narrow on new evidence. Record the remaining question as unresolved if there is no progress.`;
+    }
+    if (result.outcome === "narrowed" && (focus === systemicTextKey(decision.question) ||
+        decision.history.some((r) => r.next_focus && systemicTextKey(r.next_focus) === focus))) {
+      return `Decision ${decision.id} needs a narrower, unrepeated next focus.`;
+    }
+    if (result.outcome === "narrowed" && (
+      !decision.checks.some((c) => c.id === result.next_check_id) ||
+      result.next_check_id === result.check_id ||
+      decision.history.some((r) => r.check_id === result.next_check_id)
+    )) {
+      return `Decision ${decision.id} needs an unused check from the discovery agenda. If no such check can change it, record it as unresolved.`;
+    }
+  }
+  return undefined;
+}
+
+function advanceDecisions(
+  prior: SystemicDecisionReview[] | undefined,
+  submission: SystemicChallengeSubmission,
+): SystemicDecisionReview[] {
+  if (submission.phase === "discover") {
+    return submission.agenda.map((d) => ({ ...d, active_check_id: d.checks[0]!.id, history: [] }));
+  }
+  const results = new Map(submission.results.map((r) => [r.decision_id, r]));
+  return (prior ?? []).map((decision) => {
+    const result = results.get(decision.id);
+    return result
+      ? {
+          ...decision,
+          active_check_id: result.outcome === "narrowed" ? result.next_check_id : undefined,
+          history: [...decision.history, result],
+        }
+      : decision;
+  });
+}
+
 export function runSystemicChallengeExecutor(
   bundle: ArtifactBundle,
   submission?: SystemicChallengeSubmission,
@@ -184,198 +210,72 @@ export function runSystemicChallengeExecutor(
 ): ExecutorRunResult {
   const ceiling = resolveCharterCeiling(bundle.intent_checkpoint);
   const generated_at = new Date().toISOString();
-
-  // Iterative-fold duplicate guard (CX-02 landing 3): a submission whose
-  // round-bound content hash the register already folded is IGNORED — never folded again,
-  // and above all never counted as a quiet round, which is what would converge
-  // the adversary loop falsely and permanently. Reachable when a crash between
-  // the fold's core commit and its staged-submission cleanup restores an
-  // already-folded submission.
-  if (
-    submission &&
-    submissionHash &&
-    bundle.systemic_challenge?.folded_submission_hashes?.includes(submissionHash)
-  ) {
-    return {
-      updated: { ...bundle },
-      artifacts_written: ["systemic_challenge.json"],
-      progress_summary:
-        "Systemic challenge: duplicate round submission ignored (its content hash is already folded into the register).",
-    };
-  }
+  const result = (register: SystemicChallengeRegister, progress_summary: string): ExecutorRunResult => ({
+    updated: { ...bundle, systemic_challenge: register },
+    artifacts_written: ["systemic_challenge.json"],
+    progress_summary,
+  });
 
   if (!ceilingRequestsCharters(ceiling)) {
-    const omitted = omittedRegister(ceiling, generated_at);
-    return {
-      updated: { ...bundle, systemic_challenge: omitted },
-      artifacts_written: ["systemic_challenge.json"],
-      progress_summary: `Systemic challenge omitted (ceiling '${ceiling.rung}' does not request the systemic layer).`,
-    };
+    return result(omittedRegister(ceiling, generated_at), "Systemic challenge omitted at this review depth.");
+  }
+  const prior = currentSystemicRegister(bundle);
+  if (submission && submissionHash && prior?.folded_submission_hashes?.includes(submissionHash)) {
+    return result(prior, "Systemic challenge: already accepted this submission; no checks consumed.");
   }
 
-  const metrics = aggregateMetricsDigest(bundle);
-  const round_token = systemicPremiseToken(bundle);
-  const carried = bundle.systemic_challenge;
-  // A register opened against a DIFFERENT premise belongs to a different run:
-  // its round counter and banked improvements must not present themselves as this
-  // run's (re-dogfood 2026-07-21 — a run opened at "round 10" holding 11 findings
-  // from earlier sessions). A register with NO token predates the binding, so it
-  // carries as it always did — and that carry is the one-way migration: this run
-  // stamps the token on the register it writes, so the same register can never
-  // take the no-token branch twice. ONLY a differing token resets.
-  const prior =
-    carried?.round_token === undefined || carried.round_token === round_token
-      ? carried
-      : undefined;
-  const priorFindings = prior?.findings ?? [];
-  const priorRounds = prior?.rounds ?? [];
-
-  // A reload is not a round. Preserve the stop on the same premise, including
-  // the one-time carry of older, tokenless registers.
+  const register: SystemicChallengeRegister = {
+    target: "systemic_challenge",
+    rounds: [],
+    findings: [],
+    converged: false,
+    validation_issues: [],
+    ...prior,
+    generated_at,
+    ceiling,
+    metrics: aggregateMetricsDigest(bundle),
+    round_token: systemicPremiseToken(bundle),
+  };
+  if (prior?.status === "omitted") delete register.status;
   if (!submission) {
-    const stopReason = prior?.stop_reason;
-    const legacyEnd = prior?.status !== "omitted" && prior?.converged === true && stopReason === undefined;
-    const register: SystemicChallengeRegister = {
-      generated_at,
-      target: "systemic_challenge",
-      ceiling,
-      metrics,
-      rounds: priorRounds,
-      covered_themes: summarizeCoveredThemes(priorFindings),
-      round_token,
-      ...(prior?.folded_submission_hashes
-        ? { folded_submission_hashes: prior.folded_submission_hashes }
-        : {}),
-      converged: stopReason === "converged" || legacyEnd,
-      ...(stopReason === undefined ? {} : { stop_reason: stopReason }),
-      convergence_rule: appliedConvergenceRule(),
-      findings: priorFindings,
-      validation_issues: prior?.validation_issues ?? [],
-    };
-    return {
-      updated: { ...bundle, systemic_challenge: register },
-      artifacts_written: ["systemic_challenge.json"],
-      progress_summary: stopReason === undefined && !legacyEnd
-        ? `Systemic challenge loop open: ${priorFindings.length} improvement(s) so far, ` +
-          `${priorRounds.length} round(s) run - awaiting the next adversary round.`
-        : `Systemic challenge stays ended (${stopReason ?? "legacy register"}): ${priorFindings.length} improvement(s), ${priorRounds.length} round(s).`,
-    };
+    return result(register, prior?.stop_reason
+      ? `Systemic challenge stays ended (${prior.stop_reason}).`
+      : prior?.decisions ? "Systemic challenge awaits the selected evidence checks."
+        : "Systemic challenge awaits independent design discovery.");
   }
-
-  // A submission is present: fold this challenge round.
-  const roundNumber = priorRounds.length + 1;
+  // The executor is also callable outside the staged host gate.
+  const validated = systemicChallengeSchemaForBundle(bundle).parse(submission) as SystemicChallengeSubmission;
+  const round = register.rounds.length + 1;
   const folded = foldChallengeRound({
-    prior: priorFindings,
-    submitted: submission.findings,
-    round: roundNumber,
-    // Three lane DAGs, unmerged (design of record 2026-09-15): the blast-radius
-    // substrate is their UNION with lane-prefixed ids, so a finding's node reach is
-    // read on the graph that carries it and ids never collide across lanes.
+    prior: register.findings,
+    submitted: validated.findings,
+    round,
     goalGraph: laneGoalGraphUnion(bundle),
     repoManifest: bundle.repo_manifest,
   });
+  register.rounds = [...register.rounds, { round, phase: validated.phase, new_finding_ids: folded.new_finding_ids }];
+  if (submissionHash) register.folded_submission_hashes = [...(register.folded_submission_hashes ?? []), submissionHash];
+  register.findings = folded.findings;
+  register.covered_themes = summarizeCoveredThemes(folded.findings);
+  register.validation_issues = [...register.validation_issues, ...folded.validation_issues];
+  if (validated.phase === "discover") register.discovery_summary = validated.discovery_summary;
+  register.decisions = advanceDecisions(register.decisions, validated);
 
-  const hostForced = submission.stop?.forced === true;
-  const round: SystemicChallengeRound = {
-    round: roundNumber,
-    new_finding_ids: folded.new_finding_ids,
-    dry: !hostForced && folded.dry,
-  };
-  const rounds = [...priorRounds, round];
-  const foldedHashes = submissionHash
-    ? [...(prior?.folded_submission_hashes ?? []), submissionHash]
-    : prior?.folded_submission_hashes;
-  // CONSECUTIVE-QUIET convergence: the loop terminates only when the last
-  // QUIET_ROUNDS_TO_CONVERGE rounds were ALL dry. Derived from the persisted
-  // rounds themselves — no separate counter state to drift.
-  const convergedOnQuiet =
-    rounds.length >= QUIET_ROUNDS_TO_CONVERGE &&
-    rounds.slice(-QUIET_ROUNDS_TO_CONVERGE).every((r) => r.dry);
-  // The endings, each recorded as what it is, in precedence order. A host-forced
-  // stop is the host saying so and outranks everything. A DEMONSTRATED dry
-  // convergence outranks the ceiling: a ceiling round whose fold happened to be
-  // the second consecutive quiet one converged on a real signal, and reporting
-  // it as a budget stop states a falsehood about why the loop ended (the
-  // ceiling's own wording — "the loop ends here, not on a demonstrated dry
-  // signal" — would be affirmatively wrong). The ceiling is the LAST resort,
-  // for the loop that ran out of rounds without ever going dry. An already
-  // recorded reason survives a later round's fold, so the loop stays ended.
-  const ceilingReached = rounds.length >= SYSTEMIC_ROUND_CEILING;
-  const effectiveStop: SystemicChallengeStop | undefined = hostForced
-    ? submission.stop
-    : undefined;
-  const priorStopReason = prior?.stop_reason;
-  const stop_reason: SystemicChallengeRegister["stop_reason"] =
-    priorStopReason ??
-    (hostForced
-      ? "host_forced"
-      : convergedOnQuiet
-        ? "converged"
-        : ceilingReached
-          ? "round_ceiling"
-          : undefined);
-  const converged = stop_reason === "converged";
-  // Which round the reason came from — THIS one, or an earlier one the register
-  // already recorded. Read off the branch that produced it, never re-derived
-  // from the ending's shape.
-  const stopRecordedThisRound = priorStopReason === undefined;
-
-  /**
-   * The note is derived from the RECORDED `stop_reason`, never re-derived from
-   * this round's shape. Re-deriving let the summary say "loop converged" for a
-   * register whose own `stop_reason` was `host_forced` — and in the plain case
-   * (a forced stop carrying findings, then a quiet round) it claimed "nothing
-   * new for 2 consecutive rounds" when exactly ONE round was dry and the loop had
-   * in fact ended because the host said so. That is the fabricated dry signal
-   * this whole change exists to remove, and the summary is the surface an
-   * operator reads without opening the artifact.
-   *
-   * `convergedOnQuiet` is still the gate on the convergence wording, so the note
-   * never claims consecutive quiet rounds the persisted set does not show.
-   */
-  const stopNote =
-    stop_reason === "host_forced"
-      ? effectiveStop
-        ? ` — host-forced stop recorded (${effectiveStop.reason}).`
-        : " — host-forced stop recorded in an earlier round; the loop stays ended."
-      : stop_reason === "round_ceiling" && ceilingReached && !convergedOnQuiet
-        ? ` — round ceiling reached (${SYSTEMIC_ROUND_CEILING}); the loop ends here, not on a demonstrated dry signal.`
-        : stop_reason === "converged" && convergedOnQuiet
-          ? ` — nothing new for ${QUIET_ROUNDS_TO_CONVERGE} consecutive rounds, loop converged.`
-          : stop_reason === "round_ceiling"
-            ? " — the loop stays ended on the round ceiling recorded in an earlier round."
-            : stopRecordedThisRound
-              ? null
-              : " — the loop stays ended on the stop an earlier round recorded.";
-
-  const register: SystemicChallengeRegister = {
-    generated_at,
-    target: "systemic_challenge",
-    ceiling,
-    metrics,
-    rounds,
-    covered_themes: summarizeCoveredThemes(folded.findings),
-    round_token,
-    ...(foldedHashes ? { folded_submission_hashes: foldedHashes } : {}),
-    converged,
-    ...(stop_reason ? { stop_reason } : {}),
-    convergence_rule: appliedConvergenceRule(),
-    findings: folded.findings,
-    validation_issues: [
-      ...(prior?.validation_issues ?? []),
-      ...folded.validation_issues,
-    ],
-  };
-  return {
-    updated: { ...bundle, systemic_challenge: register },
-    artifacts_written: ["systemic_challenge.json"],
-    progress_summary:
-      `Systemic challenge round ${round.round}: ${folded.new_finding_ids.length} new improvement(s)` +
-      (stopNote ??
-        (round.dry
-          ? " — quiet round; the loop converges after the next consecutive quiet round."
-          : `, ${folded.findings.length} total; loop continues.`)),
-  };
+  const pending = register.decisions.filter((d) => d.active_check_id !== undefined).length;
+  const unresolved = register.decisions.filter((d) => d.history.at(-1)?.outcome === "unresolved").length;
+  if (validated.stop) {
+    register.stop_reason = "host_forced";
+    register.host_stop_reason = validated.stop.reason;
+  } else if (pending === 0) {
+    register.stop_reason = unresolved === 0 ? "converged" : "unresolved";
+    register.converged = unresolved === 0;
+  }
+  return result(register,
+    `Systemic challenge ${validated.phase}: ${folded.new_finding_ids.length} new improvement(s); ` +
+    (validated.stop ? `stopped: ${validated.stop.reason}`
+      : pending > 0 ? `${pending} decision(s) have a specific check remaining.`
+        : unresolved > 0 ? `agenda exhausted with ${unresolved} unresolved decision(s).`
+          : "agenda resolved."));
 }
 
 /**
