@@ -42,11 +42,11 @@ const IntakeSourceSchema = z
   .strict();
 export type IntakeSource = z.infer<typeof IntakeSourceSchema>;
 
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/u);
+const digestSchema = z.string().regex(/^[a-f0-9]{64}$/u);
 export const DiscoveredInputBindingSchema = z.object({
   path: z.string().min(1),
-  sha256,
-  publication_sha256: sha256.optional(),
+  sha256: digestSchema,
+  publication_sha256: digestSchema.optional(),
 }).strict();
 export type DiscoveredInputBinding = z.infer<typeof DiscoveredInputBindingSchema>;
 export type VerifiedDiscoveredInput = DiscoveredInputBinding & { bytes: Buffer };
