@@ -55,6 +55,7 @@ import {
   SOURCE_EXTENSIONS,
   STRING_LITERAL_PATTERN,
 } from "./graphPathUtils.js";
+import { extractPhpClassImportEdges } from "./graphPhpImports.js";
 import { extractPythonImportEdges } from "./graphPythonImports.js";
 import { isTestPath, normalizeExtractorPath } from "./pathPatterns.js";
 import {
@@ -185,12 +186,14 @@ const EDGE_KIND = {
 
 const ANALYZER_DATAFLOW_EDGE_CONFIDENCE = 0.7;
 
+// sites-pinned: tests/php-graph-imports.test.mjs
 function shouldReadForGraph(file: RepoManifest["files"][number]): boolean {
   const normalized = normalizeGraphPath(file.path);
   return (
     file.size_bytes <= MAX_GRAPH_SOURCE_BYTES &&
     (SOURCE_LANGUAGES.has(file.language) ||
       SOURCE_EXTENSIONS.some((extension) => normalized.endsWith(extension)) ||
+      /\.php$/i.test(normalized) ||
       isGoWorkspaceManifestPath(normalized) ||
       isCargoManifestPath(normalized) ||
       isMavenPomPath(normalized) ||
@@ -1085,6 +1088,10 @@ export function buildGraphBundle(
   }
 
   accumulateCrossFileEdges(acc, pathLookup, options, repoManifest, dispositionMap, pathIndex);
+  // sites-pinned: tests/php-graph-imports.test.mjs
+  if (options.fileContents) {
+    acc.imports.push(...extractPhpClassImportEdges(options.fileContents, new Set(pathLookup.values())));
+  }
 
   if (options.edgeCacheSink) {
     options.edgeCacheSink.cache = {

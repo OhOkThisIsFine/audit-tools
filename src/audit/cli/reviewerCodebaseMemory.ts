@@ -1,6 +1,6 @@
 // sites-pinned: tests/review-evidence.test.mjs
 import { access, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, posix } from "node:path";
 import { z } from "zod";
 import {
   hashContent, isFileMissingError, isSha256, resolveWithinRoot,
@@ -181,30 +181,52 @@ const location = (value: string | undefined) => {
   return Number.isSafeInteger(line) && line > 0 ? line : undefined;
 };
 
-async function queryPage(binary: string, home: string, q: Query) {
+type EnclosingCaller = { symbol: string; start_line: number; end_line: number };
+
+/** Attribute only an existing file-level observation, never create a call edge.
+ * With no columns for source offsets, overlapping spans and the declaration
+ * line are ambiguous. Keep the original CBM file caller in those cases. */
+export function rustEnclosingCaller(rows: readonly string[][], path: string, caller: string, line?: number): EnclosingCaller | undefined {
+  if (!path.endsWith(".rs") || !caller.endsWith("." + posix.basename(path) + ".__file__") || line === undefined) return;
+  const covered: EnclosingCaller[] = [];
+  for (const [labels, symbol, file, start, end] of rows) {
+    if (file !== path || !symbol || (labels !== '["Function"]' && labels !== '["Method"]')) continue;
+    const start_line = location(start), end_line = location(end);
+    if (start_line === undefined || end_line === undefined || start_line > end_line) return;
+    if (start_line <= line && line <= end_line) covered.push({ symbol, start_line, end_line });
+  }
+  return covered.length === 1 && covered[0].start_line < line ? covered[0] : undefined;
+}
+
+async function queryPage(binary: string, home: string, q: Query, includeRustFileCallers = false) {
   const symbols = q.detail === "symbols";
   const columns = symbols
     ? ["a.name", "a.qualified_name", "a.file_path", "a.start_line", "a.end_line"]
     : ["a.file_path", "b.file_path", "a.qualified_name", "b.qualified_name", "r.line"];
   const filters = symbols ? [selector("a", q)] : [
-    ...(q.direction !== "inbound" ? [selector("a", q)] : []),
+    ...(q.direction !== "inbound" ? [selector("a", q), ...(includeRustFileCallers && q.symbol && q.path.endsWith(".rs")
+      ? ["(a.file_path = " + literal(q.path) + " AND a.name = " + literal(posix.basename(q.path)) + ")"] : [])] : []),
     ...(q.direction !== "outbound" ? [selector("b", q)] : []),
   ];
   const cypher = (symbols ? "MATCH (a)" : "MATCH (a)-[r:CALLS]->(b)") + " WHERE "
     + filters.join(" OR ") + " RETURN " + columns.join(",");
+  return queryRows(binary, home, cypher, columns, q.limit, q.cursor);
+}
+
+async function queryRows(binary: string, home: string, cypher: string, columns: string[], limit: number, cursor?: string) {
   const page = answer.safeParse(await run(binary, home, "query_graph", {
-    project: PROJECT, format: "json", query: cypher, max_rows: q.limit, max_output_tokens: 4000,
-    ...(q.cursor && { cursor: q.cursor }),
+    project: PROJECT, format: "json", query: cypher, max_rows: limit, max_output_tokens: 4000,
+    ...(cursor && { cursor }),
   }, 20_000));
   if (!page.success) throw new Error("Codebase Memory query_graph returned an incompatible page schema.");
   const result = page.data;
   if (result.columns.join(",") !== columns.join(",") || result.rows.some(row => row.length !== columns.length) ||
-      result.rows.length > q.limit || (result.has_more ? !result.next_cursor || result.next_cursor === q.cursor : result.truncated)) {
+      result.rows.length > limit || (result.has_more ? !result.next_cursor || result.next_cursor === cursor : result.truncated)) {
     throw new Error("Codebase Memory query_graph did not return a usable graph page.");
   }
   // Older builds can report the clipped row count as their total. Never treat
   // a page at the requested bound as complete without pagination metadata.
-  if (result.has_more === undefined && (q.cursor || result.rows.length === q.limit || result.total !== result.rows.length)) {
+  if (result.has_more === undefined && (cursor || result.rows.length === limit || result.total !== result.rows.length)) {
     throw new Error("Codebase Memory query_graph cannot continue this page. Use a newer build, narrow the query, or use native file links.");
   }
   return result;
@@ -223,21 +245,34 @@ export async function queryReviewerCbm(index: string, meta: ReviewerCbm, allowed
   if (meta.build !== await executableBuild(binary)) {
     throw new Error("The installed Codebase Memory build changed or is on a different host. Run next-step on that host to rebuild or use native file links.");
   }
-  const result = await queryPage(binary, home, q);
+  const result = await queryPage(binary, home, q, true);
   const symbols = q.detail === "symbols";
+  let rustSpans: string[][] = [];
+  if (!symbols && q.direction !== "inbound" && q.path.endsWith(".rs") && result.rows.some(([from, to, caller, , line]) =>
+    from === q.path && allowed.has(from) && allowed.has(to) && caller.endsWith("." + posix.basename(from) + ".__file__") && location(line))) {
+    const cols = ["labels(a)", "a.qualified_name", "a.file_path", "a.start_line", "a.end_line"];
+    // One bounded lookup of metadata already in the same frozen index. A
+    // partial page cannot establish uniqueness; an unsupported optional query
+    // must not suppress the original observations.
+    const spans = await queryRows(binary, home, "MATCH (a) WHERE " + selector("a", { ...q, symbol: undefined })
+      + " RETURN " + cols.join(","), cols, 128).catch(() => undefined);
+    if (spans && !spans.has_more) rustSpans = spans.rows;
+  }
   const entries = result.rows.flatMap<
     { name: string; symbol: string; path: string; start_line?: number; end_line?: number } |
-    { from: string; to: string; caller: string; callee: string; line?: number }
+    { from: string; to: string; caller: string; callee: string; line?: number; enclosing_caller?: EnclosingCaller }
   >(row => {
     const [a, b, c, d, e] = row as [string, string, string, string, string];
     if (symbols) return c === q.path && allowed.has(c) && (!q.symbol || a === q.symbol || b === q.symbol)
       ? [{ name: a, symbol: b, path: c, start_line: location(d), end_line: location(e) }] : [];
     const hit = (q.direction !== "inbound" && a === q.path) || (q.direction !== "outbound" && b === q.path);
     const symbolMatches = (value: string) => !q.symbol || value === q.symbol || value.endsWith("." + q.symbol);
-    const selected = (q.direction !== "inbound" && a === q.path && symbolMatches(c)) ||
+    const line = location(e);
+    const enclosingCaller = a === q.path ? rustEnclosingCaller(rustSpans, a, c, line) : undefined;
+    const selected = (q.direction !== "inbound" && a === q.path && (symbolMatches(c) || (enclosingCaller && symbolMatches(enclosingCaller.symbol)))) ||
       (q.direction !== "outbound" && b === q.path && symbolMatches(d));
     return hit && selected && allowed.has(a) && allowed.has(b)
-      ? [{ from: a, to: b, caller: c, callee: d, line: location(e) }] : [];
+      ? [{ from: a, to: b, caller: c, callee: d, line, ...(enclosingCaller && { enclosing_caller: enclosingCaller }) }] : [];
   });
   return { path: q.path, detail: q.detail, engine: meta.engine, entries,
     coverage: "Indexed observations only; verify against frozen source. A missing row does not prove no symbol or call site exists.",

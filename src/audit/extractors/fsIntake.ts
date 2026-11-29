@@ -1,10 +1,10 @@
-// sites-pinned: tests/audit/frozen-snapshot.test.ts, tests/audit/run-snapshot.test.ts
+// sites-pinned: tests/language-inventory.test.mjs
 import { createReadStream } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { open, readdir, readFile, stat } from "node:fs/promises";
 import { hashContent, hashContentStream, toPosixPath } from "audit-tools/shared";
 import { join, relative, resolve } from "node:path";
 import type { RepoManifest } from "../types.js";
-import { buildRepoManifest, type InventoryInputFile } from "./fileInventory.js";
+import { ambiguousLanguageHint, buildRepoManifest, type InventoryInputFile } from "./fileInventory.js";
 import { hashTextIdentity } from "../../shared/hash.js";
 import { isBinaryArtifact, normalizeExtractorPath } from "./pathPatterns.js";
 
@@ -72,6 +72,24 @@ interface WalkContext {
   maxFileSizeBytes: number;
 }
 
+// sites-pinned: tests/language-inventory.test.mjs
+async function readLanguageHint(path: string, absolutePath: string, buffered?: Buffer) {
+  if (!/\.(?:php|rs)$/iu.test(path)) return undefined;
+  const limit = 2048;
+  if (buffered) return ambiguousLanguageHint(path, buffered.subarray(0, limit));
+  const handle = await open(absolutePath, "r").catch(() => undefined);
+  if (!handle) return undefined;
+  try {
+    const head = Buffer.alloc(limit);
+    const { bytesRead } = await handle.read(head, 0, limit, 0);
+    return ambiguousLanguageHint(path, head.subarray(0, bytesRead));
+  } catch {
+    return undefined;
+  } finally {
+    await handle.close();
+  }
+}
+
 async function walk(
   ctx: WalkContext,
   current: string,
@@ -113,17 +131,20 @@ async function walk(
       continue;
     }
 
-    // sites-pinned: tests/audit/fs-intake.test.ts
+    // sites-pinned: tests/language-inventory.test.mjs
     let fingerprints: Pick<InventoryInputFile, "hash" | "normalized_hash"> = {};
+    let buffered: Buffer | undefined;
     if (ctx.hashFiles) {
       const source = info.size <= ctx.maxFileSizeBytes
         ? await readFile(absolutePath) : createReadStream(absolutePath);
+      buffered = Buffer.isBuffer(source) ? source : undefined;
       const binary = isBinaryArtifact(normalizeExtractorPath(relativePath));
       fingerprints = binary
         ? { hash: Buffer.isBuffer(source) ? hashContent(source) : await hashContentStream(source) }
         : await hashTextIdentity(source);
     }
-    results.push({ path: relativePath, size_bytes: info.size, ...fingerprints });
+    const language_hint = await readLanguageHint(relativePath, absolutePath, buffered);
+    results.push({ path: relativePath, size_bytes: info.size, ...fingerprints, language_hint });
   }
 }
 

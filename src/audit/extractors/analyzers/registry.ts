@@ -12,8 +12,8 @@ import { sqlAnalyzer } from "./sql.js";
 
 /**
  * Registered language analyzers, in within-phase order (seam → TS/JS →
- * Python → HTML → CSS). SQL is a registry stub (recognises `.sql`, emits no
- * edges yet). The tree-sitter analyzers (Python/HTML/CSS) load their grammar
+ * Python → HTML → CSS). SQL resolves conservative source references in
+ * `.sql` files and `.sql.in` templates. The tree-sitter analyzers (Python/HTML/CSS) load their grammar
  * from the `web-tree-sitter` dependency and degrade to the regex floor when
  * it cannot be resolved — a degradation that is surfaced on stderr, never
  * silent (see `surfaceAbsent`).

@@ -10,6 +10,24 @@ import { promisify } from "node:util";
 const checkout = resolve(process.env.AUDIT_TOOLS_TRIAL_CHECKOUT ?? process.cwd());
 const load = file => import(pathToFileURL(join(checkout,"dist",file)).href);
 
+test("Rust CBM file-level calls gain only unambiguous enclosing callable hints", async () => {
+  const { rustEnclosingCaller } = await load("audit/cli/reviewerCodebaseMemory.js");
+  const path = "src/benchmark/mod.rs", caller = "project.src.benchmark.mod.rs.__file__";
+  const run = "project.src.benchmark.mod.Benchmark.run";
+  const rows = [
+    ['["Module"]', "project.src.benchmark.mod", path, "1", "470"],
+    ['["Method"]', run, path, "160", "468"],
+    ['["Method"]', "project.src.benchmark.mod.Benchmark.run_preparation_command", path, "128", "135"],
+  ];
+  // Pinned Hyperfine: the self.run_preparation_command call at 181 lives in Benchmark::run.
+  assert.deepEqual(rustEnclosingCaller(rows, path, caller, 181), { symbol: run, start_line: 160, end_line: 468 });
+  assert.equal(rustEnclosingCaller(rows, path, run, 181), undefined);
+  assert.equal(rustEnclosingCaller(rows, path, caller, 160), undefined);
+  assert.equal(rustEnclosingCaller(rows, path, caller, 32), undefined);
+  assert.equal(rustEnclosingCaller([...rows, ['["Function"]', "nested", path, "175", "185"]], path, caller, 181), undefined);
+  assert.equal(rustEnclosingCaller([...rows, ['["Method"]', "malformed", path, "", "185"]], path, caller, 181), undefined);
+});
+
 test("selected analyzers that did not run cannot be credited as covering source", async () => {
   const { analyzerCalibrationRequest, currentAnalyzerCalibration } = await load("audit/orchestrator/analyzerCalibration.js");
   const selection = {input_sha256:"1".repeat(64),decisions:[{tool:"semgrep",action:"run",reason:"Source rules would be useful."}],additional_checks:[],gaps:[]};

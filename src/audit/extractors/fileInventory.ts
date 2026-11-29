@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/fs-intake.test.ts
+// sites-pinned: tests/language-inventory.test.mjs
 import type { RepoManifest } from "../types.js";
 import { normalizeExtractorPath } from "./pathPatterns.js";
 import { LANGUAGE_BY_EXTENSION } from "./languageMap.generated.js";
@@ -9,6 +9,7 @@ export interface InventoryInputFile {
   size_bytes: number;
   hash?: string;
   normalized_hash?: string;
+  language_hint?: "hack" | "renderscript";
 }
 
 // The generated linguist map resolves a few common extensions to obscure
@@ -21,9 +22,31 @@ const EXTENSION_LANGUAGE_OVERRIDES: Record<string, string> = {
   markdown: "markdown",
   yaml: "yaml",
   yml: "yaml",
+  rs: "rust",
+  php: "php",
 };
 
+/** Both intake and the SQL analyzer recognize build-time SQL templates. */
+export function isSqlSourcePath(path: string): boolean {
+  return /\.sql(?:\.in)?$/iu.test(path);
+}
+
+/** Only bounded content from an ambiguous extension may override its default. */
+export function ambiguousLanguageHint(path: string, head: Buffer): InventoryInputFile["language_hint"] {
+  const text = head.toString("utf8");
+  if (/\.php$/iu.test(path) && /^\s*<\?hh(?:\s|$)/iu.test(text)) return "hack";
+  if (/\.rs$/iu.test(path)) {
+    const preamble = /^(?:\s+|\/\/[^\r\n]*|\/\*(?:(?!\/\*|\*\/)[\s\S])*\*\/)+/u;
+    const start = text.replace(preamble, "")
+      .replace(/^#[ \t]*pragma[ \t]+version[ \t]*\(1\)[ \t]*/u, "")
+      .replace(preamble, "");
+    if (/^#[ \t]*pragma[ \t]+rs[ \t]+java_package_name[ \t]*\(/u.test(start)) return "renderscript";
+  }
+  return undefined;
+}
+
 function inferLanguage(path: string): string {
+  if (isSqlSourcePath(path)) return "sql";
   const normalized = normalizeExtractorPath(path);
   const base = normalized.split("/").pop() ?? normalized;
   const extension = (
@@ -56,7 +79,7 @@ export function buildRepoManifest(
     files: files
       .map((file) => ({
         path: file.path,
-        language: inferLanguage(file.path),
+        language: file.language_hint ?? inferLanguage(file.path),
         size_bytes: file.size_bytes,
         hash: file.hash,
         ...(file.normalized_hash === undefined ? {} : { normalized_hash: file.normalized_hash }),
