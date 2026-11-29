@@ -217,8 +217,6 @@ async function mergedCounterexamples(artifactsDir: string, revision: string, his
 
 /** One author/revision loop, with independent review over the executable plan itself. */
 export async function buildNextContractPipelineStep(options: ContractPipelineStepOptions): Promise<RemediationStep | null> {
-  let graph: Promise<string> | undefined;
-  options = { ...options, planningGraph: () => graph ??= preparePlanningGraph(options) };
   const source = await ensureSource(options);
   const paths = executionPlanPaths(options.artifactsDir);
   if (stableStringify(source.intent ?? null) !== stableStringify(await readExecutionIntent(options.artifactsDir) ?? null)) {
@@ -232,6 +230,13 @@ export async function buildNextContractPipelineStep(options: ContractPipelineSte
     try { actual = hashContent(await readFile(entry.path)); } catch { actual = "missing"; }
     if (actual !== entry.sha256) return emit(options, `The agreed input ${entry.path} changed or disappeared. The current plan is preserved. Restore the agreed source or explicitly start a new run; an old review cannot authorize changed source evidence.`, "blocked");
   }
+  // Path A binds the structured report separately from operator guidance.
+  // Request-only intake puts every bound source in request.source_paths.
+  const reportEntries = source.sources.filter(entry => !source.request?.source_paths.includes(entry.path));
+  const boundReport = reportEntries.length === 1 ? reportEntries[0] : undefined;
+  const graphOptions = { root: options.root, artifactsDir: options.artifactsDir, boundReport };
+  let graph: Promise<string> | undefined;
+  options = { ...options, planningGraph: () => graph ??= preparePlanningGraph(graphOptions) };
   const state = await readOptionalJsonFile<Pick<RemediationState, "plan" | "items" | "wave_simplifications">>(join(options.artifactsDir, STATE_FILENAME));
   const acceptedUnits = new Map<string, ExecutionUnit>();
   for (const unit of state?.plan?.units ?? []) {

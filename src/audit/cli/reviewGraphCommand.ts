@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { compareCodeUnits, hashContent, isSha256, type GraphBundle } from "audit-tools/shared";
+import { BaselineSourceExceptionSchema } from "../../shared/types/graph.js";
 import { getFlag } from "./args.js";
 import { outputJson } from "./cliHelpers.js";
 import { queryReviewerCbm, ReviewerCbmSchema, type ReviewerCbm } from "./reviewerCodebaseMemory.js";
@@ -9,7 +10,17 @@ import { queryReviewerCbm, ReviewerCbmSchema, type ReviewerCbm } from "./reviewe
 const Relation = z.enum(["imports", "calls", "references"]);
 const Direction = z.enum(["inbound", "outbound", "both"]);
 const Edge = z.tuple([Relation, z.string(), z.string(), z.string()]);
-const ReviewGraph = z.strictObject({ version: z.literal(1), paths: z.array(z.string()), edges: z.array(Edge), source_sha256: z.string().refine(isSha256).optional(), indexed: ReviewerCbmSchema.optional() });
+const ReviewGraph = z.strictObject({
+  version: z.literal(1),
+  paths: z.array(z.string()),
+  edges: z.array(Edge),
+  source_sha256: z.string().refine(isSha256).optional(),
+  indexed: ReviewerCbmSchema.optional(),
+  baseline_source_coverage: z.strictObject({
+    default: z.literal("completed"),
+    exceptions: z.array(BaselineSourceExceptionSchema),
+  }).optional(),
+});
 type Link = z.infer<typeof Edge>;
 
 /** Only navigation hints between files already admitted to the frozen review. */
@@ -24,11 +35,24 @@ export function buildReviewerGraph(graph: GraphBundle, admitted: readonly string
       edges.set(JSON.stringify(link), link);
     }
   }
+  const coverage = graph.baseline_source_coverage;
+  const baselineSourceCoverage = coverage && (() => {
+    const measured = new Set(coverage.paths);
+    const exceptions = new Map(coverage.exceptions);
+    return {
+      default: coverage.default,
+      exceptions: paths.flatMap(path => {
+        const reason = measured.has(path) ? exceptions.get(path) : "omitted";
+        return reason === undefined ? [] : [[path, reason]];
+      }),
+    };
+  })();
   return JSON.stringify({
     version: 1,
     paths,
     ...(sourceSha256 && { source_sha256: sourceSha256 }),
     ...(indexed && { indexed }),
+    ...(baselineSourceCoverage && { baseline_source_coverage: baselineSourceCoverage }),
     edges: [...edges].sort(([a], [b]) => compareCodeUnits(a, b)).map(([, edge]) => edge),
   }) + "\n";
 }
@@ -77,7 +101,10 @@ export async function queryReviewerGraph(index: string, digest: string, rawQuery
     total++;
   }
   const next = query.offset + edges.length;
-  return { path: query.path, total, edges, ...(next < total && { next_offset: next }) };
+  const coverage = graph.baseline_source_coverage;
+  const baselineSourceStatus = coverage?.exceptions.find(([path]) => path === query.path)?.[1]
+    ?? coverage?.default ?? "unknown";
+  return { path: query.path, total, edges, baseline_source_status: baselineSourceStatus, ...(next < total && { next_offset: next }) };
 }
 
 export async function cmdReviewGraph(argv: string[]): Promise<void> {

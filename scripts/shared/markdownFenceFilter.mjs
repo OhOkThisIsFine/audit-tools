@@ -1,13 +1,15 @@
 // sites-pinned: tests/shared/backlog-status-tokens.test.ts, tests/shared/backlog-line-numbers.test.ts
 /**
- * Sequential line filter for fenced examples in backlog Markdown. Keep the
- * guards' existing indented-fence support; a closer must match the opener's
- * marker and length, and cannot carry an info string.
+ * Sequential line filter for fenced examples. Backlog guards allow deeper
+ * indentation by default. A closer must use the opener's marker, be at least
+ * as wide, and cannot carry an info string.
  */
-export function markdownFenceFilter() {
+export function markdownFenceFilter({ allowIndented = true } = {}) {
   let opener = null;
   return (line) => {
-    const match = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    const match = allowIndented || /^[ \t]{0,3}\S/.test(line)
+      ? /^\s*(`{3,}|~{3,})(.*)$/.exec(line)
+      : null;
     if (opener !== null) {
       if (match && match[1][0] === opener[0] && match[1].length >= opener.length && !match[2].trim()) {
         opener = null;

@@ -15,21 +15,6 @@ import {
   type LocalCommandCandidate,
 } from "./localCommands.js";
 
-async function tryRunConfiguredFormatter(
-  root: string,
-  candidates: LocalCommandCandidate[],
-  analyzerConsent: AnalyzerConsentDecisions | undefined,
-): Promise<"not_found" | "success" | "failed"> {
-  const result = await runFirstAvailableCommand(root, candidates, {
-    analyzerConsent,
-  });
-  if (result === null) return "not_found";
-  // A recorded operator decline refused every candidate of this formatter.
-  if (result.declinedReason) return "not_found";
-  if (!result.error && result.exitCode === 0) return "success";
-  return "failed";
-}
-
 const PRETTIER_CONFIG_FILES = [
   ".prettierrc",
   ".prettierrc.json",
@@ -73,21 +58,31 @@ async function hasPrettierConfig(root: string): Promise<boolean> {
   }
 }
 
+type FormatterDecline = { tool: string; reason: string };
+
+function formatterDeclineDetail(declines: FormatterDecline[] = []): string {
+  return declines.length === 0 ? "" : ` Formatters declined: ${declines.map(({ tool, reason }) => `${tool} (${reason})`).join(", ")}.`;
+}
+
 async function runFormatter(
   root: string,
   toolName: string,
   candidates: LocalCommandCandidate[],
   executedTools: string[],
   failedTools: string[],
+  declinedTools: FormatterDecline[],
   toolTimings: { tool: string; duration_ms: number }[],
   analyzerConsent: AnalyzerConsentDecisions | undefined,
 ): Promise<void> {
   const start = Date.now();
-  const outcome = await tryRunConfiguredFormatter(root, candidates, analyzerConsent);
-  if (outcome === "success") {
+  const outcome = await runFirstAvailableCommand(root, candidates, { analyzerConsent });
+  if (outcome === null) return;
+  if (outcome.declinedReason) {
+    declinedTools.push({ tool: toolName, reason: outcome.declinedReason });
+  } else if (!outcome.error && outcome.exitCode === 0) {
     executedTools.push(toolName);
     toolTimings.push({ tool: toolName, duration_ms: Date.now() - start });
-  } else if (outcome === "failed") {
+  } else {
     failedTools.push(toolName);
     process.stderr.write(
       JSON.stringify({
@@ -187,6 +182,7 @@ const FormatterResultSchema = z.object({
   unavailable_proposals: z.array(z.string()),
   executed_tools: z.array(z.string()),
   failed_tools: z.array(z.string()),
+  declined_tools: z.array(z.object({ tool: z.string(), reason: z.string() })).optional(),
   tool_timings: z.array(z.object({ tool: z.string(), duration_ms: z.number() })),
   timestamp: z.string(),
 });
@@ -351,7 +347,7 @@ export async function runAutoFixExecutor(
     return {
       updated: { ...bundle, auto_fixes_applied: candidate.result },
       artifacts_written: ["auto_fixes_applied.json"],
-      progress_summary: `Recovered ${candidate.result.proposals.length} formatting proposal(s) without rerunning a formatter. The live tree was not modified.`,
+      progress_summary: `Recovered ${candidate.result.proposals.length} formatting proposal(s) without rerunning a formatter. The live tree was not modified.${formatterDeclineDetail(candidate.result.declined_tools)}`,
     };
   }
   const formatterPaths = (extensions: string[]) =>
@@ -359,6 +355,7 @@ export async function runAutoFixExecutor(
 
   const executedTools: string[] = [];
   const failedTools: string[] = [];
+  const declinedTools: FormatterDecline[] = [];
   const toolTimings: { tool: string; duration_ms: number }[] = [];
 
   // JS, TS, HTML, CSS, JSON, YAML, MD — restricted to the audited in-scope files.
@@ -377,7 +374,7 @@ export async function runAutoFixExecutor(
         display,
       ),
       { command: "prettier", args: ["--write", "--", ...prettierPaths], display },
-    ], executedTools, failedTools, toolTimings, options.analyzerConsent);
+    ], executedTools, failedTools, declinedTools, toolTimings, options.analyzerConsent);
   }
 
   // Python
@@ -397,7 +394,7 @@ export async function runAutoFixExecutor(
       },
       { command: "uvx", args: ["black", ...pythonPaths], display, toolId: "black" },
       { command: "pipx", args: ["run", "black", ...pythonPaths], display, toolId: "black" },
-    ], executedTools, failedTools, toolTimings, options.analyzerConsent);
+    ], executedTools, failedTools, declinedTools, toolTimings, options.analyzerConsent);
   }
 
   // SQL
@@ -419,7 +416,7 @@ export async function runAutoFixExecutor(
         display,
         toolId: "sqlfluff",
       },
-    ], executedTools, failedTools, toolTimings, options.analyzerConsent);
+    ], executedTools, failedTools, declinedTools, toolTimings, options.analyzerConsent);
   }
 
   // Go
@@ -428,7 +425,7 @@ export async function runAutoFixExecutor(
     const display = `gofmt -w (${goPaths.length} in-scope file${goPaths.length === 1 ? "" : "s"})`;
     await runFormatter(root, "gofmt", [
       { command: "gofmt", args: ["-w", ...goPaths], display },
-    ], executedTools, failedTools, toolTimings, options.analyzerConsent);
+    ], executedTools, failedTools, declinedTools, toolTimings, options.analyzerConsent);
   }
 
   // A skipped tool is harmless on original bytes, but cannot vouch for partial
@@ -486,6 +483,7 @@ export async function runAutoFixExecutor(
     unavailable_proposals: unavailableProposals,
     executed_tools: executedTools,
     failed_tools: failedTools,
+    ...(declinedTools.length > 0 ? { declined_tools: declinedTools } : {}),
     tool_timings: toolTimings,
     timestamp: new Date().toISOString(),
   };
@@ -510,16 +508,9 @@ export async function runAutoFixExecutor(
     await repinRunSnapshot(options.artifactsDir, options.repositoryRoot ?? root);
   }
 
-  let progressDetail: string;
-  if (executedTools.length === 0 && failedTools.length === 0) {
-    progressDetail = "Formatters executed: None.";
-  } else if (failedTools.length === 0) {
-    progressDetail = `Formatters executed: ${executedTools.join(", ")}.`;
-  } else if (executedTools.length === 0) {
-    progressDetail = `Formatters executed: None. Formatters failed: ${failedTools.join(", ")}.`;
-  } else {
-    progressDetail = `Formatters executed: ${executedTools.join(", ")}. Formatters failed: ${failedTools.join(", ")}.`;
-  }
+  const progressDetail = `Formatters executed: ${executedTools.join(", ") || "None"}.` +
+    (failedTools.length > 0 ? ` Formatters failed: ${failedTools.join(", ")}.` : "") +
+    formatterDeclineDetail(declinedTools);
 
   return {
     updated: {

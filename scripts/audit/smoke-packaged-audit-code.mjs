@@ -1,15 +1,15 @@
 // sites-pinned: none — the changed line only describes the completed smoke command in its success message
 // Packaged smoke: install the packed tarball into a throwaway prefix, then run
 // the whole audit flow through the installed bin. Flow + assertions live in
-// ./smoke-audit-flow.mjs, shared with the linked smoke; this file owns only the
-// packaged installation shape (tarball contract, isolated npm env).
+// ./smoke-audit-flow.mjs, shared with the linked smoke. This file owns the
+// packaged installation shape and installed parser coverage witness.
 
 import "../shared/hermetic-state-dir.mjs";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile, readFile, stat } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readFile, stat, mkdir, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveSmokeTarball } from "../shared/smoke-tarball.mjs";
 import {
   createRunCommand,
@@ -36,6 +36,7 @@ const requiredPackagedPaths = [
   "README.md",
   "dist/audit/index.js",
   "dist/audit/cli.js",
+  "dist/audit/orchestrator/graphEnrichmentExecutor.js",
   "schemas/audit_result.schema.json",
   "skills/audit-code/SKILL.md",
   "skills/audit-code/agents/openai.yaml",
@@ -92,6 +93,52 @@ function assertPackagedContract(packMetadata) {
     throw new Error(
       `Packed tarball ${packMetadata.filename ?? "(unknown filename)"} is missing required shipped paths: ${missingPaths.join(", ")}. Rerun npm run build and npm pack --dry-run to inspect the packaged file list before retrying the smoke script.`,
     );
+  }
+}
+
+// Exercise the actual shipped executor with its installed dependencies, not
+// the checkout's dist or an injected parser. A separate fixture avoids changing
+// the full-flow smoke's review-question assumptions.
+async function assertPackagedParserCoverage(installDir) {
+  const installedPackage = join(installDir, "node_modules", "audit-tools");
+  const executor = join(installedPackage, "dist", "audit", "orchestrator", "graphEnrichmentExecutor.js");
+  const { runGraphEnrichmentExecutor } = await import(pathToFileURL(executor).href);
+  const fixture = await mkdtemp(join(tmpdir(), "audit-code-packed-parsers-"));
+  const root = join(fixture, "repo");
+  const cacheRoot = join(fixture, "cache");
+  try {
+    await Promise.all([mkdir(root), mkdir(cacheRoot)]);
+    const files = {
+      "parcel.py": "import packing\n",
+      "packing.py": "label = 'hello'\n",
+      "page.html": '<link rel="stylesheet" href="theme.css">\n',
+      "theme.css": '@import "base.css";\n',
+      "base.css": "body { color: navy; }\n",
+    };
+    await Promise.all(Object.entries(files).map(([name, content]) => writeFile(join(root, name), content)));
+    const { updated } = await runGraphEnrichmentExecutor({
+      repo_manifest: { files: Object.keys(files).map(path => ({ path })) },
+      graph_bundle: { graphs: {} },
+    }, { root, cacheRoot });
+    const marker = updated.analyzer_capability;
+    assert.equal(marker.coverage, "findings", JSON.stringify(marker));
+    const graph = updated.graph_bundle;
+    const allEdges = [...graph.graphs.imports, ...graph.graphs.references];
+    for (const [id, from, to, kind] of [
+      ["python", "parcel.py", "packing.py", "py-import"],
+      ["html", "page.html", "theme.css", "html-resource"],
+      ["css", "theme.css", "base.css", "css-import"],
+    ]) {
+      const row = marker.analyzers.find(entry => entry.id === id);
+      assert.equal(row?.resolution, "bundled", JSON.stringify(row));
+      assert.ok(row.edges_added > 0, JSON.stringify(row));
+      assert.ok(graph.analyzers_used.includes(id), id);
+      assert.ok(allEdges.some(edge => edge.from === from && edge.to === to && edge.kind === kind), kind);
+    }
+    assert.deepEqual((await readdir(root)).sort(), Object.keys(files).sort());
+    assert.deepEqual(await readdir(cacheRoot), []);
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
   }
 }
 
@@ -169,6 +216,11 @@ async function main() {
     assert.equal(versionOutput, packageVersion);
     log.elapsed("--version check", stepStart);
 
+    stepStart = Date.now();
+    log.step("installed bundled parser coverage");
+    await assertPackagedParserCoverage(installDir);
+    log.elapsed("installed bundled parser coverage", stepStart);
+
     await withTempRepo("audit-code-packaged-smoke-", async (root) => {
       await runEnsurePhase({ runCommand, auditCodeCommand, root, log });
       await runInstallPhase({
@@ -187,7 +239,7 @@ async function main() {
     });
 
     log.success(
-      `Validated tarball ${tarballFilename}, packaged install bootstrap surfaces, and the next-step/submit/present_report audit flow. Total elapsed: ${Math.round((Date.now() - smokeStart) / 1000)}s.`,
+      `Validated tarball ${tarballFilename}, packaged install bootstrap surfaces, bundled parser coverage, and the next-step/submit/present_report audit flow. Total elapsed: ${Math.round((Date.now() - smokeStart) / 1000)}s.`,
     );
   } finally {
     // The tarball is deliberately left in the shared pack cache — it is the artifact

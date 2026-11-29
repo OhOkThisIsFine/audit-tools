@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -9,6 +9,120 @@ import { promisify } from "node:util";
 
 const checkout = resolve(process.env.AUDIT_TOOLS_TRIAL_CHECKOUT ?? process.cwd());
 const load = file => import(pathToFileURL(join(checkout,"dist",file)).href);
+
+test("planning graph revalidates the bound sibling and never uses its warm publication as fallback", async t => {
+  const directory = await mkdtemp(join(await realpath(tmpdir()), "audit-graph-sibling-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const root = join(directory, "remediation-checkout");
+  const sibling = join(directory, "audit-checkout");
+  const { auditArtifactsDir, auditFindingsPath, hashContent, promotedAuditFindingsPath, remediationArtifactsDir } = await load("shared/index.js");
+  const { hashArtifactValue } = await load("shared/artifactFreshness.js");
+  const { buildRepoManifestFromFs } = await load("audit/extractors/fsIntake.js");
+  const { auditNavigationGraphPath, navigationSourceDigest } = await load("audit/io/navigationGraph.js");
+  const { queryReviewerGraph } = await load("audit/cli/reviewGraphCommand.js");
+  const { buildNextContractPipelineStep, writePathASeedFromFindings } = await load("remediate/steps/contractPipeline.js");
+  const { preparePlanningGraph } = await load("remediate/steps/planningGraph.js");
+  const audit = auditArtifactsDir(sibling);
+  const artifactsDir = remediationArtifactsDir(root);
+  const report = auditFindingsPath(audit);
+  const guidance = join(directory, "guidance.md");
+  const reportBytes = JSON.stringify({ findings: [] });
+  const put = (path, value) => writeFile(path, JSON.stringify(value));
+  await mkdir(audit, { recursive: true });
+  await mkdir(root);
+  for (const path of [root, sibling]) {
+    await writeFile(join(path, "entry.js"), "export const entry = 1;");
+    await writeFile(join(path, "helper.js"), "export const helper = 2;");
+  }
+  await writeFile(report, reportBytes);
+  await writeFile(guidance, "Use verified navigation where available.");
+  const manifest = await buildRepoManifestFromFs({ root: sibling, hash_files: true });
+  assert.equal(navigationSourceDigest(manifest.files), navigationSourceDigest((await buildRepoManifestFromFs({ root, hash_files: true })).files));
+  const graph = { graphs: { calls: [{ from: "entry.js", to: "helper.js", kind: "supplementary" }] } };
+  const repoName = "repo_manifest.json", graphName = "graph_bundle.json";
+  const stampPath = join(audit, "artifact_metadata.json");
+  const metadata = { artifacts: {
+    [repoName]: { content_hash: hashArtifactValue(repoName, manifest), revision: 1 },
+    [graphName]: { content_hash: hashArtifactValue(graphName, graph), revision: 2, dependency_revisions: { [repoName]: 1 } },
+  } };
+  await put(join(audit, repoName), manifest);
+  await put(join(audit, graphName), graph);
+  await put(stampPath, metadata);
+  await writePathASeedFromFindings(artifactsDir, report, { findings: [] }, [guidance]);
+  const options = { root, artifactsDir, runId: "fixture" };
+  const graphOptions = { root, artifactsDir, boundReport: { path: report, sha256: hashContent(reportBytes) } };
+  const run = async () => {
+    const step = await buildNextContractPipelineStep(options);
+    return { ...step, prompt: await readFile(step.prompt_path, "utf8") };
+  };
+  const publicationPrefix = "planning-graph-alternate-";
+  const first = await run();
+  assert.equal(first.status, "ready");
+  const publications = (await readdir(artifactsDir)).filter(name => name.startsWith(publicationPrefix));
+  assert.equal(publications.length, 1);
+  const index = join(artifactsDir, publications[0]);
+  const alternateText = await readFile(index, "utf8");
+  const digest = hashContent(alternateText);
+  assert.ok(first.prompt.includes(publications[0]));
+  assert.ok(first.prompt.includes(`--graph-sha256 ${digest}`));
+  assert.deepEqual((await queryReviewerGraph(index, digest, { path: "entry.js" })).edges,
+    [{ relation: "calls", from: "entry.js", to: "helper.js", kind: "supplementary" }]);
+  const fallback = join(artifactsDir, "planning-graph.json");
+  await assert.rejects(readFile(fallback), { code: "ENOENT" });
+
+  // A working report cannot fall back to an unstamped navigation file beside it.
+  await writeFile(auditNavigationGraphPath(audit), alternateText);
+  const stale = structuredClone(metadata);
+  stale.artifacts[repoName].revision++;
+  await put(stampPath, stale);
+  const afterStale = await run();
+  assert.ok(afterStale.prompt.includes("planning-graph.json"));
+  assert.ok(!afterStale.prompt.includes(publicationPrefix));
+  const localText = await readFile(fallback, "utf8");
+  assert.deepEqual((await queryReviewerGraph(fallback, hashContent(localText), { path: "entry.js" })).edges, []);
+  await rm(stampPath);
+  assert.ok(!(await run()).prompt.includes(publicationPrefix));
+  assert.equal(await readFile(index, "utf8"), alternateText);
+  await put(stampPath, metadata);
+  assert.ok((await run()).prompt.includes(publications[0]));
+
+  // A promoted report may select its independently retained sibling artifact.
+  const retainedReport = promotedAuditFindingsPath(audit);
+  await writeFile(retainedReport, reportBytes);
+  const retainedIndex = auditNavigationGraphPath(dirname(retainedReport));
+  const retainedOptions = { ...graphOptions, boundReport: {
+    path: retainedReport, sha256: hashContent(reportBytes),
+  } };
+  assert.ok(!(await preparePlanningGraph(retainedOptions)).includes(publicationPrefix), "missing retained graph");
+  for (const invalid of ["not a graph", JSON.stringify({ ...JSON.parse(alternateText), source_sha256: "0".repeat(64) })]) {
+    await writeFile(retainedIndex, invalid);
+    assert.ok(!(await preparePlanningGraph(retainedOptions)).includes(publicationPrefix));
+  }
+  await writeFile(retainedIndex, alternateText);
+  assert.ok((await preparePlanningGraph(retainedOptions)).includes(publications[0]));
+  const customReport = join(dirname(retainedReport), "custom-report.json");
+  await writeFile(customReport, reportBytes);
+  assert.ok(!(await preparePlanningGraph({ ...retainedOptions, boundReport: {
+    path: customReport, sha256: hashContent(reportBytes),
+  } })).includes(publicationPrefix), "a custom report beside a retained graph does not inherit its promotion");
+
+  // Direct selection is defensive; the real input authority blocks first.
+  const localIndex = auditNavigationGraphPath(dirname(auditArtifactsDir(root)));
+  await writeFile(localIndex, alternateText);
+  await rm(fallback);
+  for (const changeReport of [() => writeFile(report, reportBytes + "\n"), () => rm(report)]) {
+    await changeReport();
+    const blocked = await run();
+    assert.equal(blocked.status, "blocked");
+    assert.match(blocked.prompt, /agreed input .* changed or disappeared/);
+    assert.doesNotMatch(blocked.prompt, /Dependency navigation/);
+    await assert.rejects(readFile(fallback), { code: "ENOENT" });
+  }
+  assert.ok((await preparePlanningGraph(graphOptions)).includes("planning-graph.json"));
+  assert.equal(await readFile(fallback, "utf8"), alternateText, "qualified same-root graph remains available");
+  await writeFile(report, reportBytes + "\n");
+  assert.ok(!(await preparePlanningGraph(graphOptions)).includes(publicationPrefix));
+});
 
 test("Rust CBM file-level calls gain only unambiguous enclosing callable hints", async () => {
   const { rustEnclosingCaller } = await load("audit/cli/reviewerCodebaseMemory.js");
@@ -264,6 +378,66 @@ test("an admitted review is replayable but is not silently replaced", async () =
   assert.throws(()=>admit([accepted.record],{...submission,limitations:["Different text."]}),/Conflicting reuse/);
   assert.throws(()=>admit([accepted.record],{...submission,submission_id:"two"}),/already has an accepted response/);
   assert.deepEqual(accepted.record.submission,submission);
+});
+
+test("static review distinguishes assigned declarations, frozen citations and evidence joins", async () => {
+  const { acceptQuestionReview } = await load("audit/cli/dispatch/questionReviewAcceptance.js");
+  const { questionResultCorrection } = await load("audit/cli/dispatch/hostHandoff.js");
+  const { admittedFileCoverage, FILE_INSPECTION_PREFIX, fileInspectionPartId } =
+    await load("audit/orchestrator/fullFileReview.js");
+  const schema_version = "audit-tools/question-review/v1";
+  const ids = { question_id: FILE_INSPECTION_PREFIX + "1", revision_id: "v1", snapshot_id: "s1" };
+  const assigned = "src/assigned.ts", supporting = "src/supporting.ts", excluded = "src/private-marker.ts";
+  const issuedId = "issued-marker";
+  const namedId = "issued-observation-marker";
+  const localId = "local-observation-marker";
+  const part_id = fileInspectionPartId(assigned);
+  const sourceFiles = [assigned, supporting, excluded].map(path => ({ path, line_count: 1, fingerprint: "hash:" + path }));
+  const binding = {
+    assignment: { ...ids, assignment_id: "A", authorized_scope: { include: ["src"], exclude: [excluded] }, available_evidence_ids: [issuedId] },
+    question: { ...ids, requested_parts: [{ part_id }], source_dependencies: [{ kind: "source", key: assigned }] },
+    sourceFiles, dependencies: [],
+    evidence: [{ evidence_id: issuedId, snapshot_id: ids.snapshot_id, status: "observed", source_refs: [],
+      observations: [{ observation_id: namedId }] }],
+  };
+  const observation = { schema_version, ...ids, observation_id: localId, part_id, kind: "source_confirmed",
+    statement: "Read the assigned file and checked a supporting source.",
+    source_refs: [{ path: assigned, start_line: 1 }, { path: supporting, start_line: 1 }], evidence_refs: [] };
+  const part = { part_id, outcome: "clean", observation_ids: [localId] };
+  const submission = { schema_version, ...ids, assignment_id: "A", submission_id: "one",
+    inspected_sources: [{ path: assigned }], evidence_ids: [],
+    answer: { outcome: "clean", parts: [part], observations: [observation], findings: [] } };
+  const admit = value => acceptQuestionReview([], binding, value, "2026-11-27T00:00:00Z");
+  const withObservation = (changes, evidence_ids = []) => ({ ...submission, evidence_ids,
+    answer: { ...submission.answer, observations: [{ ...observation, ...changes }] } });
+  const reject = (value, correction) => assert.throws(() => admit(value), error => {
+    const message = questionResultCorrection(error);
+    assert.match(message, correction);
+    assert.doesNotMatch(message, /-marker/);
+    assert.ok(message.length < 300);
+    return true;
+  });
+
+  const accepted = admit(submission);
+  assert.equal(accepted.kind, "accepted");
+  assert.deepEqual(accepted.record.dependency_bindings.map(row => row.key), [assigned, supporting]);
+  assert.deepEqual(admittedFileCoverage([assigned, supporting], [accepted.record], new Set()),
+    { admitted_count: 2, inspected_count: 1, gaps: [supporting] });
+  assert.equal(admit(withObservation({ evidence_refs: [{ evidence_id: issuedId, observation_id: namedId }] }, [issuedId])).kind, "accepted");
+
+  reject({ ...submission, inspected_sources: [...submission.inspected_sources, { path: supporting }] }, /declaration outside the assigned file list/);
+  reject(withObservation({ source_refs: [{ path: supporting, start_line: 1 }] }), /declaration needs a line-anchored source-confirmed observation/);
+  reject(withObservation({ source_refs: [...observation.source_refs, { path: excluded }] }), /Source reference outside scope/);
+  reject(withObservation({ source_refs: [{ path: assigned, start_line: 3 }] }), /Invalid source citation span/);
+  reject(withObservation({ evidence_refs: [{ evidence_id: issuedId }] }), /Evidence bundle missing or unissued/);
+  reject({ ...submission, evidence_ids: ["unissued-marker"] }, /Evidence bundle missing or unissued/);
+  reject(withObservation({ evidence_refs: [{ evidence_id: issuedId, observation_id: localId }] }, [issuedId]),
+    /Observation ID not found inside the issued evidence bundle/);
+  reject({ ...submission, evidence_ids: [issuedId],
+    answer: { ...submission.answer, parts: [{ ...part, observation_ids: [namedId] }] } }, /Invalid local part observation link/);
+  reject({ ...submission, answer: { ...submission.answer, findings: [
+    { finding_id: "example", question_id: ids.question_id, revision_id: ids.revision_id, observation_ids: [namedId] },
+  ] } }, /Unknown or duplicate local finding observation link/);
 });
 
 test("hybrid graph keeps the exact current calibrated index, not a rediscovered runtime", async () => {

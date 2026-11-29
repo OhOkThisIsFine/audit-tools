@@ -1,10 +1,7 @@
 // sites-pinned: tests/remediate/phase-plan.test.ts, tests/remediate/unit-source-outcomes.test.ts
 import type { Finding, ExecutionUnit, CoverageLedger, CoverageLedgerEntry } from "../state/types.js";
-import { claimsAuditFindingsContract, compareCodeUnits, type AuditFindingsReport } from "audit-tools/shared";
-
-export function isAuditFindingsReport(value: unknown): value is AuditFindingsReport {
-  return claimsAuditFindingsContract(value);
-}
+import { compareCodeUnits } from "audit-tools/shared";
+export { isValidAuditFindingsReport as isAuditFindingsReport } from "audit-tools/shared";
 
 export function buildCoverageLedger(params: {
   planId: string;

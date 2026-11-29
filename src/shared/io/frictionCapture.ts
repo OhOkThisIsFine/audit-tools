@@ -1,8 +1,7 @@
 import { join } from "node:path";
 import { hashContent } from "../hash.js";
-import { cp, readdir } from "node:fs/promises";
-import { errorMessage, isFileMissingError, readOptionalJsonFile } from "./json.js";
-import { discardOnSchemaVersionMismatch } from "./schemaVersion.js";
+import { cp, lstat, readdir } from "node:fs/promises";
+import { errorMessage, isFileMissingError, JsonParseError, readOptionalJsonFile } from "./json.js";
 
 /**
  * Tool-emitted end-of-run friction capture, single-sourced for BOTH orchestrators
@@ -141,41 +140,9 @@ export function frictionCapturePath(artifactsDir: string, runId: string): string
   return join(frictionCaptureDir(artifactsDir), `${sanitizeRunId(runId)}.json`);
 }
 
-/**
- * Encode a run id to a stable, filename-safe, OS-agnostic token that is
- * INJECTIVE: distinct run ids ALWAYS map to distinct tokens, so distinct runs
- * never collide on the same friction artifact path.
- *
- * Each character outside the safe set `[A-Za-z0-9._-]` is percent-encoded
- * (`_xx`, hex of its UTF-8 bytes), and a literal `_` is itself escaped (`_5f`)
- * so the encoding is unambiguously reversible. A naive `replace(/.../, "-")`
- * collapse is many-to-one (`a/b` and `a-b` both → `a-b`); this is one-to-one.
- *
- * The empty run id encodes to the reserved sentinel `_` (which no non-empty id
- * can produce, since a non-empty id always emits at least one char and a bare
- * `_` would have been escaped to `_5f`), preserving a non-empty filename stem.
- *
- * PORTABLE-FILENAME HARDENING (INV-SCC-05 / COR-11e0ff4c) — two further rules:
- *
- *  - RESERVED DEVICE STEMS: Windows reserves `CON`, `PRN`, `AUX`, `NUL`,
- *    `COM1`-`COM9`, `LPT1`-`LPT9` (case-insensitively, keyed off the component
- *    stem BEFORE the first dot — `CON.json` is the CON device). A run id whose
- *    encoded form would be such a stem gets its FIRST character byte-escaped
- *    (`CON` → `_43ON`), which stays injective: normal encoding never emits an
- *    escape for a safe char, and any id literally containing `_` has it escaped
- *    to `_5f...`, so no other id can produce the escaped spelling.
- *
- *  - COMPONENT LENGTH BOUND: filesystems cap a path component at 255 bytes. An
- *    encoded token longer than {@link MAX_RUN_ID_TOKEN_LENGTH} is truncated and
- *    disambiguated with `_` + UPPERCASE-hex SHA-256 of the RAW run id.
- *    Injectivity here is cryptographic (collision-resistant digest) rather than
- *    structural; the uppercase marker cannot collide with any normal encoding,
- *    because normal escapes always emit lowercase hex after `_`.
- */
-
 /** Longest encoded run-id token emitted; `<token>.json` stays well under 255. */
 const MAX_RUN_ID_TOKEN_LENGTH = 180;
-/** Truncation marker + digest: `_` + 32 uppercase hex chars (128 bits). */
+/** Truncated SHA-256 width (128 bits). */
 const TRUNCATION_DIGEST_HEX_CHARS = 32;
 const WINDOWS_RESERVED_STEM = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)/i;
 
@@ -187,7 +154,7 @@ function escapeCharBytes(ch: string): string {
   return out;
 }
 
-export function sanitizeRunId(runId: string): string {
+function legacyRunIdToken(runId: string): string {
   if (runId.length === 0) {
     return "_";
   }
@@ -217,26 +184,89 @@ export function sanitizeRunId(runId: string): string {
   return out;
 }
 
-/**
- * Whether this run's friction close-out has already been captured. Pure read; a
- * record present (even with zero frictions) means the close-out fired — the
- * obligation must short-circuit so it never re-loops.
- */
-export async function frictionCaptured(
+const RUN_ID_NAMESPACE = "~2-";
+
+/** Encode UTF-16 code units without case-fold or surrogate replacement collisions. */
+export function sanitizeRunId(runId: string): string {
+  let token = RUN_ID_NAMESPACE;
+  for (let i = 0; i < runId.length; i++) {
+    const ch = runId[i]!;
+    token += /^[a-z0-9.\-]$/.test(ch) ? ch : "_" + runId.charCodeAt(i).toString(16).padStart(4, "0");
+    if (token.length > MAX_RUN_ID_TOKEN_LENGTH) {
+      // Neither the legacy encoding nor the canonical body can emit this marker.
+      return token.slice(0, MAX_RUN_ID_TOKEN_LENGTH - 1 - TRUNCATION_DIGEST_HEX_CHARS) + "~" +
+        hashContent(Buffer.from(runId, "utf16le"), { length: TRUNCATION_DIGEST_HEX_CHARS });
+    }
+  }
+  return token;
+}
+
+function legacyRecordName(runId: string): string {
+  return legacyRunIdToken(runId) + ".json";
+}
+
+function isSafeRecordName(name: string): boolean {
+  return /^[A-Za-z0-9_.~-]{1,180}\.json(?![\s\S])/.test(name) &&
+    !WINDOWS_RESERVED_STEM.test(name);
+}
+
+/** Read a directory-listed filename; callers must not substitute an aliased spelling. */
+export async function readListedFrictionRecord<T extends FrictionCaptureArtifact = FrictionCaptureArtifact>(
+  artifactsDir: string,
+  name: string,
+): Promise<{ path: string; record: T; canonical: boolean } | undefined> {
+  if (!isSafeRecordName(name)) return undefined;
+  const path = join(frictionCaptureDir(artifactsDir), name);
+  try {
+    const info = await lstat(path);
+    if (!info.isFile() || info.nlink !== 1) return undefined;
+    const record = await readOptionalJsonFile<T & {
+      dispositions?: unknown;
+      open_observations?: unknown;
+      category_attestations?: unknown;
+    }>(path);
+    if (!record || record.schema_version !== FRICTION_CAPTURE_SCHEMA_VERSION ||
+        typeof record.run_id !== "string" || typeof record.captured_at !== "string" ||
+        (record.tool !== "audit-code" && record.tool !== "remediate-code") ||
+        !Array.isArray(record.frictions) ||
+        !record.frictions.every(item => item && typeof item.note === "string")) return undefined;
+    // The triage overlay is optional, but corrupt entries must not reach a merger.
+    if ([record.dispositions, record.open_observations, record.category_attestations].some(
+      items => items !== undefined && (!Array.isArray(items) ||
+        !items.every(item => item !== null && typeof item === "object" && !Array.isArray(item))),
+    )) return undefined;
+    const canonical = name === sanitizeRunId(record.run_id) + ".json";
+    if (!canonical && name !== legacyRecordName(record.run_id)) return undefined;
+    return { path, record, canonical };
+  } catch (error) {
+    if (isFileMissingError(error) || error instanceof JsonParseError) return undefined;
+    throw error;
+  }
+}
+
+/** Read-only lookup. Require exact directory spelling before opening either candidate. */
+export async function readFrictionRecord<T extends FrictionCaptureArtifact = FrictionCaptureArtifact>(
   artifactsDir: string,
   runId: string,
-): Promise<boolean> {
-  // Discarded on mismatch, not merged. This artifact ACCUMULATES across a run, so
-  // folding an older-schema file into the current one would silently corrupt the
-  // accumulation; the notes are diagnostic, so losing a stale-shaped file is the
-  // cheaper failure. An absent file and a stale file behave identically here.
-  const existing = discardOnSchemaVersionMismatch(
-    await readOptionalJsonFile<FrictionCaptureArtifact>(
-      frictionCapturePath(artifactsDir, runId),
-    ),
-    FRICTION_CAPTURE_SCHEMA_VERSION,
-  );
-  return existing !== undefined && existing !== null;
+): Promise<{ path: string; record: T } | undefined> {
+  let names: string[];
+  try {
+    names = await listFrictionRecordFilenames(artifactsDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOTDIR") return undefined;
+    throw error;
+  }
+  for (const name of [sanitizeRunId(runId) + ".json", legacyRecordName(runId)]) {
+    if (!names.includes(name)) continue;
+    const result = await readListedFrictionRecord<T>(artifactsDir, name);
+    if (result?.record.run_id === runId) return result;
+  }
+  return undefined;
+}
+
+/** Check whether this exact run has a captured record, without materializing one. */
+export async function frictionCaptured(artifactsDir: string, runId: string): Promise<boolean> {
+  return (await readFrictionRecord(artifactsDir, runId)) !== undefined;
 }
 
 /**
@@ -303,6 +333,7 @@ export async function archiveFrictionRecords(params: {
   for (const name of names) {
     const destination = join(params.destDir, `${params.prefix}-${name}`);
     try {
+      if (!isSafeRecordName(name)) throw new Error("unsafe friction filename");
       await copyFile(join(dir, name), destination, { force: true });
       archived.push(destination);
     } catch (error) {

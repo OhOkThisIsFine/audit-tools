@@ -42,9 +42,11 @@ const IntakeSourceSchema = z
   .strict();
 export type IntakeSource = z.infer<typeof IntakeSourceSchema>;
 
+const digestSchema = z.string().regex(/^[a-f0-9]{64}$/u);
 export const DiscoveredInputBindingSchema = z.object({
   path: z.string().min(1),
-  sha256: z.string().regex(/^[a-f0-9]{64}$/u),
+  sha256: digestSchema,
+  publication_sha256: digestSchema.optional(),
 }).strict();
 export type DiscoveredInputBinding = z.infer<typeof DiscoveredInputBindingSchema>;
 export type VerifiedDiscoveredInput = DiscoveredInputBinding & { bytes: Buffer };
@@ -406,7 +408,8 @@ export function sourceManifestsEquivalent(
   if (!a || !b) return false;
   if (a.sources.length !== b.sources.length) return false;
   if (a.discovered_input?.path !== b.discovered_input?.path ||
-      a.discovered_input?.sha256 !== b.discovered_input?.sha256) return false;
+      a.discovered_input?.sha256 !== b.discovered_input?.sha256 ||
+      a.discovered_input?.publication_sha256 !== b.discovered_input?.publication_sha256) return false;
   if (JSON.stringify(a.finding_selection) !== JSON.stringify(b.finding_selection)) return false;
   return a.sources.every((source, index) => {
     const other = b.sources[index];

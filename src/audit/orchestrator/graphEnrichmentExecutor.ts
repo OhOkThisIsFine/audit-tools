@@ -7,7 +7,7 @@ import type {
   GraphEdge,
   RouteEdge,
 } from "audit-tools/shared";
-import { installToCache, resolveAnalyzerDep, uniqueSorted } from "audit-tools/shared";
+import { installToCache, uniqueSorted } from "audit-tools/shared";
 import { buildDispositionMap } from "../extractors/disposition.js";
 import { buildPathLookup } from "../extractors/graph.js";
 import { uniqueSortedRoutes } from "../extractors/graphRoutes.js";
@@ -15,6 +15,7 @@ import { mergeAnalyzerEdges } from "../extractors/analyzers/merge.js";
 import {
   ANALYZER_REGISTRY,
   isGraphAnalyzerDependencyInstallable,
+  resolveGraphAnalyzerDependency,
 } from "../extractors/analyzers/registry.js";
 import type {
   AnalyzerResolution,
@@ -114,6 +115,9 @@ async function runSingleAnalyzer(
       pathLookup,
       dependencyPath: run.path,
     });
+    if (output.unavailable !== undefined) {
+      return { ok: false, note: `Analyzer failed: ${output.unavailable}`, resolution: run.resolution };
+    }
     return {
       ok: true,
       edges: output.edges ?? [],
@@ -159,7 +163,7 @@ function buildEnrichedGraph(
 
 /**
  * Resolve for execution; only versioned dependencies can be installed on opt-in.
- * A missing lookup-only dependency always falls back to the regex floor.
+ * Lookup includes the runtime package only for analyzers that opt in.
  */
 async function resolveForRun(
   analyzer: LanguageAnalyzer,
@@ -167,19 +171,14 @@ async function resolveForRun(
   setting: AnalyzerSetting,
   cacheRoot?: string,
 ): Promise<RunResolution> {
-  if (!analyzer.dependency) {
-    return { resolution: "repo" };
-  }
-  const options = cacheRoot ? { cacheRoot } : {};
-  const resolved = resolveAnalyzerDep(analyzer.dependency, root, options);
-  if (resolved.via === "repo" || resolved.via === "cache") {
-    return { resolution: resolved.via, path: resolved.path };
-  }
+  const resolved = resolveGraphAnalyzerDependency(analyzer, root, cacheRoot);
+  if (resolved.resolution !== "absent") return resolved;
   if (
     (setting === "ephemeral" || setting === "permanent") &&
+    analyzer.dependency &&
     isGraphAnalyzerDependencyInstallable(analyzer.dependency)
   ) {
-    const install = await installToCache(analyzer.dependency, options);
+    const install = await installToCache(analyzer.dependency, { cacheRoot });
     if (install.ok && install.path) {
       return { resolution: "installed", path: install.path };
     }
@@ -190,7 +189,7 @@ async function resolveForRun(
   }
   return {
     resolution: "absent",
-    note: `Dependency '${analyzer.dependency}' not found in repo or cache; kept regex floor.`,
+    note: `Dependency '${analyzer.dependency}' not available from repo, cache, or a supported runtime fallback; kept regex floor.`,
   };
 }
 

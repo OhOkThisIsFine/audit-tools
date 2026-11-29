@@ -1,3 +1,8 @@
+import {
+  commitReportPublication, publishReportRender, readOptionalReportBytes, readOwnedReportPublication,
+  requireMatchingReportBytes, reportPublicationReceiptPath, withReportPublicationHold,
+} from "./reportPublication.js";
+import type { AssertLockOwnership } from "../../shared/io/fileLock.js";
 import { admittedFileCoverage, extendFullFileReview } from "../orchestrator/fullFileReview.js";
 import { reviewSourceScope } from "../orchestrator/reviewSourceScope.js";
 import { assertNoPendingFoldReceipt } from "./foldReceiptPath.js";
@@ -570,6 +575,9 @@ async function verifyArchivedBytes(
     : archivePath + " did not read back byte-identical to its source";
 }
 
+const verifyArchiveCopy: typeof cp = async (from, to) =>
+  requireMatchingReportBytes(String(to), await readFile(from));
+
 /**
  * Copy one file into the archive and VERIFY the bytes landed. Throws exactly
  * what the copy threw (so an absent source stays distinguishable through
@@ -734,7 +742,7 @@ export async function archiveRunDiagnostics(params: {
 } = {}): Promise<{ lost: string[]; ledger_dropped: SubmissionLedgerDrop[] }> {
   const lost: string[] = [];
   const destination = promotedAuditReportPath(params.artifactsDir);
-  const copy = options.copy ?? cp;
+  const copy = options.verifyOnly ? verifyArchiveCopy : options.copy ?? cp;
   const warn = options.warn ?? ((message: string) => process.stderr.write(`${message}\n`));
   // agent-feedback.jsonl is worker-owned, append-only, and lives inside
   // artifactsDir — so the rollover destroys it. It had no archive step at all
@@ -861,6 +869,7 @@ export async function promoteFinalAuditReport(params: {
   copy?: typeof cp;
   warn?: (message: string) => void;
   verifyOnly?: boolean;
+  assertPublicationOwnership?: AssertLockOwnership;
 } = {}): Promise<{
   promoted: boolean;
   /** Every archive member is verified one level up (INV 1). */
@@ -880,6 +889,11 @@ export async function promoteFinalAuditReport(params: {
    */
   ledger_dropped?: readonly SubmissionLedgerDrop[];
 }> {
+  const { artifactsDir } = params;
+  if (!options.verifyOnly && !options.assertPublicationOwnership) {
+    return withReportPublicationHold(artifactsDir, assertPublicationOwnership =>
+      promoteFinalAuditReport(params, { ...options, assertPublicationOwnership }));
+  }
   const lost: string[] = [];
   const source = auditReportPath(params.artifactsDir);
   if (!(await hasCurrentQuestionReport(params.artifactsDir))) {
@@ -888,46 +902,40 @@ export async function promoteFinalAuditReport(params: {
     return { promoted: false, archived: false, warning };
   }
   const destination = promotedAuditReportPath(params.artifactsDir);
-  const copy = options.copy ?? cp;
+  const copy = options.verifyOnly ? verifyArchiveCopy : options.copy ?? cp;
   const warn = options.warn ?? ((message) => process.stderr.write(`${message}\n`));
+  let markdown: Buffer;
+  let findings: Buffer | undefined;
   try {
+    [markdown, findings] = await Promise.all([
+      readFile(source), readOptionalReportBytes(auditFindingsPath(params.artifactsDir)),
+    ]);
+    await options.assertPublicationOwnership?.();
     await copy(source, destination, { force: true });
+    await requireMatchingReportBytes(destination, markdown);
   } catch (error) {
-    const warning =
-      `audit-code: completed audit but could not promote final report to ${destination}: ` +
-      errorMessage(error);
+    const warning = `audit-code: completed audit but could not promote final report to ${destination}: ${errorMessage(error)}`;
     warn(warning);
     return { promoted: false, archived: false, warning };
   }
-  // Promote the canonical machine contract alongside the human report. Missing
-  // (e.g. legacy bundle) or unreadable: best-effort, never blocks completion.
   try {
-    const mismatch = await archiveVerified(
-      copy,
-      auditFindingsPath(params.artifactsDir),
-      promotedAuditFindingsPath(params.artifactsDir),
-    );
-    if (mismatch) lost.push(AUDIT_FINDINGS_FILENAME + " (" + mismatch + ")");
-  } catch (error) {
-    // The warning is unchanged — an absent findings file (the legacy-bundle
-    // case) still announces a partial promotion. What changed is the DELETE
-    // GATE: an absent file has nothing to lose, but any OTHER failure means the
-    // machine contract is about to be destroyed by the rollover with no copy
-    // anywhere, and warning-and-proceeding turned that into silent data loss
-    // reported as { promoted: true, cleaned: true }.
-    warn(
-      `audit-code: could not promote ${AUDIT_FINDINGS_FILENAME} to ${promotedAuditFindingsPath(params.artifactsDir)}: ` +
-        errorMessage(error),
-    );
-    // An ABSENT findings file (the legacy-bundle case) has nothing to lose. Any
-    // other failure means the machine contract is about to be destroyed by the
-    // rollover with no copy anywhere — DAT-4802dc9e-2 / -3 — so it is recorded
-    // as loss and gates the delete.
-    if (!isFileMissingError(error)) {
-      lost.push(
-        `${AUDIT_FINDINGS_FILENAME} (${errorMessage(error)})`,
-      );
+    if (findings) {
+      if (options.verifyOnly) {
+        if (!await readOwnedReportPublication(artifactsDir)) throw new Error("no matching publication receipt");
+      } else {
+        await options.assertPublicationOwnership!();
+        await copy(auditFindingsPath(artifactsDir), promotedAuditFindingsPath(artifactsDir), { force: true });
+        await commitReportPublication(artifactsDir, { markdown, findings }, options.assertPublicationOwnership!);
+      }
+    } else if (!options.verifyOnly) {
+      // A markdown-only legacy publication cannot retain a prior pair's receipt.
+      await options.assertPublicationOwnership!();
+      await unlink(reportPublicationReceiptPath(artifactsDir)).catch(error => {
+        if (!isFileMissingError(error)) throw error;
+      });
     }
+  } catch (error) {
+    lost.push(`${AUDIT_FINDINGS_FILENAME} (${errorMessage(error)})`);
   }
   // sites-pinned: tests/audit-smoke.test.mjs, tests/formatter-snapshot-only.test.mjs
   // Missing, malformed, or unreadable advisory input supplies no graph.
@@ -1008,7 +1016,7 @@ export async function hasWorkingQuestionReportMarker(artifactsDir: string): Prom
 }
 
 // null denotes a legacy run without any question markers; undefined means a v2 mismatch.
-async function expectedQuestionMarkdown(artifactsDir: string): Promise<string | null | undefined> {
+export async function expectedQuestionMarkdown(artifactsDir: string): Promise<string | null | undefined> {
   const unparsed = await readOptionalJsonFile<unknown>(join(artifactsDir, ARTIFACT_DEFINITIONS.review_plan.fileName));
   if (unparsed === undefined) {
     const questionRun = await readQuestionReviewRunId(artifactsDir, { includeEnded: true }) ||
@@ -1041,7 +1049,10 @@ async function expectedQuestionMarkdown(artifactsDir: string): Promise<string | 
     if (stableStringify(actual.file_coverage) !== stableStringify(admittedFileCoverage(source.includedSourcePaths, current, source.emptySourcePaths))) return undefined;
   }
   if (revisions.size !== actual.questions.length || revisions.size !== effective.questions.length ||
-      !effective.questions.every(q => revisions.get(q.question_id) === q.revision_id)) return undefined;
+      !effective.questions.every(q => revisions.get(q.question_id) === q.revision_id) ||
+      stableStringify(actual.inventory) !== stableStringify(effective.inventory) ||
+      stableStringify(actual.omissions) !== stableStringify(effective.omissions) ||
+      stableStringify(actual.lens_decisions) !== stableStringify(effective.lens_decisions)) return undefined;
   const runId = await readQuestionReviewRunId(artifactsDir, { includeEnded: true });
   if (!runId) return undefined;
   const ledger = await readOptionalJsonFile<{
@@ -1073,44 +1084,37 @@ export async function hasCurrentQuestionReport(artifactsDir: string): Promise<bo
  * frozen checkout: refresh only the human render from the verified promoted
  * machine report and current render-only evidence, without rewriting the
  * accepted ledger, question plan, or machine report. */
-export async function refreshEndedQuestionReport(artifactsDir: string): Promise<boolean> {
+export async function refreshEndedQuestionReport(
+  artifactsDir: string, assertPublicationOwnership: AssertLockOwnership,
+): Promise<boolean> {
   const expected = await expectedQuestionMarkdown(artifactsDir);
-  if (expected === null) return true;
   if (expected === undefined) return false;
-  const working = await readFile(auditFindingsPath(artifactsDir));
-  if (await verifyArchivedBytes(promotedAuditFindingsPath(artifactsDir), working) !== null) return false;
-
-  const workingReport = auditReportPath(artifactsDir);
-  const promotedReport = promotedAuditReportPath(artifactsDir);
-  if (await readOptionalTextFile(workingReport) !== expected) await writeTextFile(workingReport, expected);
-  if (await readOptionalTextFile(promotedReport) !== expected) await writeTextFile(promotedReport, expected);
-  return await verifyArchivedBytes(workingReport, Buffer.from(expected)) === null &&
-    await verifyArchivedBytes(promotedReport, Buffer.from(expected)) === null;
+  if (expected === null) {
+    // A legacy Markdown-only archive has nothing to bind. Older machine
+    // formats still occupy the managed findings slot and need a receipt.
+    return !await readOptionalReportBytes(auditFindingsPath(artifactsDir)) ||
+      !!await readOwnedReportPublication(artifactsDir);
+  }
+  const pair = await readOwnedReportPublication(artifactsDir);
+  if (!pair) return false;
+  await publishReportRender(artifactsDir, expected, pair, assertPublicationOwnership);
+  return true;
 }
 
 export async function isWorkingDirFullyPromoted(artifactsDir: string): Promise<boolean> {
-  const verifyOnly: typeof cp = async (from, to) => {
-    // ENOENT from the SOURCE propagates as-is: promotion's own catch reads it as
-    // "absent, nothing to archive" for the tolerant members, and the report
-    // step, which tolerates nothing, reads it as a failed promotion.
-    const source = await readFile(from);
-    let destination: Buffer;
-    try {
-      destination = await readFile(to);
-    } catch (error) {
-      // Deliberately NOT the ENOENT itself: promotion's catch would otherwise
-      // mistake a missing DESTINATION for an absent source and wave it through.
-      throw new Error(
-        `not promoted: ${String(to)} is missing (${errorMessage(error)})`,
-      );
-    }
-    if (Buffer.compare(source, destination) !== 0) {
-      throw new Error(`not promoted: ${String(to)} differs from ${String(from)}`);
-    }
-  };
-  const result = await promoteFinalAuditReport(
-    { artifactsDir },
-    { copy: verifyOnly, warn: () => {}, verifyOnly: true },
-  );
+  const result = await promoteFinalAuditReport({ artifactsDir }, { verifyOnly: true, warn: () => {} });
   return result.promoted && result.archived;
+}
+
+/** Rollover verifies the report and run evidence; the graph is advisory here. */
+export async function isRolloverArchiveVerified(artifactsDir: string): Promise<boolean> {
+  if (!await hasCurrentQuestionReport(artifactsDir)) return false;
+  const findings = await readOptionalReportBytes(auditFindingsPath(artifactsDir));
+  if (findings) {
+    if (!await readOwnedReportPublication(artifactsDir)) return false;
+  } else {
+    const markdown = await readOptionalReportBytes(auditReportPath(artifactsDir));
+    if (!markdown || await verifyArchivedBytes(promotedAuditReportPath(artifactsDir), markdown) !== null) return false;
+  }
+  return (await archiveRunDiagnostics({ artifactsDir }, { verifyOnly: true, warn: () => {} })).lost.length === 0;
 }

@@ -187,6 +187,7 @@ export function buildAuditCodeHandoff(params: {
   progressSummary: string;
   stop?: AuditStopDisposition;
   activeReviewRun?: ActiveReviewRun;
+  frictionRecordPath?: string;
 }): AuditCodeHandoff {
   const blocked = params.state.status === BLOCKED_STATUS;
   const artifactPaths: AuditCodeHandoffArtifactPaths = {
@@ -210,7 +211,7 @@ export function buildAuditCodeHandoff(params: {
     runtime_validation_tasks: params.bundle.runtime_validation_tasks
       ? join(params.artifactsDir, RUNTIME_VALIDATION_TASKS_FILENAME)
       : null,
-    friction_record: frictionCapturePath(params.artifactsDir, AUDIT_FRICTION_RUN_ID),
+    friction_record: params.frictionRecordPath ?? frictionCapturePath(params.artifactsDir, AUDIT_FRICTION_RUN_ID),
   };
   const reviewCommand = blocked && params.activeReviewRun
     ? renderPromptCommand(["audit-code", "next-step", "--artifacts-dir", params.artifactsDir])

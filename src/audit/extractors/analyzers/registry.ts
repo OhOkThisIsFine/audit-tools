@@ -98,6 +98,7 @@ function makeEntry(
  * Resolution rules:
  *  - 0 supported in-scope files            → `not_applicable`
  *  - setting `skip`                         → `skip`
+ *  - opt-in bundled fallback after repo/cache
  *  - dependency resolves (repo|cache)       → `repo` | `cache`
  *  - dependency absent: `absent` (only versioned declarations can be offered
  *    or installed). Absent Tier-S parsers use the regex floor; see `surfaceAbsent`.
@@ -108,7 +109,6 @@ export function resolveAnalyzerPlan(
   includedFiles: string[],
   options: { cacheRoot?: string } = {},
 ): AnalyzerPlanEntry[] {
-  const depOptions = options.cacheRoot ? { cacheRoot: options.cacheRoot } : {};
   return ANALYZER_REGISTRY.map((analyzer) => {
     const setting = settingFor(analyzers, analyzer.id);
     const supportedCount = includedFiles.filter((file) =>
@@ -121,17 +121,22 @@ export function resolveAnalyzerPlan(
     if (setting === "skip") {
       return makeEntry(analyzer, setting, supportedCount, "skip");
     }
-    if (!analyzer.dependency) {
-      // No dependency required: always available.
-      return makeEntry(analyzer, setting, supportedCount, "repo");
-    }
-
-    const resolved = resolveAnalyzerDep(analyzer.dependency, root, depOptions);
-    if (resolved.via === "repo" || resolved.via === "cache") {
-      return makeEntry(analyzer, setting, supportedCount, resolved.via, resolved.path);
-    }
-    return surfaceAbsent(makeEntry(analyzer, setting, supportedCount, "absent"));
+    const { resolution, path } = resolveGraphAnalyzerDependency(analyzer, root, options.cacheRoot);
+    const entry = makeEntry(analyzer, setting, supportedCount, resolution, path);
+    return resolution === "absent" ? surfaceAbsent(entry) : entry;
   });
+}
+
+/** Shared lookup for planning and execution. Does not install or load code. */
+export function resolveGraphAnalyzerDependency(
+  analyzer: LanguageAnalyzer,
+  root: string,
+  cacheRoot?: string,
+): { resolution: "repo" | "cache" | "bundled" | "absent"; path?: string } {
+  if (!analyzer.dependency) return { resolution: "repo" };
+  const resolved = resolveAnalyzerDep(analyzer.dependency, root, { cacheRoot });
+  if (resolved.via !== "absent") return { resolution: resolved.via, path: resolved.path };
+  return { resolution: analyzer.bundledAvailable?.() ? "bundled" : "absent" };
 }
 
 /** Analyzer ids that need a real parser runtime — the Tier-S set. */
@@ -151,7 +156,7 @@ function surfaceAbsent(entry: AnalyzerPlanEntry): AnalyzerPlanEntry {
     return entry;
   }
   process.stderr.write(
-    `[audit-code] analyzer '${entry.id}' (${entry.dependency ?? "unknown dependency"}) was not found in repo or cache; ` +
+    `[audit-code] analyzer '${entry.id}' (${entry.dependency ?? "unknown dependency"}) was not found in repo, cache, or the runtime package; ` +
       `parser-grade extraction is unavailable without the parser runtime; the weaker regex floor is the fallback.\n`,
   );
   return entry;

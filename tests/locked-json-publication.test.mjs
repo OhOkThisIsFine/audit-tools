@@ -1,11 +1,12 @@
 import test from "node:test";
 import { syncBuiltinESMExports } from "node:module";
 import assert from "node:assert/strict";
-import fs, { mkdir, mkdtemp, rm, readdir, realpath, rename, stat, symlink, writeFile } from "node:fs/promises";
-import os, { tmpdir, userInfo } from "node:os";
-import { join, toNamespacedPath } from "node:path";
+import { fstatSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { link, mkdir, mkdtemp, rm, readdir, realpath, rename, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import os, { constants as osConstants, tmpdir, userInfo } from "node:os";
+import { basename, dirname, join, toNamespacedPath } from "node:path";
 import { createHash } from "node:crypto";
-import { fork } from "node:child_process";
+import { fork, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -14,7 +15,7 @@ import { acquireExclusiveLifecycle, assertOutsideAuthoritativeGuards, LifecycleL
 import { cleanupStaleArtifactsDir } from "../dist/audit/cli/cleanup.js";
 import { acquiringSnapshotPath, ensureRunSourceRoot, runSnapshotPath } from "../dist/audit/io/runSnapshot.js";
 import { withArtifactTreeHold } from "../dist/shared/io/artifactTreeHold.js";
-import { invalidateStepContracts } from "../dist/shared/io/stepContractWriter.js";
+import { invalidateStepContracts, writeStepContract } from "../dist/shared/io/stepContractWriter.js";
 import { markRunEnded, rollOverFinishedRun } from "../dist/audit/io/rollover.js";
 import { buildTerminalStep } from "../dist/audit/cli/nextStepHelpers.js";
 import { AUDIT_GATE_SUBMISSION_SCOPE } from "../dist/audit/cli/laneSubmissions.js";
@@ -76,6 +77,64 @@ async function fixtureParentMarker(parent) {
     identity = "posix:" + dev + ":" + ino;
   }
   return join(namespace, "parent-v1-" + createHash("sha256").update(identity).digest("hex"));
+}
+// Observe the exact store marker in the replacement child, without changing native results.
+async function observeReplaceLock(path, tell) {
+  const { default: koffi } = await import("koffi");
+  const marker = await fixtureParentMarker(dirname(path));
+  const physical = join(await realpath(dirname(marker)), basename(marker));
+  const windows = process.platform === "win32";
+  const target = windows ? toNamespacedPath(physical) : await stat(physical, { bigint: true });
+  const busy = windows ? [33] : [osConstants.errno.EAGAIN, osConstants.errno.EWOULDBLOCK];
+  let handle;
+  let pendingFailure = false;
+  let reported = false;
+  let acquired = false;
+  const observeError = native => (...args) => {
+    const code = native(...args);
+    if (pendingFailure && !reported && busy.includes(code)) {
+      reported = true;
+      queueMicrotask(() => { void tell("store-lock-contended"); });
+    }
+    pendingFailure = false;
+    return code;
+  };
+  if (!windows) test.mock.method(koffi, "errno", observeError(koffi.errno));
+  const load = koffi.load;
+  test.mock.method(koffi, "load", name => {
+    const library = load(name);
+    const lockLibrary = windows ? "kernel32.dll" : process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : null;
+    if (name !== lockLibrary) return library;
+    return { func(...args) {
+      const native = library.func(...args);
+      if (windows && args[0].includes("CreateFileW(")) return (opened, ...rest) => {
+        const result = native(opened, ...rest);
+        if (opened === target) handle = result;
+        return result;
+      };
+      if (windows && args[0].includes("GetLastError(")) return observeError(native);
+      if (windows && args[0].includes("CloseHandle(")) return closed => {
+        if (closed === handle) handle = undefined;
+        return native(closed);
+      };
+      if (!(windows ? args[1] === "LockFileEx" : args[0].includes(" flock("))) return native;
+      return (file, flags, ...rest) => {
+        let sameStore = false;
+        if (windows) sameStore = flags === 3 && file === handle;
+        else if (flags === 6) {
+          const { dev, ino } = fstatSync(file, { bigint: true });
+          sameStore = dev === target.dev && ino === target.ino;
+        }
+        const result = native(file, flags, ...rest);
+        if (sameStore) {
+          if (windows ? result !== 0 : result === 0) acquired = true;
+          else pendingFailure = true;
+        }
+        return result;
+      };
+    } };
+  });
+  return () => acquired;
 }
 async function temp(t) {
   const dir = await mkdtemp(join(tmpdir(), "audit-json-owned-"));
@@ -154,8 +213,13 @@ if (process.env.AUDIT_JSON_FIXTURE_CHILD === "1") {
     } else if (mode.startsWith("qualification-")) {
       await qualificationFixture(mode, path);
     } else if (mode === "replace") {
-      await tell("started");
-      await store(path).replace(4);
+      const acquired = await observeReplaceLock(path, tell);
+      const checkpoint = () => { void tell({ acquired: acquired() }); };
+      process.once("message", checkpoint);
+      try {
+        await store(path).replace(4);
+        assert.equal(acquired(), true, "replacement never acquired the exact store lock");
+      } finally { process.removeListener("message", checkpoint); }
     } else if (mode === "cleanup") {
       await tell("started");
       await tell(await cleanupStaleArtifactsDir(path));
@@ -176,8 +240,11 @@ if (process.env.AUDIT_JSON_FIXTURE_CHILD === "1") {
     const a = worker(t, "increment", dest);
     assert.deepEqual(await a.receive(), { entered: 0 });
     const b = worker(t, "replace", dest);
-    assert.equal(await b.receive(), "started");
+    assert.equal(await b.receive(), "store-lock-contended");
     assert.equal(await store(dest).read(), 0);
+    await assert.rejects(stat(dest), { code: "ENOENT" });
+    b.c.send("check-before-release");
+    assert.deepEqual(await b.receive(), { acquired: false });
     await release(a);
     assert.equal(await b.receive(), "committed");
     assert.equal(await store(dest).read(), 4);
@@ -237,6 +304,105 @@ if (process.env.AUDIT_JSON_FIXTURE_CHILD === "1") {
     assert.equal(await store(dest).read(), 2);
     assert.deepEqual(await guardIdentity(guard), before);
     if (process.platform === "win32") assert.notDeepEqual(await guardIdentity(artifacts), beforeParent);
+  });
+
+  test("explicit default cleanup is a no-op after completing the same command", { timeout: 15_000 }, async t => {
+    const parent = await realpath(await temp(t));
+    const repo = join(parent, "repo");
+    const shared = join(repo, ".audit-tools");
+    const artifacts = join(shared, "audit");
+    const run = (extra = [], root = repo) => {
+      const cli = fileURLToPath(new URL("../dist/audit/cli.js", import.meta.url));
+      const result = spawnSync(process.execPath, [cli, "cleanup", "--root", root, ...extra], {
+        cwd: parent, encoding: "utf8", timeout: 4_000,
+      });
+      assert.ifError(result.error);
+      return [result.status, JSON.parse(result.stdout).action];
+    };
+    const cleanup = (options = {}, root = repo) =>
+      cleanupStaleArtifactsDir(join(root, ".audit-tools", "audit"), {
+        ...options, requireAuditMarker: true, explicitTarget: { root, custom: false },
+      });
+
+    await mkdir(artifacts, { recursive: true });
+    await writeFile(join(artifacts, "audit_state.json"), '{"status":"not_started"}');
+    // Resolve fixture identities while all four directories still exist.
+    const markers = await Promise.all([artifacts, shared, repo, parent].map(fixtureParentMarker));
+    const markerIdentities = () => Promise.all(markers.map(path => guardIdentity(path).catch(error => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    })));
+    assert.deepEqual(run(), [0, "deleted"]);
+    await assert.rejects(stat(artifacts), { code: "ENOENT" });
+    const markersAfterDelete = await markerIdentities();
+    assert.deepEqual(run(), [0, "already-complete"]);
+    assert.deepEqual(await readdir(shared), []);
+    assert.deepEqual(await markerIdentities(), markersAfterDelete);
+    assert.equal((await cleanupStaleArtifactsDir(artifacts, { repositoryRoot: repo, terminalOnly: true })).action, "skipped");
+    assert.deepEqual(run(["--force"]), [1, "skipped"]);
+    assert.deepEqual(run(["--artifacts-dir", join(repo, "missing")]), [1, "skipped"]);
+
+    await fs.rmdir(shared);
+    const markersBeforeMissingShared = await markerIdentities();
+    assert.equal((await cleanup()).action, "already-complete");
+    assert.deepEqual(await readdir(repo), []);
+    assert.deepEqual(await markerIdentities(), markersBeforeMissingShared);
+    const foreign = join(parent, "foreign");
+    await mkdir(foreign);
+    if (process.platform !== "win32") {
+      await symlink(foreign, shared, "dir");
+      await assert.rejects(cleanup(), /unsafe directory topology/);
+      await fs.unlink(shared);
+      const rootAlias = join(parent, "aliased");
+      await symlink(parent, rootAlias, "dir");
+      await assert.rejects(cleanup({}, join(rootAlias, "repo")), /unsafe directory topology/);
+    }
+    await writeFile(shared, "not a directory");
+    await assert.rejects(cleanup(), /unsafe directory topology/);
+    await rm(shared);
+    await mkdir(shared);
+    if (process.platform !== "win32") {
+      await symlink(foreign, artifacts, "dir");
+      await assert.rejects(cleanup(), /unsafe directory topology/);
+      await fs.unlink(artifacts);
+    }
+    await writeFile(artifacts, "not a directory");
+    await assert.rejects(cleanup(), /unsafe directory topology/);
+    await rm(artifacts);
+    await mkdir(artifacts);
+    await writeFile(join(artifacts, "keep"), "unverified");
+    assert.equal((await cleanup()).action, "skipped");
+    assert.equal((await cleanup({ force: true })).action, "skipped");
+    assert.deepEqual(await readdir(artifacts), ["keep"]);
+    assert.deepEqual(await readdir(foreign), []);
+
+    const lstat = fs.lstat;
+    let alias;
+    t.mock.method(fs, "lstat", async (path, ...args) => {
+      if (path === artifacts && !alias) throw Object.assign(new Error("fixture denied"), { code: "EACCES" });
+      const entry = await lstat(path, ...args);
+      if (path === alias) entry.isSymbolicLink = () => true;
+      return entry;
+    });
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(cleanup(), { code: "EACCES" });
+      // Model the native lstat result for a junction where CI cannot create one.
+      if (process.platform === "win32") {
+        alias = artifacts;
+        await assert.rejects(cleanup(), /unsafe directory topology/);
+        await rm(join(artifacts, "keep"));
+        await fs.rmdir(artifacts);
+        for (const entry of [shared, repo, parent]) {
+          alias = entry;
+          await assert.rejects(cleanup(), /unsafe directory topology/);
+        }
+        assert.deepEqual(await readdir(shared), []);
+      }
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
   });
 
   test("cleanup waits for shared ownership and re-reads changed live state", { timeout: 10_000 }, async t => {
@@ -300,6 +466,104 @@ if (process.env.AUDIT_JSON_FIXTURE_CHILD === "1") {
     finally {
       await release(other);
       await checked;
+    }
+  });
+
+  test("ordinary emission retires only proven abandoned interrupted slots", { timeout: 10_000 }, async t => {
+    const repoRoot = await temp(t);
+    const artifactsDir = join(repoRoot, "artifacts");
+    const steps = join(artifactsDir, "steps");
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    const ts = old.getTime().toString(36);
+    const fixtures = [
+      ["dead with owner", 900001, {}],
+      ["dead without owner", 900002, { absent: true }],
+      ["young", 900003, { young: true }],
+      ["arbitrary suffix", 900004, { suffix: "arbitrary" }],
+      ["noncanonical PID", 900005, { leadingZeroPid: true }],
+      ["noncanonical timestamp", 900006, { leadingZeroTime: true }],
+      ["PID disagreement", 900007, { owner: 900017 }],
+      ["corrupt", 900008, { corrupt: true }],
+      ["hard-linked owner", 900009, { alias: true }],
+      ["unreadable owner", 900010, { unreadable: true }],
+      ["alive", 900011, { probe: "live" }],
+      ["EPERM", 900012, { probe: "EPERM" }],
+      ["uncertain", 900013, { probe: "EINVAL" }],
+      ["owner reappears", 900014, { absent: true, later: "owner.json" }],
+      ["committed marker reappears", 900015, { later: "current-step.json" }],
+      ["PID liveness changes", 900016, { secondProbe: "EPERM" }],
+      ["marker is not a file", 900018, { markerDirectory: true }],
+      ["directory alias", 900019, { directoryAlias: true }],
+    ];
+    const cases = new Map();
+    for (const [label, pid, config] of fixtures) {
+      const slot = join(steps, "a-" + (config.leadingZeroPid ? "0" : "") + pid + "-" +
+        (config.leadingZeroTime ? "0" : "") + ts + "-" + (config.suffix ?? "abcdef"));
+      const nativeAlias = config.directoryAlias && process.platform !== "win32";
+      const dir = nativeAlias ? join(repoRoot, "external") : slot;
+      await mkdir(dir, { recursive: true });
+      const owner = join(dir, "owner.json");
+      if (!config.absent) await writeFile(owner, config.corrupt ? "{" : JSON.stringify({ pid: config.owner ?? pid }));
+      if (config.alias) await link(owner, join(repoRoot, "linked-owner"));
+      if (config.markerDirectory) await mkdir(join(dir, "current-step.json"));
+      if (!config.young) await utimes(dir, old, old);
+      if (nativeAlias) await symlink(dir, slot, "dir");
+      cases.set(pid, { label, config, slot, owner, probes: 0 });
+    }
+    const kill = process.kill;
+    t.mock.method(process, "kill", (pid, signal) => {
+      const fixture = cases.get(pid);
+      if (!fixture) return kill(pid, signal);
+      assert.equal(signal, 0);
+      const { slot, config } = fixture;
+      fixture.probes++;
+      if (fixture.probes === 1 && config.later) {
+        writeFileSync(join(slot, config.later), JSON.stringify({ pid: pid + 1 }));
+        // Ignore the directory mtime change: authority, not age, decides the recheck.
+        utimesSync(slot, old, old);
+      }
+      return probe(fixture);
+    });
+    function probe({ config, probes }) {
+      const code = probes > 1 && config.secondProbe ? config.secondProbe : config.probe ?? "ESRCH";
+      if (code === "live") return true;
+      throw Object.assign(new Error("synthetic liveness"), { code });
+    }
+    if (process.platform === "win32") {
+      const lstat = fs.lstat;
+      const junction = cases.get(900019).slot;
+      t.mock.method(fs, "lstat", async (path, ...args) => {
+        const entry = await lstat(path, ...args);
+        if (path === junction) entry.isSymbolicLink = () => true;
+        return entry;
+      });
+    }
+    const open = fs.open;
+    const unreadable = cases.get(900010).owner;
+    t.mock.method(fs, "open", async (path, ...args) => {
+      if (path === unreadable) throw Object.assign(new Error("fixture denied"), { code: "EACCES" });
+      return open(path, ...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      await writeStepContract({
+        contractVersion: "test", stepKind: "test", status: "test", runId: null,
+        allowedCommands: [], stopCondition: "stop", repoRoot, artifactsDir, prompt: "fixture",
+      });
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+
+    for (const [pid, { label, slot, probes }] of cases) {
+      if (pid === 900001 || pid === 900002) {
+        await assert.rejects(stat(slot), { code: "ENOENT" }, label);
+        assert.equal(probes, 2, label);
+      } else {
+        assert.ok((await stat(slot)).isDirectory(), label);
+        assert.equal(probes, [900011, 900012, 900013, 900016].includes(pid) ? 2 :
+          [900014, 900015].includes(pid) ? 1 : 0, label);
+      }
     }
   });
 
@@ -406,6 +670,9 @@ if (process.env.AUDIT_JSON_FIXTURE_CHILD === "1") {
     const artifacts = join(dir, "artifacts");
     await mkdir(artifacts);
     await writeFile(join(artifacts, "working.txt"), "working report input");
+    const report = "# Completed legacy report\n";
+    await writeFile(auditReportPath(artifacts), report);
+    await writeFile(promotedAuditReportPath(artifacts), report);
     await markRunEnded(artifacts);
     const a = worker(t, "increment", join(dir, "store.json"));
     assert.deepEqual(await a.receive(), { entered: 0 });

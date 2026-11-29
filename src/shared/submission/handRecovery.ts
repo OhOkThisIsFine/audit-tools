@@ -127,6 +127,17 @@ export async function recoverSubmission(
       },
     };
   }
+  if (read.kind === "read_failed") {
+    return {
+      ok: false,
+      issue: {
+        code: "submission_read_failed",
+        message: `the payload at ${request.fromPath} could not be read: ${read.detail}`,
+        submission_id: request.submissionId,
+        submission_path: boundPath,
+      },
+    };
+  }
   if (read.kind === "malformed") {
     return {
       ok: false,

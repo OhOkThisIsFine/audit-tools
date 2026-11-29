@@ -375,7 +375,7 @@ export function resolveDesignReviewBinding(
     return {
       kind: "unbound",
       reason:
-        `it belongs to an earlier confirmation (answered at ` +
+        `its answer does not match this confirmation (answered at ` +
         `\`${block.answered_at}\`; this run's confirmation is \`${confirmedAt}\`)`,
     };
   }

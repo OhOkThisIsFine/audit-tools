@@ -21,6 +21,8 @@ import type { IngestionCheckId } from "./ingestionChecks.js";
 export const SUBMISSION_ISSUE_CODES = [
   /** Nothing exists at the bound path. */
   "submission_missing",
+  /** The bound path could not be read for a reason other than absence. */
+  "submission_read_failed",
   /** Something exists at the bound path but is not JSON. */
   "submission_malformed",
   /** Valid JSON that fails the lane's schema / binding contract. */
@@ -79,17 +81,17 @@ export interface SubmissionIssue<TCode extends string = SubmissionIssueCode> {
   readonly result_path?: string;
 }
 
-/** The three-way read every gate narrows on — never a throw out of one lane. */
+/** The read outcome every gate narrows on - never a throw out of one lane. */
 export type SubmissionReadOutcome =
   | { readonly kind: "missing" }
+  | { readonly kind: "read_failed"; readonly detail: string }
   | { readonly kind: "malformed"; readonly detail: string }
   | { readonly kind: "value"; readonly value: unknown };
 
 /**
  * Read the bytes at a bound path and classify the outcome. A file that is not
- * there and a file that will not parse are DIFFERENT answers; every other IO
- * failure reads as malformed rather than escaping, so one unreadable lane can
- * never destroy a sibling lane's already-consumed work.
+ * there, a path that cannot be read, and bytes that will not parse are distinct
+ * answers. An unreadable lane cannot interrupt a sibling lane's ingestion.
  */
 export async function readSubmissionDocument(
   absolutePath: string,
@@ -102,7 +104,7 @@ export async function readSubmissionDocument(
       return { kind: "missing" };
     }
     return {
-      kind: "malformed",
+      kind: "read_failed",
       detail: errorMessage(error),
     };
   }
@@ -155,6 +157,13 @@ export function classifyRead(
     return {
       code: "submission_missing",
       message: `lane '${context.lane}' submitted nothing at its bound path`,
+      ...locators,
+    };
+  }
+  if (outcome.kind === "read_failed") {
+    return {
+      code: "submission_read_failed",
+      message: `could not read lane '${context.lane}' at ${context.submissionPath}: ${outcome.detail}. Ask the operator to resolve the read failure.`,
       ...locators,
     };
   }

@@ -128,7 +128,7 @@ function importsBuiltPackage(text) {
  * @returns {string[]}
  */
 export function reconcilePinObligations(tracked, readText, pins = PINS) {
-  const files = new Set(tracked.map(norm));
+  const files = new Set(tracked);
   const errors = [];
   for (const [subject, tests] of pins) {
     if (!files.has(subject)) {

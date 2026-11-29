@@ -1,85 +1,90 @@
 #!/usr/bin/env node
-// prebuild guard: refuse to rewrite dist/ while a vitest suite is in flight.
-//
-// `npm run build` is the one concurrent mutator that per-invocation fixture
-// roots cannot protect against: wrapper tests spawn the real CLIs out of dist/,
-// and a tsc emit rewriting those files mid-run fails tests the change never
-// touched. One observed incident produced 10 failures across 3 files, all green
-// on a serial re-run.
-//
-// This is the asymmetry the suite registry exists for — concurrent SUITES are
-// safe (their fixtures are isolated) and are never refused; only a BUILD asks
-// whether any suite is live. Registry written by tests/helpers/global-setup.ts,
-// so it covers `npm test` and a bare `npx vitest run` alike.
-//
-// Deliberately duplicated from tests/helpers/suiteLock.ts rather than imported:
-// this runs as `prebuild`, i.e. BEFORE dist/ exists, under plain node with no TS
-// loader — the same constraint that makes the .claude/hooks re-declare their
-// pattern lists. tests/shared/suite-lock-parity.test.mjs pins the two in sync.
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+// Build owner and shared checkout-local admission for readers of dist/.
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { hashContent, processAlive } from './primitives.mjs';
+import { join, resolve } from "node:path";
+import { hashContent, processAlive } from "./primitives.mjs";
 
-// sites-pinned: tests/shared/suite-lock-parity.test.ts
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const key = hashContent(repoRoot, { length: 12 });
-const lockDir = join(tmpdir(), `audit-tools-vitest-${key}.holders`);
+const repoRoot = join(import.meta.dirname, "../..");
+// npm's shell can supply a differently cased checkout path on Windows.
+const comparablePath = path => process.platform === "win32" ? path.toLowerCase() : path;
+const lockDir = join(tmpdir(), `audit-tools-vitest-${hashContent(comparablePath(repoRoot), { length: 12 })}.holders`);
 
-// Parity probe: lets tests/shared/suite-lock-parity.test.mjs compare this
-// script's ACTUAL derivation against the TS helper's, rather than re-deriving
-// the formula a third time in the test.
-if (process.argv.includes("--print-lock-dir")) {
-  process.stdout.write(lockDir);
-  process.exit(0);
-}
-
-// A build the SUITE itself triggered — the dev wrapper's auto-rebuild, which
-// several tests spawn on purpose. Blocking it would break the suite while
-// protecting nothing: the hazard this guard exists for is an operator or agent
-// rebuilding dist/ from a separate shell mid-run. Kept in sync with
-// SUITE_OWNED_BUILD_ENV in tests/helpers/suiteLock.ts by the parity test.
-if (process.env.AUDIT_TOOLS_SUITE_OWNED_BUILD) {
-  process.exit(0);
-}
-
-let names = [];
-try {
-  names = readdirSync(lockDir);
-} catch {
-  process.exit(0); // No registry — nothing is running.
-}
-
-const live = [];
-for (const name of names) {
+/** @param {"build" | "suite"} kind @param {string} [token] */
+export function acquireDistOwnership(kind, token = randomUUID()) {
+  mkdirSync(lockDir, { recursive: true });
+  const name = kind === "build" ? `build-${token}.json` : `${token}.json`;
   const path = join(lockDir, name);
-  let holder = null;
+  const pending = join(lockDir, `${name}.pending`);
+  const release = () => rmSync(path, { force: true });
   try {
-    holder = JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    // Unreadable or half-written: not evidence of a live suite.
+    writeFileSync(pending, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }), { flag: "wx" });
+    renameSync(pending, path);
+  } finally {
+    rmSync(pending, { force: true });
   }
-  if (holder && processAlive(holder.pid)) {
-    live.push(holder);
-  } else {
-    try {
-      rmSync(path, { force: true });
-    } catch {
-      /* best-effort sweep */
+
+  // Publish before checking. Two conflicting entrants cannot both miss one
+  // another: the one publishing second must see the first if it is still active.
+  // Contenders may both back out, but concurrent suites never conflict.
+  // Unique final names also prevent a stale-holder sweep erasing a new owner.
+  try {
+    for (const entry of readdirSync(lockDir)) {
+      if (!entry.endsWith(".json") || entry === name || (kind === "suite" && !entry.startsWith("build-"))) continue;
+      const otherPath = join(lockDir, entry);
+      let holder;
+      try {
+        holder = JSON.parse(readFileSync(otherPath, "utf8"));
+      } catch (error) {
+        if (/** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT") continue;
+        throw new Error(`Cannot verify dist owner ${otherPath}`, { cause: error });
+      }
+      if (!Number.isInteger(holder?.pid) || holder.pid <= 0) {
+        throw new Error(`Cannot verify dist owner ${otherPath}`);
+      }
+      if (processAlive(holder.pid)) {
+        throw new Error(`Refusing to start ${kind}: dist ownership conflicts with pid ${holder.pid} (started ${holder.startedAt}). Retry after it finishes.`);
+      }
+      rmSync(otherPath, { force: true });
     }
+  } catch (error) {
+    release();
+    throw error;
+  }
+  return release;
+}
+
+function runStage(label, args) {
+  const result = spawnSync(process.execPath, args, { cwd: repoRoot, stdio: "inherit", windowsHide: true });
+  if (result.status !== 0 || result.error || result.signal) {
+    throw new Error(`${label} failed (${result.error?.message ?? result.signal ?? result.status})`, { cause: result.error });
   }
 }
 
-if (live.length > 0) {
-  const who = live.map((h) => `pid ${h.pid} (started ${h.startedAt})`).join(", ");
-  process.stderr.write(
-    `\nRefusing to build: ${live.length} vitest run(s) for this checkout are in flight — ${who}.\n` +
-      `A tsc emit rewrites the dist/ that the suite's wrapper tests are spawning, ` +
-      `which fails tests your change never touched.\n` +
-      `Wait for the run(s) to finish, or if you are certain they are gone, delete ${lockDir}\n\n`,
-  );
-  process.exit(1);
+function main(args) {
+  if (args.length === 1 && args[0] === "--print-lock-dir") {
+    process.stdout.write(lockDir);
+    return;
+  }
+  if (args.length) throw new Error("Unexpected build arguments");
+  const release = acquireDistOwnership("build");
+  try {
+    runStage("clean-dist", [join(repoRoot, "scripts/shared/clean-dist.mjs")]);
+    const compiler = createRequire(import.meta.url).resolve(join(repoRoot, "node_modules/typescript/bin/tsc"));
+    runStage("TypeScript emit", [compiler, "-p", "tsconfig.json"]);
+  } finally {
+    release();
+  }
 }
 
-process.exit(0);
+if (process.argv[1] && comparablePath(resolve(process.argv[1])) === comparablePath(import.meta.filename)) {
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  }
+}

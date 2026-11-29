@@ -7,13 +7,12 @@ import type { RepoManifest } from "../../types.js";
  * The compiler/parser graph seam (Phase 5.0). A `LanguageAnalyzer` enriches the
  * deterministic regex floor with edges derived from a real parser/compiler. Each
  * analyzer is optional: its dependency resolves from the audited repo's
- * node_modules, a shared version-keyed cache, or not at all — and when it cannot
+ * node_modules, a shared version-keyed cache, or the runtime package where supported — and when it cannot
  * resolve, the orchestrator simply keeps the regex floor.
  */
-export interface AnalyzerOutput {
-  edges: GraphEdge[];
-  routes?: RouteEdge[];
-}
+export type AnalyzerOutput =
+  | { edges: GraphEdge[]; routes?: RouteEdge[]; unavailable?: never }
+  | { edges: []; routes?: never; unavailable: string };
 
 export interface AnalyzerContext {
   /** Absolute repository root. */
@@ -33,6 +32,8 @@ export interface LanguageAnalyzer {
   id: string;
   /** Optional npm dependency spec ("name" or "name@range") this analyzer needs. */
   dependency?: string;
+  /** Opt-in fallback when this dependency is available from the runtime package. */
+  bundledAvailable?: () => boolean;
   /** Whether this analyzer can contribute edges for the given repo-relative file. */
   supports(file: string): boolean;
   /** Analyze the supported subset of `files` and return enrichment edges/routes. */
@@ -47,6 +48,7 @@ export const AnalyzerResolutionSchema = z.enum([
   "repo",
   "cache",
   "installed",
+  "bundled",
   "absent",
   "skip",
   "not_applicable",

@@ -778,7 +778,7 @@ export function isValidAuditFindingsReport(
 
 /**
  * Whether a parsed value CLAIMS to be the audit-findings contract: the
- * canonical `contract_version` plus a `findings` array. Deliberately light —
+ * canonical `contract_version` marker. Deliberately light —
  * this is the ROUTING predicate (structured-contract path vs markdown/freeform
  * input), not a validity check. A report that claims the contract but fails
  * full validation must enter the structured path and be refused THERE with its
@@ -791,7 +791,7 @@ export function isValidAuditFindingsReport(
 export function claimsAuditFindingsContract(value: unknown): boolean {
   return (
     isRecord(value) &&
-    ((value.contract_version === AUDIT_FINDINGS_CONTRACT_VERSION && Array.isArray(value.findings)) ||
+    (value.contract_version === AUDIT_FINDINGS_CONTRACT_VERSION ||
       value.contract_version === QUESTION_AUDIT_FINDINGS_CONTRACT_VERSION)
   );
 }

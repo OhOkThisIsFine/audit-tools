@@ -4,6 +4,8 @@ import {
   isFileMissingError,
   readJsonFile,
 } from "audit-tools/shared";
+import { readFrictionRecord } from "../../shared/io/frictionCapture.js";
+import { AUDIT_FRICTION_RUN_ID } from "../orchestrator/nextStep.js";
 import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import {
   type ArtifactBundle,
@@ -50,6 +52,7 @@ export async function writeHandoffOnly(params: {
   stop?: AuditStopDisposition;
   activeReviewRun?: ActiveReviewRun;
 }): Promise<void> {
+  const friction = await readFrictionRecord(params.artifactsDir, AUDIT_FRICTION_RUN_ID);
   await writeAuditCodeHandoffArtifacts(
     buildAuditCodeHandoff({
       root: params.root,
@@ -59,6 +62,7 @@ export async function writeHandoffOnly(params: {
       progressSummary: params.progress_summary,
       stop: params.stop,
       activeReviewRun: params.activeReviewRun,
+      frictionRecordPath: friction?.path,
     }),
   );
 }

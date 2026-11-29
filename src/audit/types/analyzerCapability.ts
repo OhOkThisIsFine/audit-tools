@@ -60,8 +60,7 @@ export type AnalyzerCapabilityRecord = z.infer<
  *
  * Dispatched through an exhaustive `Record` over {@link AnalyzerResolution}, so
  * a new resolution member without a classification is a compile error. The
- * dispatch holds FUNCTIONS rather than outcomes because three members
- * (`repo`/`cache`/`installed`) cannot be classified from the resolution alone —
+ * dispatch holds FUNCTIONS rather than outcomes because resolved variants cannot be classified from the resolution alone —
  * whether a parser that ran produced anything is a property of the ENTRY.
  */
 const ENTRY_OUTCOME_BY_RESOLUTION: Record<
@@ -71,6 +70,7 @@ const ENTRY_OUTCOME_BY_RESOLUTION: Record<
   repo: contributed,
   cache: contributed,
   installed: contributed,
+  bundled: contributed,
   /** Requested, but the dependency never resolved — the regex floor stood in. */
   absent: () => "degraded",
   /** The operator disabled it. No coverage, and none was owed. */
@@ -82,7 +82,7 @@ const ENTRY_OUTCOME_BY_RESOLUTION: Record<
 function contributed(entry: AnalyzerCapabilityEntry): MeasuredOutcome {
   // A RESOLVED analyzer carries a note only when its run failed — the executor
   // writes none on the success path — so a resolved-but-noted entry that added
-  // nothing is a crashed run, never `clean`. Reading the presence of the note
+  // nothing is a failed run, never `clean`. Reading the presence of the note
   // rather than matching its text: the note is a human sentence, and
   // recognizing a failure by its prose is the drift this record exists to stop.
   if (entry.note !== undefined) return "degraded";

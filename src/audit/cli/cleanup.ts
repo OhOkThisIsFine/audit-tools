@@ -1,9 +1,10 @@
+import { readOptionalReportBytes, reportPublicationReceiptPath, withReportPublicationHold } from "../io/reportPublication.js";
 // sites-pinned: tests/locked-json-publication.test.mjs
 import { assertOutsideAuthoritativeGuards, acquireExclusiveLifecycle, withRetiredAuthoritativeParent, type ExclusiveLifecycleHold } from "../../shared/io/processFileMutex.js";
 import { lstat, readFile, readdir, realpath, rename, rm, rmdir, stat } from "node:fs/promises";
 import { isArtifactTreeHoldEntry, withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import { foldReceiptPath, hasPendingFoldReceipt } from "../io/foldReceiptPath.js";
-import { basename, join, relative, sep } from "node:path";
+import { basename, dirname, join, parse, relative, sep } from "node:path";
 import { artifactTreeLockPath, auditArtifactsDir, auditToolsDir, hashContent, isFileMissingError, isJsonParseError, readJsonFile, readOptionalJsonFile, resolveWithinRoot, writeJsonFile } from "audit-tools/shared";
 import { ARTIFACT_DEFINITIONS, isWorkingDirFullyPromoted, retiredRunEvidenceIsArchived } from "../io/artifacts.js";
 import { assertCleanupSnapshotOwnership, removeRunSnapshot, runSnapshotPath } from "../io/runSnapshot.js";
@@ -82,20 +83,41 @@ export type CleanupResult = {
   reason?: string;
 };
 
-async function inspectDirectory(root: string, target: string): Promise<void> {
+async function inspectDirectory(root: string, target: string, allowMissingDefault = false): Promise<boolean> {
   if (resolveWithinRoot(root, target, { allowRoot: false }) === null) {
     throw new Error(`Refusing cleanup: ${target} is not strictly inside the audit root ${root}.`);
   }
   let current = root;
+  let existing = root;
+  let missing = false;
   for (const segment of ["", ...relative(root, target).split(sep)]) {
     current = join(current, segment);
-    const info = await lstat(current);
+    const info = allowMissingDefault && segment ? await inspectEntry(current) : await lstat(current);
+    if (!info) {
+      missing = true;
+      break;
+    }
     if (!info.isDirectory() || info.isSymbolicLink()) {
       throw new Error(`Refusing cleanup: unsafe directory topology at ${current}.`);
     }
+    existing = current;
+  }
+  if (missing) {
+    // Without a leaf to resolve, also check the root's ancestors for aliases.
+    const volume = parse(root).root;
+    let ancestor = root;
+    while (ancestor !== volume) {
+      const info = await lstat(ancestor);
+      if (!info.isDirectory() || info.isSymbolicLink()) {
+        throw new Error(`Refusing cleanup: unsafe directory topology at ${ancestor}.`);
+      }
+      const parent = dirname(ancestor);
+      if (parent === ancestor) break;
+      ancestor = parent;
+    }
   }
   const physicalRoot = await realpath(root);
-  const physicalTarget = await realpath(target);
+  const physicalTarget = missing ? join(await realpath(existing), relative(existing, target)) : await realpath(target);
   if (resolveWithinRoot(physicalRoot, physicalTarget, { allowRoot: false }) === null) {
     throw new Error(`Refusing cleanup: the resolved target escapes the audit root: ${target}.`);
   }
@@ -105,6 +127,7 @@ async function inspectDirectory(root: string, target: string): Promise<void> {
   if (resolveWithinRoot(physicalTarget, auditToolsDir(physicalRoot)) !== null) {
     throw new Error(`Refusing cleanup: ${target} contains the shared audit tools output directory.`);
   }
+  return !missing;
 }
 
 async function inspectEntry(path: string) {
@@ -264,8 +287,14 @@ export async function cleanupStaleArtifactsDir(
   let terminalTail = options.terminalOnly ?? false;
   try {
     const validationRoot = options.explicitTarget?.root ?? defaultRoot;
-    if (validationRoot) await inspectDirectory(validationRoot, artifactsDir);
-    else await stat(artifactsDir);
+    if (validationRoot) {
+      const defaultExplicit = defaultRoot !== undefined && options.explicitTarget !== undefined &&
+        !options.terminalOnly && !options.force;
+      if (!await inspectDirectory(validationRoot, artifactsDir, defaultExplicit)) {
+        await assertOutsideAuthoritativeGuards(artifactsDir);
+        return { action: "already-complete", status: "unknown" };
+      }
+    } else await stat(artifactsDir);
     if (defaultRoot) {
       // Probe read-only; ordinary terminal-only input does not acquire a lock.
       // All decisions are repeated under the hold.
@@ -301,10 +330,17 @@ export async function cleanupStaleArtifactsDir(
   let result: CleanupResult;
   let lifecycle: Awaited<ReturnType<typeof acquireExclusiveLifecycle>> | undefined;
   let failed = false;
+  let receiptBeforeLifecycle: string | undefined;
+  const readPublicationWitness = async () => {
+    const bytes = await readOptionalReportBytes(reportPublicationReceiptPath(artifactsDir));
+    return bytes && hashContent(bytes);
+  };
   try {
     result = await withArtifactTreeHold(artifactsDir, undefined, async assertOwnership => {
       const run = (hold?: ExclusiveLifecycleHold) => cleanupHeld(
         artifactsDir, options, defaultRoot, () => { terminalTail = true; }, assertOwnership, hold,
+        async () => { receiptBeforeLifecycle = await readPublicationWitness(); },
+        async () => (await readPublicationWitness()) === receiptBeforeLifecycle,
       );
       // A read-only refusal is final for this call. A potential deletion is
       // only a hint: repeat every check under exclusive lifecycle ownership.
@@ -347,6 +383,8 @@ async function cleanupHeld(
   markTerminalTail: () => void,
   assertOwnership: () => Promise<void>,
   lifecycle: ExclusiveLifecycleHold | undefined,
+  observePublication: () => Promise<void>,
+  publicationUnchanged: () => Promise<boolean>,
 ): Promise<CleanupResult | typeof needsDestruction> {
   const { force = false, dryRun = false } = options;
   const target = options.explicitTarget;
@@ -471,6 +509,9 @@ async function cleanupHeld(
     return { action: "skipped", status, reason: "Historical audit evidence is not safely archived. The working audit was kept." };
   }
 
+  const initialReportSweep = status === "complete" && !force && !sweepReady;
+  if (initialReportSweep && !lifecycle && !dryRun) await observePublication();
+
   const stale =
     status === "not_started" ||
     (status === "complete" && (force || sweepReady || (await isWorkingDirFullyPromoted(artifactsDir))));
@@ -499,70 +540,84 @@ async function cleanupHeld(
   }
   if (!lifecycle) return needsDestruction;
 
-  // The run's frozen snapshot lives outside the repository; its record is in
-  // this dir, so it goes first. When it cannot be removed the dir is kept —
-  // deleting the record would leak the snapshot (a checkout, a worktree
-  // registration and a ref in the user's repository) — unless the operator
-  // forces it: `--force` is the escape hatch, and a corrupt record would
-  // otherwise refuse it for good. A forced delete names what it leaves behind.
-  await assertOwnership();
-  if (defaultSweep) retainedRecord = await optionalSnapshotRecord(defaultRoot, artifactsDir, false);
-  const snapshotRecord = retainedRecord ? basename(retainedRecord) : null;
-  if (defaultSweep && sweepReady && sweep?.snapshot_record !== undefined && sweep.snapshot_record !== snapshotRecord) {
-    throw new Error("Default sweep snapshot ownership no longer matches its receipt");
-  }
-  const problems = await removeRunSnapshot(artifactsDir, options.repositoryRoot, lifecycle, { retainRecord: retainedRecord });
-  if (problems.length > 0) {
-    if (!force || requireSnapshot) {
-      return {
-        action: "skipped",
-        status,
-        reason: (invalidMarker ? `${invalidMarker} ` : "") +
-          `the run's snapshot could not be removed (${problems.join("; ")})` +
-          (requireSnapshot ? "; refusing cleanup without safe snapshot removal" : "; fix that, or use --force to delete anyway"),
-      };
-    }
-    for (const problem of problems) {
-      process.stderr.write(`[audit-code] run snapshot cleanup (left behind): ${problem}\n`);
-    }
-  }
-  if (!force && stateDigest !== undefined && (!sweepReady || (defaultSweep && sweep?.snapshot_record === undefined))) {
-    // Custody was verified above; do not ask a retry to reread the copy it
-    // already removed. Bind the permission to this exact working run state.
+  const destroy = async (assertOwnership: () => Promise<void>): Promise<CleanupResult> => {
+    // The run's frozen snapshot lives outside the repository; its record is in
+    // this dir, so it goes first. When it cannot be removed the dir is kept —
+    // deleting the record would leak the snapshot (a checkout, a worktree
+    // registration and a ref in the user's repository) — unless the operator
+    // forces it: `--force` is the escape hatch, and a corrupt record would
+    // otherwise refuse it for good. A forced delete names what it leaves behind.
     await assertOwnership();
-    await writeJsonFile(sweepPath, defaultSweep
-      ? { state_sha256: stateDigest, snapshot_record: snapshotRecord, payload: sweep?.payload ?? remaining }
-      : { state_sha256: stateDigest });
-  }
-  const retainedEntry = retainedRecord === undefined ? undefined : basename(retainedRecord);
-  if (!missingRequiredMarker) {
-    const entries = defaultSweep ? remaining.map(entry => entry[0]) : await readdir(artifactsDir);
-    for (const entry of entries) {
-      if (entry === markerName || entry === sweepName || entry === retainedEntry || isArtifactTreeHoldEntry(artifactsDir, entry)) continue;
+    if (defaultSweep) retainedRecord = await optionalSnapshotRecord(defaultRoot, artifactsDir, false);
+    const snapshotRecord = retainedRecord ? basename(retainedRecord) : null;
+    if (defaultSweep && sweepReady && sweep?.snapshot_record !== undefined && sweep.snapshot_record !== snapshotRecord) {
+      throw new Error("Default sweep snapshot ownership no longer matches its receipt");
+    }
+    const problems = await removeRunSnapshot(artifactsDir, options.repositoryRoot, lifecycle, { retainRecord: retainedRecord });
+    if (problems.length > 0) {
+      if (!force || requireSnapshot) {
+        return {
+          action: "skipped",
+          status,
+          reason: (invalidMarker ? `${invalidMarker} ` : "") +
+            `the run's snapshot could not be removed (${problems.join("; ")})` +
+            (requireSnapshot ? "; refusing cleanup without safe snapshot removal" : "; fix that, or use --force to delete anyway"),
+        };
+      }
+      for (const problem of problems) {
+        process.stderr.write(`[audit-code] run snapshot cleanup (left behind): ${problem}\n`);
+      }
+    }
+    if (initialReportSweep && (!await publicationUnchanged() || !await isWorkingDirFullyPromoted(artifactsDir))) {
+      return { action: "skipped", status, reason: "The final report publication changed before cleanup authorization." };
+    }
+    if (!force && stateDigest !== undefined && (!sweepReady || (defaultSweep && sweep?.snapshot_record === undefined))) {
+      // Custody was verified above; do not ask a retry to reread the copy it
+      // already removed. Bind the permission to this exact working run state.
       await assertOwnership();
-      await rm(join(artifactsDir, entry), { recursive: true, force: true });
+      await writeJsonFile(sweepPath, defaultSweep
+        ? { state_sha256: stateDigest, snapshot_record: snapshotRecord, payload: sweep?.payload ?? remaining }
+        : { state_sha256: stateDigest });
     }
-    if (defaultSweep && stateDigest && markerFields) {
-      markTerminalTail();
-      const terminal = {
-        version: 1, state_sha256: stateDigest, snapshot_record: snapshotRecord,
-      };
-      // Verify strict inventory and retained ownership before publishing the
-      // terminal authorization; the original receipt still protects a failed rewrite.
-      return finishDefaultTail(
-        defaultRoot, artifactsDir, status, stateDigest, terminal, false, assertOwnership,
-        { marker: markerFields, transitionReceipt: true },
-      );
+    const retainedEntry = retainedRecord === undefined ? undefined : basename(retainedRecord);
+    if (!missingRequiredMarker) {
+      const entries = defaultSweep ? remaining.map(entry => entry[0]) : await readdir(artifactsDir);
+      for (const entry of entries) {
+        if (entry === markerName || entry === sweepName || entry === retainedEntry || isArtifactTreeHoldEntry(artifactsDir, entry)) continue;
+        await assertOwnership();
+        await rm(join(artifactsDir, entry), { recursive: true, force: true });
+      }
+      if (defaultSweep && stateDigest && markerFields) {
+        markTerminalTail();
+        const terminal = {
+          version: 1, state_sha256: stateDigest, snapshot_record: snapshotRecord,
+        };
+        // Verify strict inventory and retained ownership before publishing the
+        // terminal authorization; the original receipt still protects a failed rewrite.
+        return finishDefaultTail(
+          defaultRoot, artifactsDir, status, stateDigest, terminal, false, assertOwnership,
+          { marker: markerFields, transitionReceipt: true },
+        );
+      }
+      // Custom and forced paths retain their existing recovery contract.
+      await assertOwnership();
+      await rm(markerPath, { force: true });
     }
-    // Custom and forced paths retain their existing recovery contract.
     await assertOwnership();
-    await rm(markerPath, { force: true });
-  }
-  await assertOwnership();
-  await rm(sweepPath, { force: true });
-  if (retainedRecord !== undefined) {
-    await assertOwnership();
-    await rm(retainedRecord, { force: true });
-  }
-  return { action: "deleted", status };
+    await rm(sweepPath, { force: true });
+    if (retainedRecord !== undefined) {
+      await assertOwnership();
+      await rm(retainedRecord, { force: true });
+    }
+    return { action: "deleted", status };
+  };
+  if (!initialReportSweep) return destroy(assertOwnership);
+
+  return withReportPublicationHold(artifactsDir, async assertDestination => {
+    const assertCustody = async () => { await assertOwnership(); await assertDestination(); };
+    if (!await publicationUnchanged() || !await isWorkingDirFullyPromoted(artifactsDir)) {
+      return { action: "skipped", status, reason: "The final report publication changed while acquiring cleanup custody." };
+    }
+    return destroy(assertCustody);
+  });
 }

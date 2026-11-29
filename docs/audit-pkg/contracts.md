@@ -155,7 +155,7 @@ question.
 
 | Check | What must hold for the result to be accepted | Draws |
 |---|---|---|
-| `result_path` | The submission is read only from the tool-derived bound path (`<run dir>/<sha256(work item id)>.json`) inside the run's artifacts directory; a result written anywhere else is never consulted. | `audit`, `remediate` |
+| `result_path` | The submission is read only from the tool-derived bound path (`<run dir>/host-results/<sha256(work item id)>.json`) inside the run's artifacts directory; a result written anywhere else is never consulted. | `audit`, `remediate` |
 | `result_json` | The bytes at the bound path parse as JSON. | `audit`, `remediate` |
 | `result_envelope` | The top-level key set is exactly the draw's result contract and `contract_version` is the version the workload was issued under. | `audit`, `remediate` |
 | `identity_binding` | `run_id` is the run that emitted the workload, `work_item_id` is the work item the result was read for, and `prompt_sha256` is the digest of the prompt that work item was issued with — an answer to another run, item or a stale prompt is refused. | `audit`, `remediate` |

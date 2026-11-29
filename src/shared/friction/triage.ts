@@ -3,13 +3,14 @@ import { backtickList } from "../reporting/markdown.js";
 import {
   type FrictionCaptureArtifact,
   frictionCapturePath,
+  readFrictionRecord,
 } from '../io/frictionCapture.js';
 import {
   type AgentReflection,
   AGENT_FEEDBACK_FILENAME,
   parseReflectionsNdjson,
 } from '../agentReflections.js';
-import { readOptionalJsonFile, readOptionalTextFile } from '../io/json.js';
+import { readOptionalTextFile } from '../io/json.js';
 import {
   type CapturedFrictionItem,
   type FrictionCategory,
@@ -387,13 +388,7 @@ async function readRecord(
   artifactsDir: string,
   runId: string,
 ): Promise<TriagedFrictionArtifact | undefined> {
-  // INV-SCC-04 (COR-6fd1702f): pass the RAW run id — `frictionCapturePath`
-  // sanitizes internally, and sanitizeRunId is injective but NOT idempotent
-  // (it escapes `_`), so pre-sanitizing here double-encodes any id the encoder
-  // changes and reads a DIFFERENT file than the capture path wrote.
-  return readOptionalJsonFile<TriagedFrictionArtifact>(
-    frictionCapturePath(artifactsDir, runId),
-  );
+  return (await readFrictionRecord<TriagedFrictionArtifact>(artifactsDir, runId))?.record;
 }
 
 /**

@@ -1,10 +1,9 @@
 // sites-pinned: tests/release-wiring.test.mjs
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hashContent } from "./primitives.mjs";
+import { acquireDistOwnership } from "./guard-no-suite-running.mjs";
 import { worktreeTrees } from "./worktree-tree.mjs";
 import { writeSuiteGreenStamp } from "./suiteGreenStamp.mjs";
 
@@ -58,10 +57,7 @@ if (args.length === 1 && args[0] === "--check") {
 if (args.length !== 0) throw new Error("The contract suite does not support filters");
 
 const token = randomUUID();
-const lockDir = join(tmpdir(), `audit-tools-vitest-${hashContent(root, { length: 12 })}.holders`);
-mkdirSync(lockDir, { recursive: true });
-const holder = join(lockDir, `${token}.json`);
-writeFileSync(holder, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }), { flag: "wx" });
+const release = acquireDistOwnership("suite", token);
 try {
   const before = worktreeTrees(root)?.tree ?? null;
   if (!before) throw new Error("Could not bind tests to a Git worktree tree");
@@ -96,5 +92,5 @@ try {
   };
   if (!writeSuiteGreenStamp(root, after, evidence)) throw new Error("Could not record the verified test tree");
 } finally {
-  unlinkSync(holder);
+  release();
 }

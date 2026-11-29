@@ -80,7 +80,9 @@ export function hashContent(content, options = {}) {
  * drives / UNC roots), where `relative()` returns an absolute path and a
  * `startsWith("..")` test therefore reads "contained".
  *
- * `options.allowRoot` (default `true`) decides whether the root itself counts.
+ * `options.allowRoot` (default `true`) decides whether a candidate resolving to
+ * the root itself (such as `"."` or the resolved absolute root) counts.
+ * An empty candidate is always invalid.
  */
 export function resolveWithinRoot(root, candidate, options = {}) {
   if (typeof candidate !== "string" || candidate.length === 0) return null;

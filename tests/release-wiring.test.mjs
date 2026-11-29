@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import YAML from "yaml";
+import { REACH } from "../scripts/guard-reach-data.mjs";
 import { catalogCommands } from "../scripts/shared/verify-steps.mjs";
 import { DOC_MANIFEST } from "../scripts/doc-manifest-data.mjs";
 import { PINS, legCommand } from "../scripts/shared/derived-file-preflight.mjs";
@@ -35,4 +36,40 @@ test("staged release metadata has a build-free witness and rejects stray runner 
   const result = spawnSync(process.execPath, ["scripts/shared/run-contract-tests.mjs", "untrusted-filter"], {cwd:root, encoding:"utf8", windowsHide:true});
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /does not support filters/);
+});
+
+test("qualifying push checks never depend on a release-looking subject; prepared artifact still requires protected verified push", () => {
+  const workflow = YAML.parse(read(".github/workflows/ci.yml"));
+  assert.deepEqual(workflow.on.push.branches, ["main"]);
+  assert.ok(workflow.on.push.paths.includes("package.json"));
+  assert.deepEqual(workflow.on.pull_request, { branches: ["main"] });
+  const { checks } = workflow.jobs;
+  assert.equal(checks.if, undefined);
+  const candidate = checks.steps.find(step => step.id === "candidate");
+  assert.match(candidate.if, /github.event_name == 'push' && github.ref_protected && github.ref == format/);
+  assert.equal(candidate.run, "node scripts/shared/qualified-ci-tarball.mjs --candidate");
+  const verify = checks.steps.findIndex(step => step.run?.includes("\n  npm run verify:checks") || step.run?.includes("\nnpm run verify:checks"));
+  const artifact = checks.steps.findIndex(step => step.id === "ci-tarball");
+  assert.ok(verify >= 0 && artifact > verify);
+  assert.equal(checks.steps[artifact].if, "steps.candidate.outputs.candidate == 'true'");
+  assert.match(checks.steps[artifact].run, /smoke-tarball.mjs --verify-release/);
+  assert.ok(checks.steps.slice(artifact + 1).some(step => step.if === "steps.ci-tarball.outputs.name != ''"));
+  const matrix = YAML.parse(read(".github/workflows/audit-code-test-suite.yml"));
+  assert.deepEqual(Object.keys(matrix.on).sort(), ["pull_request", "push"]);
+  assert.ok(matrix.jobs["orchestration-tests"].strategy.matrix.node.length > 1);
+});
+
+test("packaged reach claims only what the two real smokes exercise", () => {
+  const { scripts } = JSON.parse(read("package.json"));
+  const row = REACH.find(entry => entry.area === "launcher entrypoints + packaging manifest");
+  assert.deepEqual(row.files, ["package.json", "audit-code.mjs", "remediate-code.mjs"]);
+  for (const cli of ["audit-code", "remediate-code"]) {
+    const smoke = "smoke:packaged-" + cli;
+    assert.ok(row.guardedBy.includes(smoke));
+    assert.equal(scripts[smoke], "node scripts/" + cli.split("-")[0] + "/smoke-packaged-" + cli + ".mjs");
+    assert.ok(catalogCommands("checks").some(command => command.label === smoke));
+  }
+  assert.doesNotMatch(row.note, /closure|walk/);
+  const paths = YAML.parse(read(".github/workflows/ci.yml")).on.push.paths;
+  assert.ok(!paths.includes("scripts/shared/shipCoverage.mjs"));
 });

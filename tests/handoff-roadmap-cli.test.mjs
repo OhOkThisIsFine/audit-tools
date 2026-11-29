@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import test from "node:test";
+import { findDeadLinks, maskCode } from "../scripts/check-doc-links.mjs";
 import { END_MARKER } from "../scripts/shared/generate-handoff-roadmap.mjs";
+import { markdownFenceFilter } from "../scripts/shared/markdownFenceFilter.mjs";
 
 test("roadmap CLI only regenerates on an empty argument list", t => {
   const prefix = resolve(tmpdir(), "audit-handoff-cli-");
@@ -48,4 +50,44 @@ test("roadmap CLI only regenerates on an empty argument list", t => {
   assert.notDeepEqual(regenerated, staleBytes);
   run(["--check"], 0, /matches its sources/);
   assert.deepEqual(readFileSync(target), regenerated);
+});
+
+test("doc links ignore fenced examples without moving a real broken link", t => {
+  const source = [
+    " \t ~~~~md",
+    "[example](./missing-example.md)",
+    "~~~",
+    "[shorter](./missing-shorter.md)",
+    "`````",
+    "[different](./missing-different.md)",
+    "~~~~~md",
+    "[info string](./missing-info.md)",
+    "    ~~~~~",
+    "[too indented](./missing-indented.md)",
+    "  ~~~~~ \t",
+    "``[inline](./missing-inline.md)``",
+    "[real](./missing-real.md)",
+    "",
+  ].join("\r\n");
+  const masked = maskCode(source);
+  assert.equal(masked.length, source.length);
+  assert.deepEqual(Array.from(masked.matchAll(/\r\n/g), m => m.index),
+    Array.from(source.matchAll(/\r\n/g), m => m.index));
+  assert.equal(masked.indexOf("[real]"), source.indexOf("[real]"));
+
+  const root = mkdtempSync(join(tmpdir(), "audit-doc-links-"));
+  const file = join(root, "fixture.md");
+  t.after(() => {
+    rmSync(file, { force: true });
+    rmSync(root, { recursive: true });
+  });
+  writeFileSync(file, source);
+  const path = relative(process.cwd(), file).replaceAll("\\", "/");
+  assert.deepEqual(findDeadLinks([path]), [{
+    file: path, line: 13, kind: "missing", target: "./missing-real.md", detail: "no such file or directory",
+  }]);
+
+  const backlogFence = markdownFenceFilter();
+  assert.deepEqual(["    ~~~md", "example", "    ~~~~", "outside"].map(backlogFence),
+    [true, true, true, false]);
 });

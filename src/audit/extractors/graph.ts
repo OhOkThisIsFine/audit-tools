@@ -74,6 +74,8 @@ import { extractTestSourceEdges } from "./graphTestSources.js";
 
 export interface BuildGraphBundleOptions {
   fileContents?: Record<string, string>;
+  /** Only the filesystem baseline has a known per-path acquisition outcome. */
+  baselineSourceCoverage?: GraphBundle["baseline_source_coverage"];
   /** Results from every acquired/imported external analyzer (one entry per tool). */
   externalAnalyzerResults?: ExternalAnalyzerResults[];
   /**
@@ -187,17 +189,16 @@ const EDGE_KIND = {
 const ANALYZER_DATAFLOW_EDGE_CONFIDENCE = 0.7;
 
 // sites-pinned: tests/php-graph-imports.test.mjs
-function shouldReadForGraph(file: RepoManifest["files"][number]): boolean {
+function supportsGraphSource(file: RepoManifest["files"][number]): boolean {
   const normalized = normalizeGraphPath(file.path);
   return (
-    file.size_bytes <= MAX_GRAPH_SOURCE_BYTES &&
-    (SOURCE_LANGUAGES.has(file.language) ||
-      SOURCE_EXTENSIONS.some((extension) => normalized.endsWith(extension)) ||
-      /\.php$/i.test(normalized) ||
-      isGoWorkspaceManifestPath(normalized) ||
-      isCargoManifestPath(normalized) ||
-      isMavenPomPath(normalized) ||
-      isPyprojectPath(normalized))
+    SOURCE_LANGUAGES.has(file.language) ||
+    SOURCE_EXTENSIONS.some((extension) => normalized.endsWith(extension)) ||
+    /\.php$/i.test(normalized) ||
+    isGoWorkspaceManifestPath(normalized) ||
+    isCargoManifestPath(normalized) ||
+    isMavenPomPath(normalized) ||
+    isPyprojectPath(normalized)
   );
 }
 
@@ -546,22 +547,29 @@ export async function buildGraphBundleFromFs(
 ): Promise<GraphBundle> {
   const rootPath = resolve(root);
   const dispositionMap = buildDispositionMap(disposition);
-  const fileContents: Record<string, string> = {};
+  const fileContents: Record<string, string> = Object.create(null);
+  const exceptions = new Map<string, NonNullable<GraphBundle["baseline_source_coverage"]>["exceptions"][number][1]>();
   const skippedFiles: { path: string; error: string }[] = [];
 
   await Promise.all(
     repoManifest.files.map(async (file) => {
       const status = dispositionMap.get(file.path);
-      if (
-        (status && isAuditExcludedStatus(status)) ||
-        file.excluded ||
-        !shouldReadForGraph(file)
-      ) {
+      if (file.excluded || (status && isAuditExcludedStatus(status))) {
+        exceptions.set(file.path, "excluded");
+        return;
+      }
+      if (file.size_bytes > MAX_GRAPH_SOURCE_BYTES) {
+        exceptions.set(file.path, "oversize");
+        return;
+      }
+      if (!supportsGraphSource(file)) {
+        exceptions.set(file.path, "unsupported");
         return;
       }
 
       const absolutePath = resolveWithinRoot(rootPath, file.path);
       if (absolutePath === null) {
+        exceptions.set(file.path, "omitted");
         return;
       }
 
@@ -570,6 +578,7 @@ export async function buildGraphBundleFromFs(
       } catch (e) {
         // Best-effort graph extraction should not block structure planning,
         // but record the skip so a coverage gap is observable to operators.
+        exceptions.set(file.path, "unreadable");
         skippedFiles.push({ path: file.path, error: (e as NodeJS.ErrnoException).code ?? String(e) });
       }
     }),
@@ -591,7 +600,18 @@ export async function buildGraphBundleFromFs(
     if (Object.keys(fileContents).some((path) => /\.py$/i.test(path))) {
       pythonRouteParser = await getTreeSitterParser("python");
     }
-    return buildGraphBundle(repoManifest, disposition, { ...options, fileContents, complexityParsers, pythonRouteParser });
+    // Pair a sparse exception list with its exact path universe; a later
+    // reviewer snapshot can admit paths not present in this baseline.
+    const paths = uniqueSorted(repoManifest.files.map(({ path }) => path));
+    const baselineSourceCoverage: GraphBundle["baseline_source_coverage"] = {
+      default: "completed",
+      paths,
+      exceptions: paths.flatMap(path => {
+        const reason = exceptions.get(path);
+        return reason === undefined ? [] : [[path, reason]];
+      }),
+    };
+    return buildGraphBundle(repoManifest, disposition, { ...options, fileContents, complexityParsers, pythonRouteParser, baselineSourceCoverage });
   } finally {
     pythonRouteParser?.delete();
     for (const parser of Object.values(complexityParsers)) parser?.delete();
@@ -802,7 +822,7 @@ function extractPerFileContribution(
  * (fail-safe) instead of replaying contributions built under different rules.
  */
 // sites-pinned: tests/audit-changed-site-pins-cycle3.test.mjs
-export const GRAPH_EDGE_CACHE_KEY_VERSION = "v23";
+export const GRAPH_EDGE_CACHE_KEY_VERSION = "v24";
 
 /**
  * The ONE definition of "this file's content was available to the extractors".
@@ -1110,7 +1130,9 @@ export function buildGraphBundle(
 
   logGraphExtractionMetric(graphs);
 
-  return Object.keys(nodeMetrics).length > 0
-    ? { graphs, node_metrics: nodeMetrics }
-    : { graphs };
+  return {
+    graphs,
+    ...(Object.keys(nodeMetrics).length > 0 && { node_metrics: nodeMetrics }),
+    ...(options.baselineSourceCoverage && { baseline_source_coverage: options.baselineSourceCoverage }),
+  };
 }

@@ -574,6 +574,41 @@
         "src/audit/orchestrator/staleness.ts": "dc720ae7b488aa0a601399f76400bb595a932c7f"
       }
     },
+    "609e6810324dfd7a": {
+      "reviewed_by": "Audit Tools PR 184 independent agent reviews A-D",
+      "attester_class": "agent",
+      "checked": "A challenged issued-assignment evidence joins, replay and lens schema with emitted prompt and charter readers; B traced report-pair hashes and rechecked terminal custody across owner locks, rollover legacy fallback, consent before spawn and parser-degraded reporting; C traced exact report authorization, result authority, closing branches and graph fallback against callers; D traced read-vs-parse routing, path containment and rollback before recovery writes. Reviews were static; the exact full suite was run separately.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "783d15760387145def7eb9cae5b3214757ddcd8a",
+        "ran_at": "2026-11-29T18:46:57.301Z"
+      },
+      "attested_at": "2026-11-29T18:47:23.726Z",
+      "vouches": {
+        "src/audit/cli/conceptualDispatch.ts": "ca61e33dbbba36f8d671c116b5e1366ff2777688",
+        "src/audit/cli/dispatch/hostHandoff.ts": "791775f794a3f0faa0d4dad4c5d9e66e1ea2932d",
+        "src/audit/cli/dispatch/questionReviewAcceptance.ts": "072bc09c46ba8704531600f8690e7d03300b9048",
+        "src/audit/cli/nextStepHelpers.ts": "9580cf8e9ab92ce90844d503a22553cf28b41ba4",
+        "src/audit/io/rollover.ts": "74281857b16109accc282272f056626340f549e4",
+        "src/audit/orchestrator/autoFixExecutor.ts": "6ee2f3cb75d9fe3f5eec932d961012275bdb224d",
+        "src/audit/orchestrator/charterFidelityPacket.ts": "9f72493c8d776931bac7370708dccd4ea52c8f0f",
+        "src/audit/orchestrator/fullFileReview.ts": "1dc777d2ccfa30e81c1e3134edc0287eb23d02ff",
+        "src/audit/orchestrator/graphEnrichmentExecutor.ts": "3c7276f5c34f3edd8cc2e43a398aeee1a200c6d0",
+        "src/audit/systemic/secondOrderAdversaryPrompt.ts": "3b8cc71db023c8d9fbf6f6cb9ae93860b44bc856",
+        "src/remediate/steps/contractPipeline.ts": "f3077d6fc9586af5d948b623425c0910cac0d96c",
+        "src/remediate/steps/dispatch/hostHandoff.ts": "2e45ab9de66e89bf9494221ccc777a9a97dd229e",
+        "src/remediate/steps/intakeResolver.ts": "53bac3ff635a2a0f9f01fbd0269458bf1fbec531",
+        "src/remediate/steps/nextStep.ts": "c4f18145bf4e6e2b6d2e6b1d79ce1c389fde27b8",
+        "src/remediate/steps/planningGraph.ts": "1308ea160eb2e5ad07034331430fe51de5498626",
+        "src/shared/submission/handRecovery.ts": "5c2e06c28d70421463340b72091f9d30da875d9a",
+        "src/shared/submission/hostResultOutcomes.ts": "f44e9b55ba947a83de070905175685d80555751c",
+        "src/shared/submission/ingestionChecks.ts": "7bd7a089f8a8efaf4390f541c2700417a3b63285",
+        "src/shared/submission/submissionClassifier.ts": "f534727c75da34fb79cfe8d34beb2dee9854b0eb",
+        "src/shared/submission/submissionScan.ts": "68b7e45c2aba1a70b35c551d373f67b986984371"
+      }
+    },
     "677face55f9a5a77": {
       "reviewed_by": "independent-sonnet-reviewer-subagent",
       "attester_class": "agent",
@@ -648,22 +683,6 @@
         "src/remediate/steps/recoverIngest.ts": "596455817a5e1176781d2381a1e656644845068d",
         "src/shared/submission/hostResultOutcomes.ts": "c6a4d910e9da50ad072d9d1c160799cd17a5a8eb",
         "src/shared/submission/submissionLedger.ts": "545a2b34d94254b6c5e1eb7a1b6ade0b12f44cba"
-      }
-    },
-    "7b2fb52f1756bff6": {
-      "reviewed_by": "dot-backlog-integrator",
-      "attester_class": "agent",
-      "checked": "Independently followed formatter recovery validation and preserved baseline on a skipped retry, checked that linked ensure writes the scoped disposable manifest and leaves routing lazy, reviewed reduced CLI restarts and the unchanged recovery assertions, and checked exact Hadolint config, binary and incomplete-result qualification boundaries.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "12b21d172bcbc0140514a2b72c5aa26c1fc48acd",
-        "ran_at": "2026-11-29T04:48:32.037Z"
-      },
-      "attested_at": "2026-11-29T04:48:45.746Z",
-      "vouches": {
-        "src/audit/orchestrator/autoFixExecutor.ts": "7cc441360cde0eed849ed672ecf36c4f2348f071"
       }
     },
     "a6bf59c41c6e9e97": {
@@ -940,24 +959,6 @@
         "src/audit/orchestrator/questionPlanning.ts": "041cd15a2e1f9d0c2ac65146b453d6e38d285880"
       }
     },
-    "e09950eff69f8991": {
-      "reviewed_by": "release_review_legacy_rem",
-      "attester_class": "agent",
-      "checked": "Independent exact staged-tree review verified unchanged helper body, both and only callers, removal of dependency cycle, and preservation of live site pins and membership. Dependency check and exact-stage contract suite pass.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "03df7fc920a4839ba8a974fb3e8572822a0f70ff",
-        "ran_at": "2026-11-28T18:14:07.529Z"
-      },
-      "attested_at": "2026-11-28T18:14:13.839Z",
-      "vouches": {
-        "src/remediate/contractPipeline/runtimePlanAuthority.ts": "9306a6b1975e436577ad75ef7e1a7ee86d943501",
-        "src/remediate/steps/contractPipeline.ts": "620df5c4b268e441877d6f1e58ae9181969e68a7",
-        "src/remediate/steps/dispatch/hostHandoff.ts": "58e9c097b2ff5d5844d1f7a81713c08e6f593d8e"
-      }
-    },
     "e27b7c336e51764b": {
       "reviewed_by": "agent:ad6fa6c7fef1d8cd9-independent-diff-review,agent:p08-file-group-reviewers-and-refuter",
       "attester_class": "agent",
@@ -1046,25 +1047,6 @@
         "src/shared/submission/ingestReport.ts": "f3c921e876dd9fe378784c62b3b24aeec4027059"
       }
     },
-    "e501ffc69df5ac27": {
-      "reviewed_by": "opencode-xhigh:ses_e4cb59193ffe400czQt94djQRT",
-      "attester_class": "agent",
-      "checked": "submit route and MCP submit_result run the same per-document judgment as ingestion (shared scan, identity walk, result_id derived); bound-path containment and already-accepted refusal; checkAuditHostResult refactor unchanged for validate-results; MCP stdout stays clean; Codex TOML append parse-verified, now atomic with field compare; Windows paths and BOM. Full suite green on the staged tree.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "28e6f872cb9c7e251d503778deb289b296fb5d5b",
-        "ran_at": "2026-11-07T00:48:51.386Z"
-      },
-      "attested_at": "2026-11-07T00:49:03.172Z",
-      "vouches": {
-        "src/audit/cli/dispatch/hostHandoff.ts": "e5f2c4a6ac4b4285ea9d6cfafe2c545db3f8823d",
-        "src/remediate/steps/dispatch/hostHandoff.ts": "efb36fe01a910316bcf724a67a60b564d01c33c4",
-        "src/shared/submission/submissionClassifier.ts": "391f7192742366d2aa86df2198538a1f8d1cfc95",
-        "src/shared/submission/submissionScan.ts": "86726d05792322664bb576d0f9ca6b901888d175"
-      }
-    },
     "eadba2ff8958aa32": {
       "reviewed_by": "dot integration, suite_audit_one, asante_verify, adapters_fresh",
       "attester_class": "agent",
@@ -1118,22 +1100,6 @@
         "src/audit/orchestrator/questionPlanExecutor.ts": "09aa5a28ae8caeea8d290a1060ecffae05b70bc8",
         "src/audit/orchestrator/questionPlanning.ts": "d4c396123526da57a2f0a541ed463d4471182728",
         "src/audit/orchestrator/synthesisExecutors.ts": "297d7827607253369d5bbf4b362b3d9b399cc7ca"
-      }
-    },
-    "f1c0595da4eb2875": {
-      "reviewed_by": "review_fixes27_a",
-      "attester_class": "agent",
-      "checked": "Independently reviewed the exact staged tree: no tracked caller or public export used the deleted risk classifier; retained live triage helper is byte-identical. Full suite run on that staged tree.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "e415ab8ad4c22c9483c32b9376d41c34ba08bf9f",
-        "ran_at": "2026-11-29T06:45:14.418Z"
-      },
-      "attested_at": "2026-11-29T06:45:15.236Z",
-      "vouches": {
-        "src/remediate/steps/nextStep.ts": "2a60b0cbf7dc594664c6dbad19704e983cc67b16"
       }
     },
     "f20b857654eebefb": {
@@ -1210,16 +1176,16 @@
       "review": "380a3e547fdf760b"
     },
     "src/audit/cli/conceptualDispatch.ts": {
-      "review": "eb60cd3c1af114d2"
+      "review": "609e6810324dfd7a"
     },
     "src/audit/cli/confirmIntentStep.ts": {
       "review": "eb60cd3c1af114d2"
     },
     "src/audit/cli/dispatch/hostHandoff.ts": {
-      "review": "050814608af33f5d"
+      "review": "609e6810324dfd7a"
     },
     "src/audit/cli/dispatch/questionReviewAcceptance.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "609e6810324dfd7a"
     },
     "src/audit/cli/fanoutLanes.ts": {
       "review": "004f203675a609b6"
@@ -1237,7 +1203,7 @@
       "review": "050814608af33f5d"
     },
     "src/audit/cli/nextStepHelpers.ts": {
-      "review": "eb60cd3c1af114d2"
+      "review": "609e6810324dfd7a"
     },
     "src/audit/cli/prompts.ts": {
       "review": "a712756e4b77a26a"
@@ -1255,7 +1221,7 @@
       "review": "435c17a0f11016cc"
     },
     "src/audit/io/rollover.ts": {
-      "review": "125df8465e603407"
+      "review": "609e6810324dfd7a"
     },
     "src/audit/io/runSnapshot.ts": {
       "review": "3c4bf4c06b84ddc0"
@@ -1282,7 +1248,7 @@
       "review": "aca87556da5ba611"
     },
     "src/audit/orchestrator/autoFixExecutor.ts": {
-      "review": "7b2fb52f1756bff6"
+      "review": "609e6810324dfd7a"
     },
     "src/audit/orchestrator/charterClarificationExecutor.ts": {
       "review": "f20b857654eebefb"
@@ -1297,7 +1263,7 @@
       "baseline": "7b79934e86baf378"
     },
     "src/audit/orchestrator/charterFidelityPacket.ts": {
-      "review": "f20b857654eebefb"
+      "review": "609e6810324dfd7a"
     },
     "src/audit/orchestrator/charterPacketArchive.ts": {
       "review": "e36223304299f9c6"
@@ -1345,7 +1311,7 @@
       "review": "42e42270e8c264c9"
     },
     "src/audit/orchestrator/fullFileReview.ts": {
-      "review": "a7f8d71a863163e9"
+      "review": "609e6810324dfd7a"
     },
     "src/audit/orchestrator/gitHistoryBaseline.ts": {
       "baseline": "7b79934e86baf378"
@@ -1354,7 +1320,7 @@
       "baseline": "7b79934e86baf378"
     },
     "src/audit/orchestrator/graphEnrichmentExecutor.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "609e6810324dfd7a"
     },
     "src/audit/orchestrator/hostInputPause.ts": {
       "review": "74f5fdb4c95e9366"
@@ -1468,7 +1434,7 @@
       "review": "d9632808536dd1ea"
     },
     "src/audit/systemic/secondOrderAdversaryPrompt.ts": {
-      "review": "050814608af33f5d"
+      "review": "609e6810324dfd7a"
     },
     "src/remediate/contractPipeline/runtimePlanAuthority.ts": {
       "review": "3c4bf4c06b84ddc0"
@@ -1498,7 +1464,7 @@
       "baseline": "7b79934e86baf378"
     },
     "src/remediate/steps/contractPipeline.ts": {
-      "review": "e09950eff69f8991"
+      "review": "609e6810324dfd7a"
     },
     "src/remediate/steps/contractPipelinePrompts.ts": {
       "review": "05f8b80e6a4a4b67"
@@ -1513,7 +1479,7 @@
       "review": "6f07c78126b62f66"
     },
     "src/remediate/steps/dispatch/hostHandoff.ts": {
-      "review": "e09950eff69f8991"
+      "review": "609e6810324dfd7a"
     },
     "src/remediate/steps/dispatch/requiredTests.ts": {
       "review": "6f07c78126b62f66"
@@ -1522,13 +1488,13 @@
       "review": "05f8b80e6a4a4b67"
     },
     "src/remediate/steps/intakeResolver.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "609e6810324dfd7a"
     },
     "src/remediate/steps/nextStep.ts": {
-      "review": "f1c0595da4eb2875"
+      "review": "609e6810324dfd7a"
     },
     "src/remediate/steps/planningGraph.ts": {
-      "review": "d9632808536dd1ea"
+      "review": "609e6810324dfd7a"
     },
     "src/remediate/steps/prompts.ts": {
       "review": "3c4bf4c06b84ddc0"
@@ -1555,22 +1521,22 @@
       "baseline": "7b79934e86baf378"
     },
     "src/shared/submission/handRecovery.ts": {
-      "review": "0c6c1b84455cdb39"
+      "review": "609e6810324dfd7a"
     },
     "src/shared/submission/hostHandoffCore.ts": {
       "review": "aca87556da5ba611"
     },
     "src/shared/submission/hostResultOutcomes.ts": {
-      "review": "aca87556da5ba611"
+      "review": "609e6810324dfd7a"
     },
     "src/shared/submission/ingestReport.ts": {
       "review": "e36223304299f9c6"
     },
     "src/shared/submission/ingestionChecks.ts": {
-      "review": "585db4eb811349ff"
+      "review": "609e6810324dfd7a"
     },
     "src/shared/submission/submissionClassifier.ts": {
-      "review": "0c6c1b84455cdb39"
+      "review": "609e6810324dfd7a"
     },
     "src/shared/submission/submissionIdentity.ts": {
       "review": "0c6c1b84455cdb39"
@@ -1579,7 +1545,7 @@
       "review": "25937b59112c3661"
     },
     "src/shared/submission/submissionScan.ts": {
-      "review": "e501ffc69df5ac27"
+      "review": "609e6810324dfd7a"
     },
     "src/shared/submission/workerPromptBinding.ts": {
       "review": "a712756e4b77a26a"

@@ -3,11 +3,11 @@ import { AccessDeclarationSchema } from "../types/accessDeclaration.js";
 // (THE boundary every step renderer's prompt passes through: dropping the body
 // normalization puts a backslashed path back into every rendered prompt)
 // sites-pinned: tests/locked-json-publication.test.mjs
-import { lstat, mkdir, writeFile, readFile, readdir, rm } from "node:fs/promises";
+import { lstat, mkdir, writeFile, readFile, open, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { stepsDir } from "./auditToolsPaths.js";
 import { FileLockOwnershipLostError } from "./fileLock.js";
-import { errorMessage, writeJsonFile } from "./json.js";
+import { errorMessage, isFileMissingError, writeJsonFile } from "./json.js";
 import { assertLifecycleHold, assertOutsideAuthoritativeGuards, withExclusiveLifecycle, withRetiredAuthoritativeParent, type ExclusiveLifecycleHold } from "./processFileMutex.js";
 import {
   normalizePromptBodyPaths,
@@ -149,10 +149,51 @@ async function inspectOwnedStepsDirectory(path: string): Promise<boolean> {
   return entry.isDirectory() && !entry.isSymbolicLink();
 }
 
+/** Markerless slots need stricter identity and affirmative evidence the owner exited. */
+async function interruptedSlot(path: string, name: string, mtimeMs: number): Promise<{ ownerPid: number } | undefined> {
+  if (Date.now() - mtimeMs <= STEP_SLOT_TTL_MS) return undefined;
+  const minted = /^a-([1-9][0-9]*)-([1-9a-z][0-9a-z]*)-[0-9a-z]{6}$/.exec(name);
+  if (!minted || minted[0] !== name) return undefined;
+  const ownerPid = Number(minted[1]);
+  const timestamp = Number.parseInt(minted[2]!, 36);
+  if (!Number.isSafeInteger(ownerPid) || ownerPid > 0x7fffffff ||
+      !Number.isSafeInteger(timestamp) || timestamp.toString(36) !== minted[2]) return undefined;
+
+  const ownerPath = join(path, SLOT_OWNER_FILE);
+  const owner = await lstat(ownerPath).catch(error => {
+    if (isFileMissingError(error)) return undefined;
+    throw error;
+  });
+  if (owner) {
+    if (!owner.isFile() || owner.isSymbolicLink() || owner.nlink !== 1) return undefined;
+    const file = await open(ownerPath, "r");
+    try {
+      const opened = await file.stat();
+      if (!opened.isFile() || opened.nlink !== 1 || opened.dev !== owner.dev || opened.ino !== owner.ino) return undefined;
+      const parsed = JSON.parse(await file.readFile("utf8")) as { pid?: unknown } | null;
+      if (parsed?.pid !== ownerPid) return undefined;
+    } finally {
+      await file.close();
+    }
+  }
+
+  try {
+    process.kill(ownerPid, 0);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ESRCH") return { ownerPid };
+  }
+  return undefined;
+}
+
 async function staleSlot(path: string, name: string, report: boolean): Promise<{ ownerPid: number | null } | undefined> {
   try {
-    if (!await inspectOwnedStepsDirectory(path)) return undefined;
-    const marker = await lstat(join(path, "current-step.json"));
+    const directory = await lstat(path);
+    if (!directory.isDirectory() || directory.isSymbolicLink()) return undefined;
+    const marker = await lstat(join(path, "current-step.json")).catch(error => {
+      if (isFileMissingError(error)) return undefined;
+      throw error;
+    });
+    if (!marker) return await interruptedSlot(path, name, directory.mtimeMs);
     if (!marker.isFile() || marker.isSymbolicLink() || Date.now() - marker.mtimeMs <= STEP_SLOT_TTL_MS) return undefined;
     const ownerPid = await resolveOwnerPid(path, name);
     if (ownerPid !== null && isProcessLive(ownerPid)) {
@@ -396,10 +437,8 @@ export async function writeStepContract<
  * addresses) and the shared "latest" mirror. The per-agent slot is removed as a
  * DIRECTORY, the same operation {@link gcStaleAgentSlots}' own removal path
  * performs, because deleting only its two files would leave the slot dir behind
- * holding a stale `owner.json`: `gcStaleAgentSlots` stats `current-step.json`
- * FIRST, so every later `next-step` write would take the `unreadable_marker`
- * branch on that husk forever (and never reach the removal path that could clear
- * it). The shared mirror is two FILES with no directory of its own, so both are
+ * holding a stale `owner.json` until a later emission could prove the husk
+ * abandoned. The shared mirror is two FILES with no directory of its own, so both are
  * removed because a reader takes the prompt from `current-prompt.md` and the
  * binding from `current-step.json`; leaving either one behind leaves a half-live
  * instruction.

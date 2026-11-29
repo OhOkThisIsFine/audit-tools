@@ -1,8 +1,17 @@
+import { artifactNameForId, isCanonicalResultFilename } from "../dist/shared/io/artifactName.js";
+import { readJsonStringScalar, readJsonStringScalarChunks } from "../dist/shared/io/json.js";
+import {
+  FRICTION_CAPTURE_SCHEMA_VERSION, frictionCaptureDir, frictionCapturePath, frictionCaptured,
+} from "../dist/shared/io/frictionCapture.js";
+import {
+  appendFrictionUnderLock, findFrictionRecordsByRunLink, frictionLockPath,
+} from "../dist/shared/friction/frictionRecord.js";
+import { collectTriageSubjects } from "../dist/shared/friction/triage.js";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 
 import { quarantineSubmissionFile } from "../dist/audit/cli/foldTransaction.js";
@@ -166,5 +175,109 @@ test("ledger avoids blank lines and keeps complete unterminated events", async t
       assert.deepEqual(read.events, history ? [previous, next] : [next]);
       assert.deepEqual(read.dropped, []);
     });
+  }
+});
+
+
+test("canonical result names recognize both emitted forms, not suffix lookalikes", () => {
+  for (const extension of ["json", "inline-result.json"]) {
+    for (const id of ["a:short", "...", "-", "X".repeat(79) + "_end", "a".repeat(80)]) {
+      assert.equal(isCanonicalResultFilename(artifactNameForId(id, extension)), true, id);
+    }
+  }
+  const h = "012345abcdef";
+  for (const name of [
+    "dir/stem_" + h + ".json", "dir\\stem_" + h + ".json", "_" + h + ".json",
+    "_stem_" + h + ".json", "stem?_" + h + ".json", "stem__" + h + ".json",
+    "a".repeat(81) + "_" + h + ".json", "stem_" + h.toUpperCase() + ".json",
+    "stem_012345abcdeg.json", "stem_012345abcde.json", "stem_" + h + ".task.json",
+    "stem_" + h + ".JSON", "stem_" + h + ".json\n",
+  ]) assert.equal(isCanonicalResultFilename(name), false, name);
+});
+
+test("scalar readers reject blank array segments and retain literal object keys", async t => {
+  const path = join(await temp(t), "scalars.json");
+  await fs.writeFile(path, JSON.stringify({ arr: ["first", "second"], "": "blank", " ": "space" }));
+  for (const [segments, expected] of [
+    [["arr", "0"], "first"], [["arr", "1"], "second"], [[""], "blank"], [[" "], "space"],
+    [["arr", ""], undefined], [["arr", " \t"], undefined], [["arr", "2"], undefined],
+    [["arr", "-1"], undefined], [["arr", "1.5"], undefined], [["arr", "9007199254740992"], undefined],
+    [["arr", "__proto__"], undefined], [["constructor"], undefined],
+  ]) {
+    assert.equal(await readJsonStringScalar(path, segments), expected, JSON.stringify(segments));
+    const chunks = [];
+    for await (const chunk of readJsonStringScalarChunks(path, segments, 2)) chunks.push(chunk);
+    assert.equal(chunks.length ? chunks.join("") : undefined, expected, JSON.stringify(segments));
+  }
+});
+
+test("friction migration preserves exact legacy identity and bytes without addressing devices", async t => {
+  const root = await temp(t);
+  const dir = frictionCaptureDir(root);
+  await fs.mkdir(dir);
+  const related = { dispatch_run_ids: ["shared"] };
+  const fixture = (run_id, id) => JSON.stringify({
+    schema_version: FRICTION_CAPTURE_SCHEMA_VERSION,
+    tool: "audit-code", run_id, captured_at: "2026-01-01T00:00:00Z",
+    frictions: [{ id, note: id }], step_run_ids: [], ...related,
+  });
+  const fixtures = [["_43ON.json", "CON"], ["MiXeD.json", "MiXeD"], ["Foreign.json", "Wrong"]];
+  for (const [name, id] of fixtures) await fs.writeFile(join(dir, name), fixture(id, id));
+
+  const ids = ["", "_", "CON", "Con", "_43ON", "MiXeD", "mixed", "..", "~2-run",
+    "x".repeat(200) + "A", "x".repeat(200) + "a", "\ud800", "\ud801", "\ufffd"];
+  for (const [pathFor, old] of [[frictionCapturePath, "_43ON.json"], [frictionLockPath, "_43ON.lock"]]) {
+    const names = ids.map(id => basename(pathFor(root, id)).toLowerCase());
+    assert.equal(new Set(names).size, ids.length);
+    assert.ok(names.every(name => name.startsWith("~2-") && name.length <= 185));
+    assert.ok(!names.includes(old.toLowerCase()));
+  }
+
+  const originalReaddir = fs.readdir;
+  let sawListing = false;
+  let addressedReserved = false;
+  t.mock.method(fs, "readdir", async (path, ...args) => {
+    const result = await originalReaddir(path, ...args);
+    if (path !== dir) return result;
+    sawListing = true;
+    // Advertise a reserved leaf without actually addressing it on any platform.
+    return [...result, "CON.json"];
+  });
+  for (const name of ["lstat", "stat", "readFile", "writeFile", "unlink", "access", "rename", "utimes"]) {
+    const original = fs[name];
+    t.mock.method(fs, name, async (path, ...args) => {
+      if (typeof path === "string" && /^con\.(?:json|lock)(?:\.|$)/i.test(basename(path))) {
+        addressedReserved = true;
+        throw new Error("reserved device pathname addressed");
+      }
+      return original(path, ...args);
+    });
+  }
+  syncBuiltinESMExports();
+  try {
+    for (const id of ["MiXeD", "CON"]) {
+      assert.equal(await frictionCaptured(root, id), true);
+      assert.deepEqual((await collectTriageSubjects(root, id)).map(s => s.id), [id]);
+    }
+    for (const id of ["Con", "Foreign", "mixed"]) {
+      assert.equal(await frictionCaptured(root, id), false);
+      assert.deepEqual(await collectTriageSubjects(root, id), []);
+    }
+    await assert.rejects(fs.access(frictionCapturePath(root, "MiXeD")), { code: "ENOENT" });
+    const append = id => appendFrictionUnderLock(root, id, record => ({
+      ...record, frictions: [...record.frictions, { id: "new", note: "new" }],
+    }));
+    assert.deepEqual((await append("Con")).frictions.map(f => f.id), ["new"]);
+    assert.deepEqual((await append("MiXeD")).frictions.map(f => f.id), ["MiXeD", "new"]);
+    assert.deepEqual((await append("CON")).frictions.map(f => f.id), ["CON", "new"]);
+    for (const [name, id] of fixtures) assert.equal(await fs.readFile(join(dir, name), "utf8"), fixture(id, id));
+    const rollup = await findFrictionRecordsByRunLink(root, related);
+    assert.deepEqual(rollup.map(r => [r.run_id, r.path]),
+      ["CON", "MiXeD"].map(id => [id, frictionCapturePath(root, id)]));
+    assert.ok(sawListing);
+    assert.equal(addressedReserved, false);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
   }
 });

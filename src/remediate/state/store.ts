@@ -29,6 +29,7 @@ import {
   RemediationPlanSchema,
   RemediationItemState,
   ClosingPlan,
+  ClosingPlanSchema,
   isClarificationCategory,
   CoverageLedger,
   RemediationHostHandoffRecord,
@@ -156,6 +157,7 @@ export interface RemediationState {
  */
 const PLAN_REQUIRED_STATUSES = new Set<string>([
   "implementing",
+  "waiting_for_clarification",
   "triage",
   "waiting_for_triage",
   "closing",
@@ -270,6 +272,13 @@ export function validateRemediationState(value: unknown): string[] {
     const closingPlan = obj["closing_plan"];
     if (!closingPlan || typeof closingPlan !== "object" || Array.isArray(closingPlan)) {
       errors.push(`status "closing" requires a persisted closing_plan`);
+    } else {
+      const parsed = ClosingPlanSchema.safeParse(closingPlan);
+      if (!parsed.success) {
+        errors.push(...parsed.error.issues.map(issue =>
+          `closing_plan${issue.path.map(part => `.${String(part)}`).join("")}: ${issue.message}`
+        ));
+      }
     }
   }
   if (obj["host_handoff"] !== undefined) {

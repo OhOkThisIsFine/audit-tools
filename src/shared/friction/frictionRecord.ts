@@ -10,9 +10,11 @@ import {
   frictionCaptureDir,
   frictionCapturePath,
   listFrictionRecordFilenames,
+  readFrictionRecord,
+  readListedFrictionRecord,
   sanitizeRunId,
 } from "../io/frictionCapture.js";
-import { readOptionalJsonFile, writeJsonFile } from "../io/json.js";
+import { writeJsonFile } from "../io/json.js";
 import { withFileLock } from "../io/fileLock.js";
 
 /**
@@ -253,10 +255,9 @@ export async function appendFrictionUnderLock(
   links?: FrictionRunLinkUpdate,
 ): Promise<TriagedFrictionArtifact> {
   return withFileLock(frictionLockPath(artifactsDir, runId), async (assertOwnership) => {
-    const existing = await readOptionalJsonFile<TriagedFrictionArtifact>(
-      frictionCapturePath(artifactsDir, runId),
-    );
-    const base = existing ?? emptyRecord(runId, tool);
+    // Import an atomic legacy snapshot; only the canonical record is writable.
+    const existing = await readFrictionRecord<TriagedFrictionArtifact>(artifactsDir, runId);
+    const base = existing?.record ?? emptyRecord(runId, tool);
     const next = mergeFrictionRunLinks(mutate(base), links);
     await assertOwnership();
     await writeJsonFile(frictionCapturePath(artifactsDir, runId), next);
@@ -318,7 +319,6 @@ export async function findFrictionRecordsByRunLink(
   const wantStep = normalizeRunRefs(link.step_run_ids);
   const wantDispatch = normalizeRunRefs(link.dispatch_run_ids);
   if (wantStep.length === 0 && wantDispatch.length === 0) return [];
-  const dir = frictionCaptureDir(artifactsDir);
   // An UNLISTABLE dir degrades to "no linkage visible" HERE, and only here. This
   // reader's whole product is cross-record visibility, and no delete is keyed on
   // it — `listFrictionRecordFilenames` raises on any errno but ENOENT precisely
@@ -332,18 +332,20 @@ export async function findFrictionRecordsByRunLink(
   } catch {
     return [];
   }
-  const found: FrictionRecordReference[] = [];
+  const records = new Map<string, { record: TriagedFrictionArtifact; path: string; canonical: boolean }>();
   for (const name of names) {
-    const path = join(dir, name);
-    // Siblings are host-authorable (the triage block asks the host to write one), so an
-    // unreadable record costs only its own visibility — never the caller's close-out.
-    let record: TriagedFrictionArtifact | null | undefined;
+    // An unreadable sibling costs only its own visibility.
     try {
-      record = await readOptionalJsonFile<TriagedFrictionArtifact>(path);
+      const entry = await readListedFrictionRecord<TriagedFrictionArtifact>(artifactsDir, name);
+      if (entry && (entry.canonical || !records.has(entry.record.run_id))) {
+        records.set(entry.record.run_id, entry);
+      }
     } catch {
       continue;
     }
-    if (!record || typeof record.run_id !== "string") continue;
+  }
+  const found: FrictionRecordReference[] = [];
+  for (const { path, record } of records.values()) {
     const stepRunIds = normalizeRunRefs(record.step_run_ids);
     const dispatchRunIds = normalizeRunRefs(record.dispatch_run_ids);
     const matches =

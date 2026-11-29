@@ -12,6 +12,7 @@ import {
   FindingConfidenceSchema,
   FindingSeveritySchema,
   LENSES,
+  isLens,
   compareCodeUnits,
   uniqueSorted,
 } from "audit-tools/shared";
@@ -330,11 +331,11 @@ function examplePath(bundle: ArtifactBundle, fileMap: ReviewFileMap): string {
  */
 function lensFocus(bundle: ArtifactBundle): {
   selected: readonly string[] | undefined;
-  example: string;
+  example: string | undefined;
 } {
   const selected = resolveIntentLensSelection(bundle.intent_checkpoint?.lens_selection);
-  const pool = selected ?? LENSES;
-  const example = pool.includes("architecture") ? "architecture" : pool[0] ?? "architecture";
+  const pool = (selected ?? LENSES).filter(isLens);
+  const example = pool.includes("architecture") ? "architecture" : pool[0];
   return { selected, example };
 }
 
@@ -350,6 +351,7 @@ export function renderSecondOrderAdversaryPrompt(opts: {
   bundle: ArtifactBundle;
   evidencePaths: readonly string[];
 }): string {
+  const lenses = lensFocus(opts.bundle);
   const decisions = opts.bundle.systemic_challenge?.decisions;
   if (decisions !== undefined) {
     const pending = decisions.flatMap((decision) => {
@@ -391,7 +393,13 @@ export function renderSecondOrderAdversaryPrompt(opts: {
       "Use the following JSON as the result field of the bound envelope shown below. The decision and check IDs are prefilled; keep them exactly as issued. Replace the example reasoning and choose the actual outcome.",
       'For "narrowed", add both "next_check_id" (exact unused ID from remaining_checks) and "next_focus" (the narrower question supported by your new evidence). For "decided" or "unresolved", omit both fields entirely; do not send null or placeholders.',
       'For side findings, supply id, title, category, severity, confidence, lens, summary, a nonempty evidence array, and affected_files with at least one exact repo-relative path. For example use category "systemic_improvement", severity "low", confidence "high", and the applicable lens.',
+      ...(lenses.selected !== undefined
+        ? [`The operator selected these lenses for this audit: ${lenses.selected.join(", ")}. Stay on the issued decision checks; report side findings under their true lens.`]
+        : []),
       `Allowed lens values: ${LENSES.join(", ")}.`,
+      ...(lenses.example !== undefined
+        ? [`For example, a side finding that genuinely belongs to that lens would use ${JSON.stringify({ lens: lenses.example })}.`]
+        : []),
       "",
       "\`\`\`json",
       JSON.stringify({ phase: "challenge", results: exampleResults, findings: [] }, null, 2),
@@ -408,7 +416,6 @@ export function renderSecondOrderAdversaryPrompt(opts: {
   const evidencePaths = uniqueSorted(opts.evidencePaths);
   const fileMap = adversaryFileMap(opts.bundle, bankedFindings);
   const exampleFilePath = examplePath(opts.bundle, fileMap);
-  const lenses = lensFocus(opts.bundle);
 
   return [
     "# Design review — systemic improvement-seeking challenge (second-order adversary)",
@@ -498,6 +505,9 @@ export function renderSecondOrderAdversaryPrompt(opts: {
             "filed under the lens it belongs to — never relabelled into a selected one.",
         ]
       : []),
+    ...(lenses.example === undefined
+      ? ["- The selected question focus has no matching finding lens. Use the allowed lens values below for any grounded findings; the example leaves findings empty."]
+      : []),
     "- Every finding needs at least one `evidence` entry: write down what your source verification " +
       "actually found. A finding submitted without one is REFUSED.",
     "- Cite SYMBOLS, not line numbers — a function, type, or exported name, with the file that " +
@@ -543,17 +553,19 @@ export function renderSecondOrderAdversaryPrompt(opts: {
     '  "phase": "discover",',
     '  "discovery_summary": "<important assumptions checked and evidence gaps>",',
     '  "agenda": [{ "id": "share-planner", "question": "<decision>", "options": ["keep separate", "share a function"], "recommendation": "<current tradeoff and preferred option>", "checks": [{ "id": "trace-resume-ids", "claim": "<disputed claim>", "how": "<source or evidence to inspect>", "decision_effect": "<how either outcome changes the choice>" }] }],',
-    '  "findings": [{',
-    '    "id": "<your short id>",',
-    '    "title": "<the improvement>",',
-    '    "category": "systemic_improvement",',
-    '    "severity": "medium",',
-    '    "confidence": "high",',
-    `    "lens": ${JSON.stringify(lenses.example)},`,
-    '    "summary": "<what to do, why it is better, which axis it departs on, and source verification>",',
-    '    "evidence": ["<symbol you read, the file holding it, and what you found there>"],',
-    `    "affected_files": [{ "path": ${JSON.stringify(exampleFilePath)} }]`,
-    "  }]",
+    ...(lenses.example === undefined ? ['  "findings": []'] : [
+      '  "findings": [{',
+      '    "id": "<your short id>",',
+      '    "title": "<the improvement>",',
+      '    "category": "systemic_improvement",',
+      '    "severity": "medium",',
+      '    "confidence": "high",',
+      `    "lens": ${JSON.stringify(lenses.example)},`,
+      '    "summary": "<what to do, why it is better, which axis it departs on, and source verification>",',
+      '    "evidence": ["<symbol you read, the file holding it, and what you found there>"],',
+      `    "affected_files": [{ "path": ${JSON.stringify(exampleFilePath)} }]`,
+      "  }]",
+    ]),
     "}",
     "```",
     "",

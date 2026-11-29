@@ -59,6 +59,17 @@ export const NodeMetricsSchema = z.record(
 );
 export type NodeMetrics = z.infer<typeof NodeMetricsSchema>;
 
+export const BaselineSourceExceptionSchema = z.tuple([
+  z.string(),
+  z.enum(["excluded", "oversize", "unsupported", "unreadable", "omitted"]),
+]);
+const BaselineSourceCoverageSchema = z.strictObject({
+  // The default applies only to paths in this baseline's manifest.
+  default: z.literal("completed"),
+  paths: z.array(z.string()),
+  exceptions: z.array(BaselineSourceExceptionSchema),
+});
+
 export const GraphBundleSchema = z
   .object({
     graphs: z
@@ -76,6 +87,8 @@ export const GraphBundleSchema = z
      * the deterministic regex floor was used). See Phase 5 analyzer seam.
      */
     analyzers_used: z.array(z.string()).optional(),
+    /** Baseline source pass only, independent of analyzer/index coverage. */
+    baseline_source_coverage: BaselineSourceCoverageSchema.optional(),
     /**
      * Optional per-node structural metrics (complexity / duplication) computed at
      * graph-build time over js/ts source. Explicit optional field so legacy

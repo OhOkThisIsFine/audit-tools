@@ -675,6 +675,10 @@ const OSV_SCANNER_BINARY: BinarySpec = {
   archived: false,
 };
 
+function nonblank(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
 /**
  * Parse osv-scanner's `--format json` stdout — grounded against
  * `pkg/models/results.go` (`VulnerabilityResults`) in google/osv-scanner, not
@@ -691,52 +695,73 @@ function parseOsvScanner(stdout: string): ExternalAnalyzerParseReport {
   } catch {
     return parseFailure("osv-scanner", "output is not valid JSON");
   }
-  // `results: null` is osv-scanner's own clean answer when no lockfile was given
-  // (measured, 2.4.0 with `--allow-no-lockfiles`: exit 0, `"results": null`).
-  if (isRecord(payload) && payload.results === null) return items([]);
-  if (!isRecord(payload) || !Array.isArray(payload.results)) {
+  if (!isRecord(payload) || (payload.results !== null && !Array.isArray(payload.results))) {
     return parseFailure("osv-scanner", "output has no `results` array");
   }
-  const results = payload.results as Record<string, unknown>[];
+  // `results: null` is the pinned tool's clean no-lockfile form.
   const parsed: ExternalAnalyzerParsedItem[] = [];
-  for (const result of results) {
-    if (!result || typeof result !== "object") continue;
-    const source = (result.source ?? {}) as Record<string, unknown>;
-    const sourcePath = typeof source.path === "string" ? source.path : "";
-    const packages = Array.isArray(result.packages) ? result.packages : [];
-    for (const pkg of packages) {
-      if (!pkg || typeof pkg !== "object") continue;
-      const pkgRecord = pkg as Record<string, unknown>;
-      const pkgInfo = (pkgRecord.package ?? {}) as Record<string, unknown>;
-      const pkgName = typeof pkgInfo.name === "string" ? pkgInfo.name : "unknown";
-      const pkgVersion = typeof pkgInfo.version === "string" ? pkgInfo.version : "";
-      const vulns = Array.isArray(pkgRecord.vulnerabilities)
-        ? (pkgRecord.vulnerabilities as Record<string, unknown>[])
-        : [];
-      const groups = Array.isArray(pkgRecord.groups)
-        ? (pkgRecord.groups as Record<string, unknown>[])
-        : [];
-      for (const group of groups) {
-        if (!group || typeof group !== "object") continue;
-        const ids = Array.isArray(group.ids)
-          ? group.ids.filter((id): id is string => typeof id === "string")
-          : [];
-        if (ids.length === 0) continue;
+  let dropped = 0;
+  for (const key of Object.keys(payload)) {
+    if (key !== "results" && key !== "experimental_config") dropped++;
+  }
+  if ("experimental_config" in payload && !isRecord(payload.experimental_config)) dropped++;
+
+  for (const result of payload.results ?? []) {
+    if (!isRecord(result) || !isRecord(result.source) || !nonblank(result.source.path) ||
+        !Array.isArray(result.packages) || result.packages.length === 0) {
+      dropped++;
+      continue;
+    }
+    const sourcePath = result.source.path;
+    if (typeof result.source.type !== "string" || !["lockfile", "sbom", "git", "unknown"].includes(result.source.type)) dropped++;
+    for (const pkg of result.packages) {
+      if (!isRecord(pkg) || !isRecord(pkg.package) || !nonblank(pkg.package.name) ||
+          !Array.isArray(pkg.vulnerabilities) || pkg.vulnerabilities.length === 0 ||
+          !Array.isArray(pkg.groups) || pkg.groups.length === 0) {
+        dropped++;
+        continue;
+      }
+      const pkgName = pkg.package.name;
+      const pkgVersion = typeof pkg.package.version === "string" ? pkg.package.version : "";
+      if (typeof pkg.package.version !== "string" || !nonblank(pkg.package.ecosystem) ||
+          (!nonblank(pkgVersion) && !nonblank(pkg.package.commit)) ||
+          pkg.package.deprecated === true || "license_violations" in pkg) dropped++;
+
+      const vulns = new Map<string, Record<string, unknown>>();
+      for (const vuln of pkg.vulnerabilities) {
+        if (!isRecord(vuln) || !nonblank(vuln.id) || vulns.has(vuln.id)) {
+          dropped++;
+          continue;
+        }
+        if (("summary" in vuln && typeof vuln.summary !== "string") ||
+            ("details" in vuln && typeof vuln.details !== "string")) dropped++;
+        vulns.set(vuln.id, vuln);
+      }
+      const grouped = new Set<string>();
+      for (const group of pkg.groups) {
+        if (!isRecord(group) || !Array.isArray(group.ids) || group.ids.length === 0) {
+          dropped++;
+          continue;
+        }
+        const ids = group.ids.filter((id): id is string => {
+          if (!nonblank(id) || !vulns.has(id) || grouped.has(id)) return false;
+          grouped.add(id);
+          return true;
+        });
+        if (ids.length !== group.ids.length) dropped++;
+        if (!ids.length) continue;
         // OSV v2.4.0 emits a decimal CVSS score, not a severity label.
         const score = typeof group.max_severity === "string" ? Number(group.max_severity) : NaN;
-        // Keep the existing high ceiling and medium fallback for unknown/zero.
+        if ("max_severity" in group && typeof group.max_severity !== "string") dropped++;
         const severity = Number.isFinite(score) && score > 0 && score <= 10
           ? score >= 7 ? "high" : score >= 4 ? "medium" : "low"
           : "medium";
-        const primary = vulns.find(
-          (v) => v && typeof v === "object" && ids.includes((v as { id?: unknown }).id as string),
-        );
-        const summaryText =
-          primary && typeof primary.summary === "string" && primary.summary.trim().length > 0
-            ? primary.summary
-            : primary && typeof primary.details === "string"
-              ? primary.details.slice(0, 200)
-              : `known vulnerability in ${pkgName}`;
+        const primary = vulns.get(ids[0]);
+        const summaryText = nonblank(primary?.summary)
+          ? primary.summary
+          : typeof primary?.details === "string"
+            ? primary.details.slice(0, 200)
+            : `known vulnerability in ${pkgName}`;
         parsed.push({
           id: `osv:${ids.join(",")}:${pkgName}@${pkgVersion}`,
           category: "security",
@@ -746,9 +771,10 @@ function parseOsvScanner(stdout: string): ExternalAnalyzerParseReport {
           rule: ids[0],
         });
       }
+      dropped += vulns.size - grouped.size; // Vulnerability rows omitted from all groups.
     }
   }
-  return items(parsed);
+  return { items: parsed, ...(dropped ? { dropped_rows: dropped, note: "osv-scanner output contained unreported or unusable rows" } : {}) };
 }
 
 /**
@@ -857,6 +883,30 @@ const osvScannerCandidate: ExternalAnalyzerCandidate = {
       "--allow-no-lockfiles",
       ...context.inputs.flatMap((path) => ["-L", path]),
     ];
+  },
+  assessScanCompletion: ({ exitCode, version, root, inputPaths, findingPaths, stderr }) => {
+    // Tagged v2.4.0 output.md: exit 1 means packages with findings. Its default JSON
+    // reports finding sources, not an inventory of all lockfiles actually covered.
+    // The partial report still supplies leads, but an absent input cannot be certified.
+    const inputs = new Set(inputPaths?.map(normalizeRepoRelPath));
+    const findingSources = new Set(findingPaths);
+    const absoluteInputs = new Set(inputPaths?.map(path => normalizeRepoRelPath(resolve(root, path))));
+    const diagnostic = stderr.trim().split(/\r?\n/u).some(line => {
+      if (!line || /^Starting filesystem walk for root: (?:[A-Za-z]:[\\/]|\/)$/u.test(line)) return false;
+      const end = /^End status: \d+ dirs visited, \d+ inodes visited, (\d+) Extract calls, [\d.hmsnµ]+ elapsed, [\d.hmsnµ]+ wall time$/u.exec(line);
+      if (end) return exitCode === 1 && Number(end[1]) === 0;
+      if (exitCode === 0 && inputs.size === 0 && line === "No package sources found") return false;
+      const extraction = /^Scanned (.+) file and found (\d+) packages$/u.exec(line);
+      if (!extraction || (exitCode === 1 && Number(extraction[2]) === 0)) return true;
+      const path = normalizeRepoRelPath(extraction[1]);
+      return !inputs.has(path) && !absoluteInputs.has(path);
+    });
+    if (exitCode === 0 && (diagnostic || findingSources.size > 0)) return "incomplete";
+    if (exitCode === 1 && version === OSV_SCANNER_VERSION && !diagnostic && inputs.size > 0 &&
+        findingSources.size === inputs.size && [...findingSources].every(path => inputs.has(path))) {
+      return "complete-findings";
+    }
+    return undefined;
   },
   parse: parseOsvScanner,
 };

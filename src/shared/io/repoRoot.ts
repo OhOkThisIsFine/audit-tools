@@ -38,7 +38,8 @@ export function climbOutOfAuditTools(p: string): string {
   const resolved = resolve(p);
   const { root } = parse(resolved);
   const segments = resolved.slice(root.length).split(sep);
-  const idx = segments.indexOf(AUDIT_TOOLS_DIRNAME);
+  const idx = segments.findIndex(segment =>
+    (process.platform === "win32" ? segment.toLowerCase() : segment) === AUDIT_TOOLS_DIRNAME);
   if (idx < 0) return resolved;
   return root + segments.slice(0, idx).join(sep);
 }

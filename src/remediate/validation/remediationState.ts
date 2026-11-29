@@ -35,6 +35,7 @@ export function validateTriageResolution(
   if (!Array.isArray(value.items)) {
     pushValidationIssue(issues, `${path}.items`, "Expected an array.");
   } else {
+    const seen = new Set<string>();
     for (const [i, item] of value.items.entries()) {
       if (!isRecord(item)) {
         pushValidationIssue(
@@ -50,16 +51,26 @@ export function validateTriageResolution(
           `${path}.items[${i}].unit_id`,
           "Expected a string.",
         );
-      } else if (knownUnitIds && !knownUnitIds.has(item.unit_id)) {
-        // Uniform id-join contract: an unknown unit_id is an ERROR, never a
-        // silent no-op — the entry it names would otherwise be dropped whole,
-        // losing the user's triage decision on a typo'd id.
-        pushValidationIssue(
-          issues,
-          `${path}.items[${i}].unit_id`,
-          `Unknown unit_id "${item.unit_id}" — not in this run's items. ` +
-            `Valid ids: ${[...knownUnitIds].join(", ")}.`,
-        );
+      } else {
+        if (knownUnitIds && !knownUnitIds.has(item.unit_id)) {
+          // Uniform id-join contract: an unknown unit_id is an ERROR, never a
+          // silent no-op — the entry it names would otherwise be dropped whole,
+          // losing the user's triage decision on a typo'd id.
+          pushValidationIssue(
+            issues,
+            `${path}.items[${i}].unit_id`,
+            `Unknown unit_id "${item.unit_id}" — not in this run's items. ` +
+              `Valid ids: ${[...knownUnitIds].join(", ")}.`,
+          );
+        }
+        if (seen.has(item.unit_id)) {
+          pushValidationIssue(
+            issues,
+            `${path}.items[${i}].unit_id`,
+            `Duplicate unit_id "${item.unit_id}".`,
+          );
+        }
+        seen.add(item.unit_id);
       }
       if (typeof item.action !== "string" || !VALID_TRIAGE_ACTIONS.has(item.action)) {
         pushValidationIssue(

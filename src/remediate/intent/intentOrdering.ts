@@ -153,10 +153,10 @@ export interface IntentOrderingResult {
  * returned unchanged.
  *
  * - Units sort by the MAX `findingIntentWeight` of their member findings (so a
- *   block carrying an emphasised finding is dispatched first). On a tie, when
- *   the members' highest severities are equal, a unit with a judge-confirmed
- *   member goes first; the last tie-break is the original index. A block's
- *   internal item order is left untouched.
+ *   block carrying an emphasised finding is dispatched first). Within each
+ *   weight, keep the original severity slots and put confirmed units first
+ *   among the occupants of slots with the same highest member severity.
+ *   Both cohorts keep their original order, as do items within each block.
  * - When the intent carries no signal, both arrays are returned UNCHANGED (no
  *   reordering, no severity-shuffle) so behaviour is a strict no-op without a
  *   `free_form_intent`.
@@ -174,38 +174,61 @@ export function applyIntentOrdering(
 
   const includeNeedles = scopeIncludeNeedles(intent);
   const excludeNeedles = scopeExcludeNeedles(intent);
-  const weightByFinding = new Map<string, number>();
-  for (const finding of findings) {
-    weightByFinding.set(
-      finding.id,
-      findingIntentWeight(finding, intent, includeNeedles, excludeNeedles),
-    );
+  const rankByFinding = new Map(findings.map((finding) => [
+    finding.id,
+    {
+      weight: findingIntentWeight(finding, intent, includeNeedles, excludeNeedles),
+      severity: severityRank(finding.severity),
+      confirmed: finding.verification_status === "judge_confirmed",
+    },
+  ]));
+
+  interface SeveritySlots {
+    indices: number[];
+    confirmed: ExecutionUnit[];
+    unconfirmed: ExecutionUnit[];
+  }
+  const groups = new Map<number, {
+    slots: ExecutionUnit[];
+    bySeverity: Map<number, SeveritySlots>;
+  }>();
+  for (const unit of units) {
+    let weight = -Infinity;
+    let severity = 0;
+    let confirmed = false;
+    for (const id of unit.source_finding_ids) {
+      const rank = rankByFinding.get(id);
+      if (!rank) continue;
+      weight = Math.max(weight, rank.weight);
+      severity = Math.max(severity, rank.severity);
+      confirmed ||= rank.confirmed;
+    }
+    if (weight === -Infinity) weight = 0;
+
+    let group = groups.get(weight);
+    if (!group) {
+      group = { slots: [], bySeverity: new Map() };
+      groups.set(weight, group);
+    }
+    let groupSlots = group.bySeverity.get(severity);
+    if (!groupSlots) {
+      groupSlots = { indices: [], confirmed: [], unconfirmed: [] };
+      group.bySeverity.set(severity, groupSlots);
+    }
+    groupSlots.indices.push(group.slots.length);
+    group.slots.push(unit);
+    (confirmed ? groupSlots.confirmed : groupSlots.unconfirmed).push(unit);
   }
 
-  const blockWeight = (block: ExecutionUnit): number => {
-    let max = -Infinity;
-    for (const id of block.source_finding_ids) {
-      const w = weightByFinding.get(id);
-      if (w !== undefined && w > max) max = w;
+  const orderedUnits = [...groups.keys()].sort((a, b) => b - a).flatMap((weight) => {
+    const group = groups.get(weight)!;
+    for (const { indices, confirmed, unconfirmed } of group.bySeverity.values()) {
+      [...confirmed, ...unconfirmed].forEach((unit, index) => {
+        group.slots[indices[index]!] = unit;
+      });
     }
-    return max === -Infinity ? 0 : max;
-  };
-  const orderedUnits = units
-    .map((block, index) => ({ block, index }))
-    .sort((a, b) => {
-      const weight = blockWeight(b.block) - blockWeight(a.block);
-      if (weight) return weight;
-      const sources = (unit: ExecutionUnit) => findings.filter(finding => unit.source_finding_ids.includes(finding.id));
-      const aSources = sources(a.block), bSources = sources(b.block);
-      const severity = (values: Finding[]) => Math.max(0, ...values.map(finding => severityRank(finding.severity)));
-      if (severity(aSources) === severity(bSources)) {
-        const confirmed = (values: Finding[]) => values.some(finding => finding.verification_status === "judge_confirmed") ? 1 : 0;
-        const verification = confirmed(bSources) - confirmed(aSources);
-        if (verification) return verification;
-      }
-      return a.index - b.index;
-    })
-    .map((entry) => entry.block);
+    return group.slots;
+  });
 
   return { findings, units: orderedUnits };
 }

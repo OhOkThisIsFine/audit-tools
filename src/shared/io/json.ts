@@ -202,6 +202,7 @@ function resolveScalarPath(root: unknown, segments: readonly string[]): unknown 
       return undefined;
     }
     if (Array.isArray(current)) {
+      if (!/^(?:0|[1-9][0-9]*)$/.test(segment)) return undefined;
       const index = Number(segment);
       if (!Number.isInteger(index) || index < 0 || index >= current.length) {
         return undefined;

@@ -19,21 +19,17 @@
 // deletable: that the bound test still asserts a literal mirroring the subject.
 // That is a reading, not a mechanism, and it is why each row is one line.
 import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { trackedRepositoryPaths } from './shared/tracked-repository-paths.mjs';
 import { reconcilePinObligations } from './shared/derived-file-preflight.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // `git ls-files` — the TRACKED tree, never the filesystem: an untracked test
 // file would satisfy an existsSync probe while being absent from every commit
-// the obligation is supposed to guard. windowsHide: an unguarded spawn flashes
-// a console window on win32 when this runs inside verify:checks (INV-WH).
-const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf8', cwd: repoRoot, windowsHide: true })
-  .split(/\r?\n/)
-  .map((l) => l.trim())
-  .filter(Boolean);
+// the obligation is supposed to guard.
+const tracked = trackedRepositoryPaths(repoRoot);
 
 const errors = reconcilePinObligations(tracked, (rel) => readFileSync(join(repoRoot, rel), 'utf8'));
 
