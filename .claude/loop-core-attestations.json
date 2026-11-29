@@ -1120,6 +1120,22 @@
         "src/audit/orchestrator/synthesisExecutors.ts": "297d7827607253369d5bbf4b362b3d9b399cc7ca"
       }
     },
+    "f1c0595da4eb2875": {
+      "reviewed_by": "review_fixes27_a",
+      "attester_class": "agent",
+      "checked": "Independently reviewed the exact staged tree: no tracked caller or public export used the deleted risk classifier; retained live triage helper is byte-identical. Full suite run on that staged tree.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "e415ab8ad4c22c9483c32b9376d41c34ba08bf9f",
+        "ran_at": "2026-11-29T06:45:14.418Z"
+      },
+      "attested_at": "2026-11-29T06:45:15.236Z",
+      "vouches": {
+        "src/remediate/steps/nextStep.ts": "2a60b0cbf7dc594664c6dbad19704e983cc67b16"
+      }
+    },
     "f20b857654eebefb": {
       "reviewed_by": "claude-opus-5-5 session 48f746a3 (orchestrator) + four simplify reviewer subagents (reuse, simplification, efficiency, altitude)",
       "attester_class": "agent",
@@ -1509,7 +1525,7 @@
       "review": "05f8b80e6a4a4b67"
     },
     "src/remediate/steps/nextStep.ts": {
-      "review": "3c4bf4c06b84ddc0"
+      "review": "f1c0595da4eb2875"
     },
     "src/remediate/steps/planningGraph.ts": {
       "review": "d9632808536dd1ea"

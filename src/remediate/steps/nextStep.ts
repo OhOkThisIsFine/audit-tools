@@ -445,8 +445,6 @@ function suppliedInputMatchesRun(
   return true;
 }
 
-export type { FindingClassification } from "./stepUtils.js";
-export { classifyFindingRisk } from "./stepUtils.js";
 export { isTerminalStatus, isVerifiedCompleteStatus };
 export { hostDependencyLevels };
 
