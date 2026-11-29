@@ -1,3 +1,5 @@
+// sites-pinned: tests/audit-validation-diagnostics.test.mjs
+import { z } from "zod";
 import { analyzerPathMembership } from "../io/analyzerResultScope.js";
 import type { ArtifactBundle } from "../io/artifacts.js";
 import {
@@ -10,9 +12,41 @@ import {
 import type { AuditUnit } from "../types.js";
 import type { RuntimeValidationTask } from "../types/runtimeValidation.js";
 
-function asArray<T>(value: unknown): T[] {
-  return Array.isArray(value) ? (value as T[]) : [];
+// Admit only the fields the consistency checks read. An optional missing
+// collection is normal mid-run; a present collection with bad rows is not.
+function indexRows<T>(value: unknown, path: string, shape: z.ZodType<T>, issues: ValidationIssue[]): T[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    pushValidationIssue(issues, path, "Expected an array.");
+    return [];
+  }
+  const rows: T[] = [];
+  for (const [index, row] of value.entries()) {
+    const parsed = shape.safeParse(row);
+    if (parsed.success) rows.push(parsed.data);
+    else for (const issue of parsed.error.issues) {
+      pushValidationIssue(issues, [path, index, ...issue.path].join("."), issue.message);
+    }
+  }
+  return rows;
 }
+
+const str = z.string();
+const strings = z.array(str);
+const pathRow = z.object({ path: str });
+const dispositionRow = pathRow.extend({ status: str });
+const unitRow = z.object({ unit_id: str, files: strings, required_lenses: strings });
+const flowRow = z.object({ id: str, paths: strings, entrypoints: strings });
+const lensFields = { required_lenses: strings, completed_lenses: strings };
+const flowCoverageRow = z.object({ flow_id: str, status: str, ...lensFields });
+const riskRow = z.object({ unit_id: str });
+const surfaceRow = z.object({ id: str, entrypoint: str });
+const runtimeTaskRow = z.object({ id: str, target_paths: strings });
+const runtimeResultRow = z.object({ task_id: str });
+const taskRow = runtimeResultRow.extend({
+  line_ranges: z.array(pathRow.extend({ start: z.number(), end: z.number() })).optional(),
+});
+const coverageRow = pathRow.extend({ unit_ids: strings, audit_status: str, ...lensFields });
 
 // ---------------------------------------------------------------------------
 // Per-artifact-type shape validators
@@ -85,20 +119,20 @@ interface BundleIndexes {
   runtimeTaskIds: Set<string>;
 }
 
-function buildIndexes(bundle: ArtifactBundle, analyzerResults: ExternalAnalyzerResults[]): BundleIndexes {
-  const repoManifestFiles = asArray<{ path: string }>(bundle.repo_manifest?.files);
-  const fileDispositionEntries = asArray<{ path: string; status: string }>(bundle.file_disposition?.files);
-  const unitManifestUnits = asArray<Pick<AuditUnit, "unit_id" | "files" | "required_lenses">>(bundle.unit_manifest?.units);
-  const criticalFlows = asArray<{ id: string; paths: string[]; entrypoints: string[] }>(bundle.critical_flows?.flows);
-  const flowCoverageEntries = asArray<{ flow_id: string; status: string; required_lenses: string[]; completed_lenses: string[] }>(bundle.flow_coverage?.flows);
-  const riskRegisterItems = asArray<{ unit_id: string }>(bundle.risk_register?.items);
-  const surfaceEntries = asArray<{ id: string; entrypoint: string }>(bundle.surface_manifest?.surfaces);
-  const runtimeValidationTasks = asArray<Pick<RuntimeValidationTask, "id" | "target_paths">>(bundle.runtime_validation_tasks?.tasks);
-  const runtimeValidationResults = asArray<{ task_id: string }>(bundle.runtime_validation_report?.results);
+function buildIndexes(bundle: ArtifactBundle, analyzerResults: ExternalAnalyzerResults[], issues: ValidationIssue[]): BundleIndexes {
+  const repoManifestFiles = indexRows(bundle.repo_manifest?.files, "repo_manifest.files", pathRow, issues);
+  const fileDispositionEntries = indexRows(bundle.file_disposition?.files, "file_disposition.files", dispositionRow, issues);
+  const unitManifestUnits = indexRows(bundle.unit_manifest?.units, "unit_manifest.units", unitRow, issues);
+  const criticalFlows = indexRows(bundle.critical_flows?.flows, "critical_flows.flows", flowRow, issues);
+  const flowCoverageEntries = indexRows(bundle.flow_coverage?.flows, "flow_coverage.flows", flowCoverageRow, issues);
+  const riskRegisterItems = indexRows(bundle.risk_register?.items, "risk_register.items", riskRow, issues);
+  const surfaceEntries = indexRows(bundle.surface_manifest?.surfaces, "surface_manifest.surfaces", surfaceRow, issues);
+  const runtimeValidationTasks = indexRows(bundle.runtime_validation_tasks?.tasks, "runtime_validation_tasks.tasks", runtimeTaskRow, issues);
+  const runtimeValidationResults = indexRows(bundle.runtime_validation_report?.results, "runtime_validation_report.results", runtimeResultRow, issues);
   const externalAnalyzerResults = analyzerResults.flatMap((tool) => tool.results);
-  const auditTasks = asArray<{ task_id: string; line_ranges?: Array<{ path: string; start: number; end: number }> }>(bundle.audit_tasks);
-  const requeueTasks = asArray<{ task_id: string; line_ranges?: Array<{ path: string; start: number; end: number }> }>(bundle.requeue_tasks);
-  const coverageFiles = asArray<{ path: string; unit_ids: string[]; audit_status: string; required_lenses: string[]; completed_lenses: string[] }>(bundle.coverage_matrix?.files);
+  const auditTasks = indexRows(bundle.audit_tasks, "audit_tasks", taskRow, issues);
+  const requeueTasks = indexRows(bundle.requeue_tasks, "requeue_tasks", taskRow, issues);
+  const coverageFiles = indexRows(bundle.coverage_matrix?.files, "coverage_matrix.files", coverageRow, issues);
 
   return {
     repoManifestFiles,
@@ -357,7 +391,7 @@ export function validateArtifactBundle(
   }
 
   // Build cross-artifact indexes once; unrelated artifact checks still run.
-  const idx = buildIndexes(bundle, analyzerResults.success ? analyzerResults.data ?? [] : []);
+  const idx = buildIndexes(bundle, analyzerResults.success ? analyzerResults.data ?? [] : [], issues);
 
   // Cross-artifact consistency checks (one helper per artifact pair).
   validateCoverageMatrixConsistency(bundle, idx, issues);

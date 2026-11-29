@@ -215,7 +215,7 @@ function resolveSpawn(command, args, platform = process.platform) {
 // CLI surface.
 export { quoteForCmd, resolveSpawn };
 
-// sites-pinned: tests/audit/cleanup.test.ts
+// sites-pinned: tests/audit-wrapper-exit.test.mjs
 /** @returns {Promise<void>} */
 function run(command, args, env, stdioServer) {
   const callerCwd = process.cwd();
@@ -235,12 +235,14 @@ function run(command, args, env, stdioServer) {
     });
 
     child.on('error', rejectPromise);
-    child.on('exit', (code) => {
+    child.on('exit', (code, signal) => {
       if (code === 0) {
         resolvePromise();
         return;
       }
-      rejectPromise(new Error(`Command failed with exit code ${code}.`));
+      rejectPromise(new Error(signal
+        ? `Command terminated by signal ${signal}.`
+        : `Command failed with exit code ${code}.`));
     });
   });
 }

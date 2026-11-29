@@ -37,6 +37,7 @@ export function admittedFileCoverage(
 /** A supplemental packet is recoverable from its accepted answer because
  * acceptance requires exactly one result per assigned path. The ID binds lens
  * and membership; the revision binds the frozen bytes. */
+// sites-pinned: tests/audit-scoped-evidence-guidance.test.mjs
 function inspectionPacket(base: ReviewPlan, lens: ReviewLens, packet: readonly string[], hashes: ReadonlyMap<string, string>) {
   const question_id = FILE_INSPECTION_PREFIX + hashContent(stableStringify({ lens, packet }));
   const source_dependencies = packet.map(key => ({ kind: "source" as const, key, fingerprint: hashes.get(key)! }));
@@ -49,8 +50,13 @@ function inspectionPacket(base: ReviewPlan, lens: ReviewLens, packet: readonly s
   const question: ReviewPlan["questions"][number] = {
     schema_version: base.schema_version, snapshot_id: base.snapshot_id,
     question_id, revision_id, lens, inventory_item_ids: [question_id],
-    expected_outcome: "Inspect each named frozen file for the assigned lens. Read the actual file, not just tool output. Each inspected file needs an inspected_sources entry and a line-anchored source-confirmed observation in its own part (path-only for an empty file). If you cannot read a file, omit its inspected_sources entry and submit its part as inconclusive with the access reason. Do not run tools against targets or infer a defect from a lead.",
-    requested_parts: packet.map(path => ({ part_id: fileInspectionPartId(path), expectation: "Inspect " + path + " for " + lens + "; report a supported finding, a checked clean result, or an explicit inconclusive reason." })),
+    expected_outcome: [
+      "Inspect each named frozen file for the assigned lens. Read the actual file, not just tool output.",
+      "Scope the verdict to what the file owns. For a type declaration, registration, configuration, or forwarding stub, check its local contract and trace admitted source callers or consumers when necessary to decide that contract.",
+      "A source-supported local clean verdict does not establish runtime activation or downstream execution. Record those limits separately; if missing downstream evidence is necessary to decide the scoped claim, report the part as inconclusive and name what is missing.",
+      "Each inspected file needs an inspected_sources entry and a line-anchored source-confirmed observation in its own part (path-only for an empty file). If you cannot read a file, omit its inspected_sources entry and submit its part as inconclusive with the access reason. Do not run tools against targets or infer a defect from a lead.",
+    ].join(" "),
+    requested_parts: packet.map(path => ({ part_id: fileInspectionPartId(path), expectation: "Inspect " + path + " for " + lens + "; report a supported finding, a checked local clean result, or a reason the scoped check cannot be decided." })),
     source_dependencies, evidence_dependencies: [], plan_status: "pending",
   };
   return { item, question };

@@ -2,9 +2,8 @@
 import type { ArtifactBundle } from "../io/artifacts.js";
 
 /**
- * Resolved audit scope, emitted by the intake executor so the conversation-first
- * loader can echo what is about to be audited (and gate on confirmation when a
- * mis-scope smell suggests the user targeted the wrong directory).
+ * Resolved audit scope persisted by intake in scope_summary.json so step
+ * prompts can echo the target, including after a restart.
  */
 export interface ScopeSummary {
   /** Absolute path of the resolved repository root being audited. */
@@ -35,10 +34,4 @@ export interface ExecutorRunResult {
   updated: ArtifactBundle;
   artifacts_written: string[];
   progress_summary: string;
-  /**
-   * Optional resolved-scope summary. Only the intake executor sets this; it lets
-   * the loader echo the audit target and gate on confirmation when
-   * `mis_scope_smells` is non-empty.
-   */
-  scope_summary?: ScopeSummary;
 }

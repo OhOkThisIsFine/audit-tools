@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/validate-command.test.ts, tests/audit/submission-staging.test.ts
+// sites-pinned: tests/audit-validation-diagnostics.test.mjs
 import { join } from "node:path";
 import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import {

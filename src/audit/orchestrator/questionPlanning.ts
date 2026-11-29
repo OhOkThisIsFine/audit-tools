@@ -624,10 +624,8 @@ function routePriorReviewSignals(
     targets.add(edge.to);
     directCalls.set(edge.from, targets);
   }
-  // A flow's broad path inventory is not proof of ownership. Its entry
-  // must be the site itself or call the site directly. Imports from tests
-  // are not evidence that the subject executes there. Ambiguity leaves the
-  // signal independent or in need of a locator.
+  // Path-level call edges can place a file-wide cue in context. They never
+  // establish that any particular routine in the target file is called.
   const workflowFor = (paths: string[]) => {
     const operations = operationRows.filter(op => paths.every(path =>
       op.refs.some(ref => ref.path === path) &&
@@ -662,7 +660,10 @@ function routePriorReviewSignals(
           : refs.length > 1 && refs.every(ref => sameRoutine(anchor, ref)))
       : [];
     const routine = routines.length === 1 ? routines[0] : undefined;
-    const operation = routine ? workflowFor(paths) : workflow;
+    const routineOperations = routine ? operationRows.filter(op => op.entry === routine.path &&
+        op.refs.some(ref => (ref.start_line !== undefined || ref.symbol !== undefined) &&
+          reviewSourceRefContains(routine, ref))) : [];
+    const operation = routine ? (routineOperations.length === 1 ? routineOperations[0] : undefined) : workflow;
     const mechanism = stableStringify(routine ? ["complexity_hotspot", [routine]]
       : exactSites ? [lead.category, refs] : relationship ? [lead.category, paths]
         : fileWide ? [lead.category, "file-wide", paths, lead.summary] : [lead.category, operation?.id, paths, lead.summary]);
@@ -680,7 +681,7 @@ function routePriorReviewSignals(
     const joint = routine && group.some(({ lead }) => lead.category !== first.category);
     const decision = joint
       ? "Decide whether one simplification preserves the caller contract while addressing both the complexity and duplicated responsibility, or whether the cues justify separate changes, no change, or further evidence."
-      : "Decide whether the actual caller makes this an avoidable cost, demonstrates a necessary boundary, or leaves specific evidence missing. A justified or disproven signal is an answered question.";
+      : "Decide whether the actual caller makes this an avoidable cost, demonstrates a necessary boundary, or leaves specific evidence missing. A justified or disproven signal is an answered question. A module import or file-level edge is not proof of a call to the cited routine; if the proposed link is absent, say so without converting that answer into an external-usage claim.";
     const expectation = joint
       ? `Trace the routine at ${locator(routine)} and its live caller. Establish the behavior and contract any refactor must preserve.`
       : fileWide ? "Locate the relevant routine and its caller. A file-wide complexity metric is a cue, not a finding."
@@ -688,8 +689,9 @@ function routePriorReviewSignals(
     const parts = group.map(({ lead, refs }) => ({ part_id: `design-lead:${lead.id}`,
       expectation: `${lead.summary} Inspect ${refs.map(locator).join(", ")}.` }));
     const title = joint ? `Simplifying the routine at ${locator(routine)}` : first.title;
+    const qualifiedTitle = operation ? `${operation.title}: ${title}` : title;
     const target = add("architecture", `design-mechanism:${mechanism}`, "invariant",
-      operation ? `${operation.title}: ${title}` : title, refs, operation?.contract ?? [],
+      qualifiedTitle, refs, operation?.contract ?? [],
       `${expectation} Answer each source cue separately; do not treat a cue as a verdict. ${decision}`,
       { evidence, parts, context: { start: routine ?? entry ?? group[0]!.refs[0]!, behavior: operation?.expectation } });
     for (const [index, { lead, refs }] of group.entries()) {

@@ -59,4 +59,4 @@ registry and the staleness DAG.
 
 | File | Written by | Why |
 |---|---|---|
-| `scope_summary.json` | `intake_executor` | host-facing scope digest; the in-process channel is ExecutorRunResult.scope_summary, so it is deliberately outside ARTIFACT_DEFINITIONS and the staleness DAG |
+| `scope_summary.json` | `intake_executor` | host-facing scope digest read by the step prompt renderer; deliberately outside ARTIFACT_DEFINITIONS and the staleness DAG |

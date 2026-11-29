@@ -3,9 +3,11 @@ import type { ArtifactBundle } from "../io/artifacts.js";
 import type { ExecutorRunResult } from "./executorResult.js";
 import { access, lstat, readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
+import { z } from "zod";
+import { readExistingRunConsentUnlocked } from "../../shared/analyzerRunConsent.js";
 import { repinRunSnapshot } from "../io/runSnapshot.js";
 import type { AnalyzerConsentDecisions } from "audit-tools/shared";
-import { hashContent, resolveWithinRoot, uniqueSorted } from "audit-tools/shared";
+import { hashContent, isRecord, isSha256, readOptionalJsonFile, resolveWithinRoot, uniqueSorted, writeJsonFile } from "audit-tools/shared";
 import { isAuditExcludedStatus } from "../extractors/disposition.js";
 import {
   resolveNodeTool,
@@ -163,6 +165,91 @@ function autoFixGateRefusal(options: {
   return null;
 }
 
+/** Old skipped records had no reason or proposals. Distinguish them from an
+ * attempted formatter phase (including one that yielded zero proposals). */
+export function autoFixSkippedWithoutGrant(result: unknown): boolean {
+  if (!isRecord(result)) return false;
+  if ("skip_reason" in result) return result.skip_reason === "not opted in";
+  return !("proposals" in result) &&
+    Array.isArray(result.executed_tools) && result.executed_tools.length === 0 &&
+    Array.isArray(result.failed_tools) && result.failed_tools.length === 0;
+}
+
+const Sha256 = z.string().refine(isSha256);
+const FormatterResultSchema = z.object({
+  proposals: z.array(z.object({
+    path: z.string(),
+    before_sha256: Sha256,
+    formatted_sha256: Sha256,
+    formatted_content_base64: z.string(),
+  })),
+  excluded_targets: z.array(z.string()),
+  unavailable_proposals: z.array(z.string()),
+  executed_tools: z.array(z.string()),
+  failed_tools: z.array(z.string()),
+  tool_timings: z.array(z.object({ tool: z.string(), duration_ms: z.number() })),
+  timestamp: z.string(),
+});
+
+const FormatterJournalSchema = z.object({
+  run_id: z.string(),
+  snapshot_root: z.string(),
+  hashes: z.record(z.string(), Sha256),
+  candidate: z.object({ fingerprint: Sha256, result: FormatterResultSchema }).optional(),
+});
+type FormatterJournal = z.infer<typeof FormatterJournalSchema>;
+type FormatterResult = z.infer<typeof FormatterResultSchema>;
+
+/** This is run-local scratch, removed by the current run's normal cleanup. */
+async function prepareFormatterJournal(
+  artifactsDir: string, repositoryRoot: string, snapshotRoot: string, current: Map<string, string>,
+): Promise<{ path: string; journal: FormatterJournal }> {
+  const consent = await readExistingRunConsentUnlocked(repositoryRoot, artifactsDir);
+  if (!consent?.auto_fix || consent.dry_run) {
+    throw new Error("Formatting requires a durable grant for this audit run; no formatter was run.");
+  }
+  const path = join(artifactsDir, "formatter-baseline.json");
+  const raw = await readOptionalJsonFile<unknown>(path);
+  const journal = raw === undefined ? { run_id: consent.run_id, snapshot_root: snapshotRoot, hashes: {} }
+    : FormatterJournalSchema.parse(raw);
+  if (journal.run_id !== consent.run_id || journal.snapshot_root !== snapshotRoot) {
+    throw new Error("The formatter baseline belongs to another audit snapshot or run; no formatter was run.");
+  }
+  // Never substitute already formatted bytes for original bytes on retry.
+  const originalHashes = new Map(Object.entries(journal.hashes));
+  let extended = raw === undefined;
+  for (const [file, hash] of current) {
+    if (originalHashes.has(file)) continue;
+    originalHashes.set(file, hash);
+    extended = true;
+  }
+  if (extended) {
+    journal.hashes = Object.fromEntries(originalHashes);
+    await writeJsonFile(path, journal);
+  }
+  return { path, journal };
+}
+
+function formatterFingerprint(
+  original: Map<string, string>, actual: Map<string, string>, excluded: string[],
+): string {
+  return hashContent(JSON.stringify([excluded, [...original].map(([path, hash]) => [path, hash, actual.get(path)])]));
+}
+
+function proposalsMatch(
+  result: FormatterResult, original: Map<string, string>, actual: Map<string, string>, excluded: string[],
+): boolean {
+  if (result.executed_tools.length === 0 || result.failed_tools.length > 0 ||
+      result.unavailable_proposals.length > 0 || JSON.stringify(result.excluded_targets) !== JSON.stringify(excluded)) return false;
+  const changed = [...original.keys()].filter(path => original.get(path) !== actual.get(path));
+  return changed.length === result.proposals.length && changed.every((path, index) => {
+    const proposal = result.proposals[index];
+    return proposal.path === path && proposal.before_sha256 === original.get(path) &&
+      proposal.formatted_sha256 === actual.get(path) &&
+      hashContent(Buffer.from(proposal.formatted_content_base64, "base64")) === proposal.formatted_sha256;
+  });
+}
+
 export async function runAutoFixExecutor(
   bundle: ArtifactBundle,
   root: string,
@@ -215,6 +302,7 @@ export async function runAutoFixExecutor(
       updated: {
         ...bundle,
         auto_fixes_applied: {
+          skip_reason: refusal,
           executed_tools: [],
           failed_tools: [],
           tool_timings: [],
@@ -230,7 +318,7 @@ export async function runAutoFixExecutor(
 
   const byExtension = buildInScopePathsByExtension(bundle);
   const prettierConfigured = await hasPrettierConfig(root);
-  const before = new Map<string, string>();
+  const current = new Map<string, string>();
   const excludedTargets: string[] = [];
   const candidatePaths = pathsForExtensions(byExtension, [
     ...(prettierConfigured ? PRETTIER_EXTENSIONS : []), "py", "sql", "go",
@@ -238,7 +326,30 @@ export async function runAutoFixExecutor(
   for (const path of candidatePaths) {
     const source = await readFormatterTarget(snapshotRoot, path);
     if (source === undefined) excludedTargets.push(path);
-    else before.set(path, hashContent(source));
+    else current.set(path, hashContent(source));
+  }
+  const journalFile = options.artifactsDir !== undefined && current.size > 0
+    ? await prepareFormatterJournal(options.artifactsDir, options.repositoryRoot!, snapshotRoot, current)
+    : undefined;
+  const before = new Map([...current].map(([path, hash]) =>
+    [path, journalFile && Object.hasOwn(journalFile.journal.hashes, path) ? journalFile.journal.hashes[path] : hash]));
+  const candidate = journalFile?.journal.candidate;
+  if (candidate && candidate.fingerprint === formatterFingerprint(before, current, excludedTargets)) {
+    if (!proposalsMatch(candidate.result, before, current, excludedTargets)) {
+      throw new Error("The saved formatting proposals do not match the frozen source; no formatter was run.");
+    }
+    await repinRunSnapshot(options.artifactsDir!, options.repositoryRoot);
+    return {
+      updated: { ...bundle, auto_fixes_applied: candidate.result },
+      artifacts_written: ["auto_fixes_applied.json"],
+      progress_summary: `Recovered ${candidate.result.proposals.length} formatting proposal(s) without rerunning a formatter. The live tree was not modified.`,
+    };
+  }
+  if (candidate && journalFile) {
+    // A different snapshot/scope means a different attempted phase. Do not
+    // leave an older success eligible if this attempt exits early or fails.
+    delete journalFile.journal.candidate;
+    await writeJsonFile(journalFile.path, journalFile.journal);
   }
   const formatterPaths = (extensions: string[]) =>
     pathsForExtensions(byExtension, extensions).filter(path => before.has(path));
@@ -326,6 +437,7 @@ export async function runAutoFixExecutor(
     formatted_content_base64: string;
   }> = [];
   const unavailableProposals: string[] = [];
+  const after = new Map<string, string>();
   if (executedTools.length > 0 && failedTools.length === 0) {
     for (const [path, beforeHash] of before) {
       const formatted = await readFormatterTarget(snapshotRoot, path);
@@ -334,6 +446,7 @@ export async function runAutoFixExecutor(
         continue;
       }
       const formattedHash = hashContent(formatted);
+      after.set(path, formattedHash);
       if (formattedHash !== beforeHash) {
         proposals.push({
           path, before_sha256: beforeHash, formatted_sha256: formattedHash,
@@ -345,12 +458,6 @@ export async function runAutoFixExecutor(
   const writeBackDetail = failedTools.length > 0
     ? " No proposals were published because a formatter failed. Partial edits may remain in the audit snapshot."
     : ` ${proposals.length} formatting proposal(s) recorded in auto_fixes_applied.json for review, not applied to the live tree.`;
-  // Reconcile the pin even when every formatter failed. A frozen source also
-  // requires the caller's live repository identity; restoration preserves audited bytes.
-  if ((executedTools.length > 0 || failedTools.length > 0) && options.artifactsDir !== undefined) {
-    await repinRunSnapshot(options.artifactsDir, options.repositoryRoot ?? root);
-  }
-
   const resultsArtifact = {
     ...(failedTools.length > 0 ? {
       failure_reconciliation: {
@@ -366,6 +473,22 @@ export async function runAutoFixExecutor(
     tool_timings: toolTimings,
     timestamp: new Date().toISOString(),
   };
+
+  // Hand off the exact successful candidate before repinning. If the parent
+  // is interrupted before it commits the fold, replay can use the same
+  // proven bytes without depending on formatter availability or a rerun.
+  if (journalFile && executedTools.length > 0 && failedTools.length === 0 && unavailableProposals.length === 0) {
+    await writeJsonFile(journalFile.path, {
+      ...journalFile.journal,
+      candidate: { fingerprint: formatterFingerprint(before, after, excludedTargets), result: resultsArtifact },
+    });
+  }
+
+  // Reconcile the pin even when every formatter failed. A frozen source also
+  // requires the caller's live repository identity; restoration preserves audited bytes.
+  if ((executedTools.length > 0 || failedTools.length > 0) && options.artifactsDir !== undefined) {
+    await repinRunSnapshot(options.artifactsDir, options.repositoryRoot ?? root);
+  }
 
   let progressDetail: string;
   if (executedTools.length === 0 && failedTools.length === 0) {

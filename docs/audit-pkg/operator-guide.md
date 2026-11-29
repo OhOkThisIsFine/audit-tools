@@ -265,6 +265,16 @@ The machine contracts are authoritative:
 Their Markdown reports are renders. Run `audit-code validate` after manual
 artifact recovery and before treating an interrupted audit as complete.
 
+The `.audit-tools-visibility` file is an artifact-retention declaration, not a
+hosting or access setting. When generating the managed ignore rules, `track`
+(alias `private`) keeps the generated reports and machine deliverables eligible
+for Git tracking while ignoring most working artifacts. `ignore` (alias
+`public`) ignores the runtime tree, including deliverables. An explicit
+visibility override or `AUDIT_TOOLS_REPO_VISIBILITY` takes precedence over the
+file. Editing the declaration alone does not change the hosting platform,
+rewrite existing ignore rules, or untrack files already in Git. Check the
+checkout's effective ignore rules before adding generated files.
+
 ## Windows notes
 
 Run the wrapper from the repository root when possible. Runtime validation

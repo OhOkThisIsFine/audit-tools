@@ -4,6 +4,7 @@ import { QuestionAuditFindingsReportSchema } from "../../shared/types/questionRe
 import { analyzerCalibrationRequest, currentAnalyzerCalibration, CODEBASE_MEMORY, type AnalyzerCalibrationRequest } from "../orchestrator/analyzerCalibration.js";
 import { analyzerRuntimeOverrides, analyzerSelectionRequest, currentAnalyzerSelection, type AnalyzerSelectionRequest } from "../orchestrator/analyzerSelection.js";
 import { nextStepCommand } from "./prompts.js";
+import { autoFixSkippedWithoutGrant } from "../orchestrator/autoFixExecutor.js";
 import { assertNoPendingFoldReceipt, hasPendingFoldReceipt } from "../io/foldReceiptPath.js";
 import { assertQualifiedReviewObligation, assertQualifiedReviewStillCurrent, deriveQuestionCycleUnlocked } from "./questionReviewCycle.js";
 import { publishAuditEvidenceGraph, publishAuditQuestionWorkload } from "./dispatch/hostHandoff.js";
@@ -3338,7 +3339,10 @@ async function runDeterministicFold(
         : await updateRunConsentUnlocked(params.root, params.artifactsDir, {}, params.autoFix?.enabled, params.autoFix?.dryRun);
       if (params.externalAcquisition?.enabled) applyRunConsent(params.externalAcquisition, consent);
       params.autoFix = { enabled: consent.auto_fix, dryRun: consent.dry_run };
-      if (consent.auto_fix && !previousConsent.auto_fix && !consent.dry_run) {
+      // Consent is written before the fold. Reconcile against its current
+      // value even when an interruption already persisted the grant.
+      if (consent.auto_fix && !consent.dry_run && startBundle.audit_state?.status !== "complete" &&
+          !startBundle.review_tooling_qualification && autoFixSkippedWithoutGrant(startBundle.auto_fixes_applied)) {
         delete startBundle.auto_fixes_applied;
       }
       ctx.currentBundleRef.value = startBundle;

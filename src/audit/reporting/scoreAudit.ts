@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/score-audit-command.test.ts
+// sites-pinned: tests/score-audit-baseline.test.mjs
 /**
  * A-2 — the deterministic finding-quality oracle (`score-audit`).
  *
@@ -285,7 +285,7 @@ export function scoreAudit(
  */
 export function hallucinationRegressed(
   current: Scorecard,
-  baseline: Scorecard | null | undefined,
+  baseline: Pick<Scorecard, "hallucination_rate"> | null | undefined,
   epsilon = 1e-9,
 ): boolean {
   if (!baseline) return false;

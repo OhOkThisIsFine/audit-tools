@@ -1,5 +1,6 @@
-// sites-pinned: tests/audit/score-audit-command.test.ts
+// sites-pinned: tests/score-audit-baseline.test.mjs
 import { join } from "node:path";
+import { z } from "zod";
 import {
   readJsonFile,
   writeJsonFile,
@@ -13,9 +14,14 @@ import {
   renderScorecardMarkdown,
   CorpusLabelsSchema,
   type CorpusLabels,
-  type Scorecard,
 } from "../reporting/scoreAudit.js";
 import { getArtifactsDir, getFlag } from "./args.js";
+
+// The gate consumes only this field. Ignore the reporting fields so scorecards
+// with different ancillary data remain usable as baselines.
+const BaselineScorecardSchema = z.object({
+  hallucination_rate: z.number().min(0).max(1).nullable(),
+});
 
 /**
  * `score-audit` — emit the deterministic finding-quality scorecard for a fresh
@@ -82,10 +88,14 @@ export async function cmdScoreAudit(argv: string[]): Promise<void> {
     return;
   }
 
-  let baseline: Scorecard | null = null;
+  let baseline: z.infer<typeof BaselineScorecardSchema> | null = null;
   if (baselinePath) {
     try {
-      baseline = await readJsonFile<Scorecard>(baselinePath);
+      const parsed = BaselineScorecardSchema.safeParse(await readJsonFile<unknown>(baselinePath));
+      if (!parsed.success) {
+        throw new Error("Expected a scorecard with hallucination_rate between 0 and 1, or null for no findings.");
+      }
+      baseline = parsed.data;
     } catch (error) {
       console.error(
         `Could not read baseline scorecard at ${baselinePath}: ${(error as Error).message}`,

@@ -147,6 +147,5 @@ export async function runIntakeExecutor(
     },
     artifacts_written: artifactsWritten,
     progress_summary: progressSummary,
-    scope_summary: scopeSummary,
   };
 }

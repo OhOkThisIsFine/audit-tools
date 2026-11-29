@@ -313,6 +313,16 @@ npm test        # build + test
 Missing `node_modules` makes `audit-tools/shared` resolve a stale `dist/`, producing
 misleading "no exported member" type errors, so install before build/check/test.
 
+The tracked `.githooks/` files are not active merely because they are in the
+checkout. From the checkout you will operate on, use
+`git config --show-origin --show-scope --get core.hooksPath` and
+`git rev-parse --path-format=absolute --git-path hooks` to check the setting and
+the resolved hooks directory without changing either. When Git uses
+`.githooks/`, the commit, merge-commit and applypatch hooks route to the same
+commit gate with their event name. The pre-push wrapper delegates only to an
+executable `hooks/pre-push` in the common Git directory, forwarding arguments
+and stdin; without a delegate it exits successfully.
+
 The published package carries the consumer-facing guides only:
 
 - [Product overview](docs/audit-pkg/product.md)

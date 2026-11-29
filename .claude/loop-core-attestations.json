@@ -342,34 +342,6 @@
         "src/audit/systemic/secondOrderAdversaryPrompt.ts": "3b07ac537f0b99be0b881724a2426e34e26a2d2b"
       }
     },
-    "392554939aa89e3b": {
-      "reviewed_by": "a2b9be05ae07da55c-opus-round3",
-      "attester_class": "agent",
-      "checked": "Three independent report-only Opus review rounds of the frozen-snapshot change (runSnapshot.ts, the source-root split through the fold, step, handoff, fan-out, review and intake paths, auto-fix write-back, snapshot removal at promotion and cleanup). Round 1: 12 findings (synthetic HEAD class) reworked; round 2: 12 fixed; round 3: 6 fixed, each verified against source and pinned by a red-green regression test. Full suite green on this staged tree.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "ea65394828b35b46b12cfbdf36cfb348a879cb3b",
-        "ran_at": "2026-10-09T02:05:53.617Z"
-      },
-      "attested_at": "2026-10-09T02:06:07.660Z",
-      "vouches": {
-        ".claude/hooks/loop-core-patterns.mjs": "6ce8110b014840df0fcb78be366695540e2a4571",
-        "src/audit/cli/conceptualDispatch.ts": "aa28f661bfb189be5ff208294cc1990a3cf22e13",
-        "src/audit/cli/dispatch/hostHandoff.ts": "5bb93ac8aa66e47393e81d6c3e508ed3f7dbcc6e",
-        "src/audit/cli/fanoutLanes.ts": "c1b05362d8e4140ee65749fc052052c3ca11da2f",
-        "src/audit/cli/nextStepCommand.ts": "e20618dd60e63d46452bcc2c3ce478641b327946",
-        "src/audit/cli/nextStepHelpers.ts": "eba3563a0c46b3bae61372ebf0b3fb3f3c6de8c9",
-        "src/audit/cli/semanticReviewStep.ts": "b72d399ee66b2c53dc1e16879d450620d1801bde",
-        "src/audit/io/runSnapshot.ts": "eaf0ba372e2ecc7f9ad6a3459611bbd0c985a374",
-        "src/audit/orchestrator/advanceTypes.ts": "2f455d82178e8c3fc663c384bc00d2a4ee243afe",
-        "src/audit/orchestrator/autoFixExecutor.ts": "8a1a6bc6ba269a18772edf1058d1fddcf2b8c6e7",
-        "src/audit/orchestrator/executorRunners.ts": "f26c7d132139d95a3452540350a5f71068c572ed",
-        "src/audit/orchestrator/intakeExecutors.ts": "1fad5f05f01f2ed434d20a1be96b85357d841d3c",
-        "src/shared/loopCorePaths.ts": "8c4ad34e56d2eaaf4c5621cf38bc7c7cf89c6898"
-      }
-    },
     "3ac795cb6300b0c0": {
       "reviewed_by": "Independent audit reviewers and integration reviewer (agents)",
       "attester_class": "agent",
@@ -760,20 +732,28 @@
         "src/shared/submission/hostResultOutcomes.ts": "08565ade8332eb3d2c1551a4e65f3fb3b47e9773"
       }
     },
-    "ad938761f1a24d50": {
-      "reviewed_by": "claude-opus-5-5 session; field deletion checked by repo-wide grep and the closeout auditor",
+    "ada1fcbe3ebf166f": {
+      "reviewed_by": "self05724_outside",
       "attester_class": "agent",
-      "checked": "Deleted four ExecutorRunResult fields (log_entries, LogEntry, step_duration_ms, degraded). Repo-wide grep over src, tests, scripts, schemas, spec and docs found no producer or reader outside the type file and two type-only tests; the independent closeout auditor confirmed no src reader. Full suite green on the staged tree.",
+      "checked": "Independent source review of formatter retry ownership, wrapper exit and score baselines, scoped audit prompt and exact routine routing, active artifact validation and partial bundle behavior, retained commit-gate reader and persisted scope handoff. The full 115-case contract suite passed on this staged tree with six Windows workers.",
       "verdict": "clear",
       "override": null,
       "tests_ran": {
         "scope": "full-suite",
-        "tree": "2b92a41ee294d8c9fa4414c6209c3dc919830478",
-        "ran_at": "2026-11-16T19:36:59.412Z"
+        "tree": "16a24eaec4245e6bbe1ece5422d909dda0d6abeb",
+        "ran_at": "2026-11-29T02:08:31.833Z"
       },
-      "attested_at": "2026-11-16T19:37:04.712Z",
+      "attested_at": "2026-11-29T02:08:39.514Z",
       "vouches": {
-        "src/audit/orchestrator/executorResult.ts": "2082605a09b679e19969b924107ec7e5b5c91dc4"
+        "src/audit/cli/dispatch/hostHandoff.ts": "ba14e2c56581db9bef47748a0adc712b652898fb",
+        "src/audit/cli/nextStepHelpers.ts": "52e20868183403498fbb5938f5a04f5fe6e4efb3",
+        "src/audit/orchestrator/advanceTypes.ts": "62b153312cefd157c637be18f6226cdd3208d727",
+        "src/audit/orchestrator/autoFixExecutor.ts": "e98973f60d089e07742361e1091e11139f597763",
+        "src/audit/orchestrator/executorResult.ts": "068666c92f31ad49161ec8ea2431df8721432497",
+        "src/audit/orchestrator/executors.ts": "2c64574ecb537d9c27c4c7c2d0882d4618d7e438",
+        "src/audit/orchestrator/fullFileReview.ts": "eaecae72ee7b0713b317e398f97cbbd75b362f92",
+        "src/audit/orchestrator/intakeExecutors.ts": "f6b13e80302b47583bb546460dab505efd938809",
+        "src/audit/orchestrator/questionPlanning.ts": "820d1cbf680e5af68752a5f203ebcc0131545639"
       }
     },
     "c2fa0250dd9f5ee5": {
@@ -1145,7 +1125,7 @@
       "review": "05f8b80e6a4a4b67"
     },
     "src/audit/cli/dispatch/hostHandoff.ts": {
-      "review": "25937b59112c3661"
+      "review": "ada1fcbe3ebf166f"
     },
     "src/audit/cli/dispatch/questionReviewAcceptance.ts": {
       "review": "05f8b80e6a4a4b67"
@@ -1166,7 +1146,7 @@
       "review": "004f203675a609b6"
     },
     "src/audit/cli/nextStepHelpers.ts": {
-      "review": "004f203675a609b6"
+      "review": "ada1fcbe3ebf166f"
     },
     "src/audit/cli/prompts.ts": {
       "review": "a712756e4b77a26a"
@@ -1196,7 +1176,7 @@
       "review": "74f5fdb4c95e9366"
     },
     "src/audit/orchestrator/advanceTypes.ts": {
-      "review": "004f203675a609b6"
+      "review": "ada1fcbe3ebf166f"
     },
     "src/audit/orchestrator/analyzerCalibration.ts": {
       "review": "25937b59112c3661"
@@ -1211,7 +1191,7 @@
       "review": "aca87556da5ba611"
     },
     "src/audit/orchestrator/autoFixExecutor.ts": {
-      "review": "004f203675a609b6"
+      "review": "ada1fcbe3ebf166f"
     },
     "src/audit/orchestrator/charterClarificationExecutor.ts": {
       "review": "f20b857654eebefb"
@@ -1262,19 +1242,19 @@
       "review": "74f5fdb4c95e9366"
     },
     "src/audit/orchestrator/executorResult.ts": {
-      "review": "ad938761f1a24d50"
+      "review": "ada1fcbe3ebf166f"
     },
     "src/audit/orchestrator/executorRunners.ts": {
       "review": "a712756e4b77a26a"
     },
     "src/audit/orchestrator/executors.ts": {
-      "review": "004f203675a609b6"
+      "review": "ada1fcbe3ebf166f"
     },
     "src/audit/orchestrator/fileIntegrity.ts": {
       "review": "42e42270e8c264c9"
     },
     "src/audit/orchestrator/fullFileReview.ts": {
-      "review": "a712756e4b77a26a"
+      "review": "ada1fcbe3ebf166f"
     },
     "src/audit/orchestrator/gitHistoryBaseline.ts": {
       "baseline": "7b79934e86baf378"
@@ -1292,7 +1272,7 @@
       "review": "05f8b80e6a4a4b67"
     },
     "src/audit/orchestrator/intakeExecutors.ts": {
-      "review": "392554939aa89e3b"
+      "review": "ada1fcbe3ebf166f"
     },
     "src/audit/orchestrator/intentCheckpointExecutor.ts": {
       "review": "d9e2661ac6e501dd"
@@ -1334,7 +1314,7 @@
       "review": "e36223304299f9c6"
     },
     "src/audit/orchestrator/questionPlanning.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "ada1fcbe3ebf166f"
     },
     "src/audit/orchestrator/requeueUtils.ts": {
       "review": "aca87556da5ba611"

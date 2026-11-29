@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/functional-preflight.test.ts
+// sites-pinned: tests/audit-argv-contract.test.mjs
 /** Declared beside each CLI route; parsing and help share the same supported surface. */
 export interface AuditArgumentContract {
   values?: readonly string[];

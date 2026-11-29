@@ -327,3 +327,30 @@ test("shared entrypoints retain distinct flow evidence and explicitly chosen len
   assert.deepEqual(idsFor(calendar),["calendar","explicit"]);
   assert.deepEqual(idsFor(mail),["mail"]);
 });
+
+test("a file-level call does not attach an exact metric to an unrelated entry operation", async () => {
+  const { buildReviewQuestionPlan } = await load("audit/orchestrator/questionPlanning.js");
+  const paths = ["src/entry.js", "src/helpers.js"];
+  const hash = "8".repeat(64);
+  const bundle = {
+    scope: { mode: "full" },
+    intent_checkpoint: { lens_selection: { include: ["architecture"] } },
+    repo_manifest: { files: paths.map(path => ({ path, hash })) },
+    file_disposition: { files: paths.map(path => ({ path, status: "included" })) },
+    surface_manifest: { surfaces: [{ id: "entry", kind: "interface", entrypoint: "src/entry.js", exposure: "local" }] },
+    critical_flows: { flows: [{ id: "entry-flow", name: "Entry workflow", entrypoints: ["src/entry.js:2-6"], paths, concerns: [] }] },
+    graph_bundle: { graphs: { calls: [{ from: paths[0], to: paths[1], kind: "ts-call" }] } },
+    design_assessment: { findings: [{
+      id: "helper-complexity", title: "High complexity: src/helpers.js", lens: "architecture",
+      category: "complexity_hotspot", summary: "Complex routine separate from other functions in the file.",
+      affected_files: [{ path: paths[1], line_start: 30, line_end: 41 }],
+    }] },
+  };
+  const plan = buildReviewQuestionPlan(bundle, { snapshotId: "s1" });
+  const metric = plan.questions.find(q => q.requested_parts.some(part => part.part_id === "design-lead:helper-complexity"));
+  assert.ok(metric);
+  assert.match(metric.expected_outcome, /High complexity: src\/helpers\.js/);
+  assert.match(metric.expected_outcome, /file-level edge is not proof/);
+  assert.doesNotMatch(metric.expected_outcome, /Entry workflow/);
+  assert.deepEqual(metric.source_dependencies.filter(dep => dep.kind === "source").map(dep => dep.key), [paths[1]]);
+});

@@ -163,7 +163,7 @@ export const EXECUTOR_REGISTRY: ExecutorDefinition[] = [
         artifact: "scope_summary.json",
         role: "side_channel",
         note:
-          "host-facing scope digest; the in-process channel is ExecutorRunResult.scope_summary, so it is deliberately outside ARTIFACT_DEFINITIONS and the staleness DAG",
+          "host-facing scope digest read by the step prompt renderer; deliberately outside ARTIFACT_DEFINITIONS and the staleness DAG",
       },
     ],
   },

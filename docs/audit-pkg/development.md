@@ -38,7 +38,7 @@ workflow semantics.
 ## Architecture
 
 The system separates deterministic extraction from bounded LLM judgment: intake, analysis artifacts,
-task planning, provider-neutral host workloads, strict result ingestion, and synthesis into
+question planning, provider-neutral host workloads, strict result ingestion, and synthesis into
 `audit-report.md`. Backend/model selection, concurrency, retries, and transport belong to the host and
 are not audit-tools configuration.
 
@@ -51,10 +51,18 @@ Portability rules:
 
 - tool-specific collectors write tool-agnostic JSON
 - prompts consume artifacts and bounded source context
-- review work is attributable to files, lenses, passes, and tasks
+- review answers bind to an issued assignment, question, revision, and frozen snapshot
 - coverage gaps are machine-detectable
 
-`AuditTask` is the coverage identity; `AuditResult[]` is the ingestion contract.
+For the live path, see [Current question review](contracts.md#current-question-review).
+`audit-code next-step` issues question assignments; `audit-code submit --work-item <id> --from <file>`
+accepts a bound answer. In code, start at `deriveQuestionCycleUnlocked` in
+`src/audit/cli/questionReviewCycle.ts` for current answers and coverage, and
+`submitWorkItemResult` in `src/audit/cli/submitCommand.ts` for intake.
+
+`AuditTask` and `AuditResult[]` describe the older per-file path. See the
+[legacy ingestion reference](contracts.md#legacy-ingestion-reference) when working
+with those artifacts, not when answering a current question.
 
 ## Adding language analyzers
 
