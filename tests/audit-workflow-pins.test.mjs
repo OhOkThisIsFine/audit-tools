@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -404,14 +404,15 @@ test("next-step priority selects an actionable obligation with exactly one regis
   assert.equal(complete.selected_executor, null);
 });
 
-test("systemic waves consume a frozen evidence agenda independently of side findings", async () => {
+test("systemic waves consume a frozen evidence agenda independently of side findings", async (t) => {
   const { runSystemicChallengeExecutor: run, systemicChallengeSchemaForBundle: schema,
     systemicReviewInputRevision: revision } = await import("../dist/audit/orchestrator/systemicChallengeExecutor.js");
-  const { systemicChallengeLane } = await import("../dist/audit/cli/laneSubmissions.js");
-  const { renderSecondOrderAdversaryPrompt: render } = await import("../dist/audit/systemic/secondOrderAdversaryPrompt.js");
+  const { systemicChallengeLane, AUDIT_GATE_SUBMISSION_SCOPE } = await import("../dist/audit/cli/laneSubmissions.js");
+  const { materializeFanoutLanes } = await import("../dist/audit/cli/fanoutLanes.js");
+  const { renderSecondOrderAdversaryPrompt: render, systemicEvidencePaths, systemicLaneContext } = await import("../dist/audit/systemic/secondOrderAdversaryPrompt.js");
   const prompt = bundle => render({
     round: bundle.systemic_challenge.rounds.length + 1, metrics: bundle.systemic_challenge.metrics,
-    bundle, submissionPath: "bound.json", evidencePaths: [],
+    bundle, submissionPath: "bound.json", evidencePaths: systemicEvidencePaths(bundle, "artifacts"),
   });
   const example = bundle => JSON.parse(prompt(bundle).match(/```json\r?\n([\s\S]*?)\r?\n```/)[1]);
   const policy = asCheckpoint(confirmedAt);
@@ -430,6 +431,16 @@ test("systemic waves consume a frozen evidence agenda independently of side find
   assert.equal(schema(bundle).safeParse(example(bundle)).success, true);
   assert.equal(schema(bundle).safeParse({ findings: [] }).success, false);
   assert.equal(schema(bundle).safeParse({ ...opening, agenda: [...agenda, agenda[0]] }).success, false);
+  const withAdjudication = { ...bundle, conceptual_review_adjudication: {
+    round_id: "conceptual-round",
+    contributors: [{ contributor_id: "minimalist", role: "perspective", result_path: "perspective.json" }],
+    candidate_dispositions: [{ rationale: "full candidate rationale visible from the reference" }],
+    final_finding_shares: [],
+    candidate_disposition_breakdown: { unsupported: 1 },
+  }};
+  assert.match(prompt(withAdjudication), /conceptual_review_adjudication\.json/);
+  assert.match(prompt(withAdjudication), /"unsupported": 1/);
+  assert.doesNotMatch(prompt(withAdjudication), /full candidate rationale/);
   const original = bundle;
   bundle = run(bundle, opening, "discovery-hash").updated;
   assert.deepEqual(run(bundle, opening, "discovery-hash").updated.systemic_challenge, bundle.systemic_challenge);
@@ -443,7 +454,50 @@ test("systemic waves consume a frozen evidence agenda independently of side find
     assert.equal(decision.active_check_id, `check-${i}`);
     assert.doesNotMatch(prompt(bundle), /Build the decision agenda/);
     assert.equal(schema(bundle).safeParse(example(bundle)).success, true);
-    if (i > 0) assert.match(prompt(bundle), new RegExp(`"focus": "Check whether caller ${i} owns persistence`));
+    assert.match(prompt(bundle), /Earlier evidence is in the bound Frozen decision register/);
+    if (i > 0) {
+      assert.match(prompt(bundle), new RegExp(`"focus": "Check whether caller ${i} owns persistence`));
+      assert.ok(prompt(bundle).includes(decision.history.at(-1).evidence[0]));
+    }
+    if (i > 1) {
+      const old = decision.history[0];
+      assert.ok(prompt(bundle).includes(old.conclusion), "keep the rationale for settled checks");
+      assert.ok(!prompt(bundle).includes(old.evidence[0]), "do not replay their underlying evidence");
+      const changed = structuredClone(bundle);
+      changed.systemic_challenge.decisions[0].history[0].evidence = ["changed on-demand evidence"];
+      assert.equal(prompt(bundle), prompt(changed));
+      assert.notEqual(revision(bundle), revision(changed), "lookup evidence still binds the pending review");
+      const [context] = systemicLaneContext(bundle);
+      assert.equal(context.filename, "systemic-decisions.json");
+      assert.deepEqual(JSON.parse(context.text).decisions[0].history[0], old);
+      assert.notEqual(context.text, systemicLaneContext(changed)[0].text);
+      changed.systemic_challenge = { ...bundle.systemic_challenge, generated_at: "later stamp" };
+      assert.equal(context.text, systemicLaneContext(changed)[0].text);
+      assert.equal(revision(bundle), revision(changed), "a fresh timestamp does not invalidate the round");
+      if (i === 2) {
+        const root = await mkdtemp(join(tmpdir(), "audit-systemic-history-"));
+        t.after(() => rm(root, { recursive: true, force: true }));
+        const artifactsDir = join(root, "audit");
+        const lane = systemicChallengeLane(bundle.systemic_challenge.rounds);
+        const fanout = await materializeFanoutLanes({
+          artifactsDir, sourceRoot: root, runId: AUDIT_GATE_SUBMISSION_SCOPE, roundId: lane,
+          lanes: [{
+            id: lane, label: "systemic", promptFilename: "systemic.md", promptText: prompt(bundle),
+            semanticInputRevision: revision(bundle), generatedContext: systemicLaneContext(bundle),
+            contextPaths: systemicEvidencePaths(bundle, artifactsDir),
+          }],
+        });
+        const [lookup] = fanout.lanes[0].generatedContextPaths;
+        const [bound] = (await readAuditReviewBinding(artifactsDir, lane)).inputs;
+        assert.equal(lookup, bound.path);
+        assert.ok(fanout.readPaths.includes(lookup));
+        assert.equal(await readFile(lookup, "utf8"), context.text);
+        assert.ok((await readFile(fanout.lanes[0].promptPath, "utf8")).includes(bound.sha256));
+        await chmod(lookup, 0o644);
+        await writeFile(lookup, "changed evidence outside the binding");
+        assert.equal(await readAuditReviewBinding(artifactsDir, lane), undefined);
+      }
+    }
     const final = i === checks.length - 1;
     const answer = { decision_id: "share-planner", check_id: `check-${i}`,
       outcome: final ? "decided" : "narrowed",

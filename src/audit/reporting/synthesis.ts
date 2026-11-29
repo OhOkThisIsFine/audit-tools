@@ -1180,6 +1180,32 @@ function indexQuestionHistory<T>(rows: readonly T[], questionIdOf: (row: T) => s
   return index;
 }
 
+/** Both the report and its narrative brief show the same current, supported options. */
+export function supportedDesignOpportunities(review: QuestionReviewReport) {
+  const questions = new Map(review.questions.map(row => [row.question_id, row]));
+  const evidence = new Map(review.evidence.map(row => [row.evidence_id, row]));
+  const opportunityIds = new Set(review.accepted.flatMap(({ submission, dependency_bindings }) => {
+    const row = questions.get(submission.question_id);
+    if (!dependency_bindings.length || !row || row.plan_status === "blocked" || row.plan_status === "deferred" ||
+        row.state === "conflicted" ||
+        row.revision_id !== submission.revision_id || !row.accepted_answer_ids.includes(submission.submission_id)) return [];
+    const findingCounts = countBy(submission.answer.findings, claim => claim.finding_id);
+    return submission.answer.findings.filter(claim => claim.kind === "design_opportunity" && claim.source_refs.length > 0 &&
+      claim.question_id === submission.question_id && claim.revision_id === submission.revision_id &&
+      findingCounts[claim.finding_id] === 1 &&
+      submission.answer.parts.some(part => part.outcome === "findings" &&
+        row.parts.some(projected => projected.part_id === part.part_id && projected.state === "findings" &&
+          projected.accepted_answer_ids.includes(submission.submission_id)) &&
+        questionPartHasSupport(submission.answer, part, evidence, claim.observation_ids ?? [])))
+      .map(claim => canonicalQuestionFindingId([questionClaimKey(submission.submission_id, claim.finding_id)]));
+  }));
+  return review.findings.filter(group => opportunityIds.has(group.canonical_finding_id) &&
+    group.kind === "design_opportunity" && !group.actionable).sort((a, b) =>
+    severityRank(b.sources[0]!.severity) - severityRank(a.sources[0]!.severity) ||
+    confidenceRank(b.sources[0]!.confidence) - confidenceRank(a.sources[0]!.confidence) ||
+    compareCodeUnits(a.canonical_finding_id, b.canonical_finding_id));
+}
+
 function renderQuestionReport(report: RenderableAuditReport, review: QuestionReviewReport, options: RenderAuditReportOptions): string {
   const reflections = options.reflections ?? [];
   const lines = [
@@ -1253,26 +1279,7 @@ function renderQuestionReport(report: RenderableAuditReport, review: QuestionRev
   }
   const questions = new Map(review.questions.map(row => [row.question_id, row]));
   const evidence = new Map(review.evidence.map(row => [row.evidence_id, row]));
-  const opportunityIds = new Set(review.accepted.flatMap(({ submission, dependency_bindings }) => {
-    const row = questions.get(submission.question_id);
-    if (!dependency_bindings.length || !row || row.plan_status === "blocked" || row.plan_status === "deferred" ||
-        row.state === "conflicted" ||
-        row.revision_id !== submission.revision_id || !row.accepted_answer_ids.includes(submission.submission_id)) return [];
-    const findingCounts = countBy(submission.answer.findings, claim => claim.finding_id);
-    return submission.answer.findings.filter(claim => claim.kind === "design_opportunity" && claim.source_refs.length > 0 &&
-      claim.question_id === submission.question_id && claim.revision_id === submission.revision_id &&
-      findingCounts[claim.finding_id] === 1 &&
-      submission.answer.parts.some(part => part.outcome === "findings" &&
-        row.parts.some(projected => projected.part_id === part.part_id && projected.state === "findings" &&
-          projected.accepted_answer_ids.includes(submission.submission_id)) &&
-        questionPartHasSupport(submission.answer, part, evidence, claim.observation_ids ?? [])))
-      .map(claim => canonicalQuestionFindingId([questionClaimKey(submission.submission_id, claim.finding_id)]));
-  }));
-  const opportunities = review.findings.filter(group => opportunityIds.has(group.canonical_finding_id) &&
-    group.kind === "design_opportunity" && !group.actionable).sort((a, b) =>
-    severityRank(b.sources[0]!.severity) - severityRank(a.sources[0]!.severity) ||
-    confidenceRank(b.sources[0]!.confidence) - confidenceRank(a.sources[0]!.confidence) ||
-    compareCodeUnits(a.canonical_finding_id, b.canonical_finding_id));
+  const opportunities = supportedDesignOpportunities(review);
   if (opportunities.length) {
     lines.push("", "## Supported design opportunities", "",
       "These evidence-supported improvements are prioritized separately from confirmed defects. Weigh their tradeoffs and decide which to pursue; listing one does not approve implementation.", "");

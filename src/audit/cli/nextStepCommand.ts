@@ -88,7 +88,7 @@ import { renderCharterFidelityPrompt } from "./charterFidelityPrompt.js";
 import { buildCharterFidelityPacket } from "../orchestrator/charterFidelityPacket.js";
 import { renderCharterClarificationPrompt } from "./charterClarificationPrompt.js";
 import {
-  adversaryFileMapContext,
+  systemicLaneContext,
   systemicEvidencePaths,
   renderSecondOrderAdversaryPrompt,
 } from "../systemic/secondOrderAdversaryPrompt.js";
@@ -1301,6 +1301,7 @@ const emitSystemicChallenge = emissionRow<"systemic_challenge">(
     const submissionPath = laneSubmissionPath(artifactsDir, lane);
     const metrics = aggregateMetricsDigest(result.bundle);
     const evidencePaths = systemicEvidencePaths(result.bundle, artifactsDir);
+    const isDecisionWave = result.bundle.systemic_challenge?.decisions !== undefined;
     const adversaryPrompt = renderSecondOrderAdversaryPrompt({
       round: (result.bundle.systemic_challenge?.rounds.length ?? 0) + 1,
       metrics,
@@ -1322,9 +1323,8 @@ const emitSystemicChallenge = emissionRow<"systemic_challenge">(
           fileCount: result.bundle.repo_manifest?.files.length ?? 0,
           ...SEMANTIC_REVIEW_DEMAND,
           contextPaths: evidencePaths,
-          generatedContext: adversaryFileMapContext(result.bundle).contextFiles,
-          label: result.bundle.systemic_challenge?.decisions
-            ? "Independent systemic decision checks" : "Independent systemic design discovery",
+          generatedContext: systemicLaneContext(result.bundle),
+          label: isDecisionWave ? "Independent systemic decision checks" : "Independent systemic design discovery",
           promptFilename: "systemic-challenge-prompt.md",
           promptText: adversaryPrompt,
         },

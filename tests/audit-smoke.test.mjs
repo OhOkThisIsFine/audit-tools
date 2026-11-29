@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 test("saved question replies resume through fresh CLI invocations and both audit reports agree on completion", async t => {
@@ -115,6 +115,22 @@ test("saved question replies resume through fresh CLI invocations and both audit
       assert.deepEqual(custom[0].binding.assignment.suggested_sources[0], {
         path:"src/value.ts",start_line:1,end_line:1,
       });
+      const issued = custom[0].binding;
+      const [packet] = (await cli("prepare-review", "--work-items", issued.assignment.assignment_id,
+        "--workload-sha256", basename(dirname(step.artifact_paths.host_workload)))).outcomes;
+      assert.equal(packet.status, "ready");
+      const packetText = await readFile(packet.packet.prompt_path, "utf8");
+      const envelope = JSON.parse(packetText.slice(packetText.indexOf("\n{") + 1));
+      assert.deepEqual(
+        [envelope.question_id, envelope.revision_id, envelope.snapshot_id, envelope.assignment_id],
+        [issued.question.question_id, issued.question.revision_id, issued.question.snapshot_id, issued.assignment.assignment_id],
+      );
+      assert.deepEqual(envelope.requested_parts, issued.question.requested_parts);
+      assert.deepEqual(envelope.suggested_sources, issued.assignment.suggested_sources);
+      assert.deepEqual(envelope.authorized_scope, issued.assignment.authorized_scope);
+      assert.equal(envelope.source_index, packet.packet.read_paths.source_index);
+      assert.equal(envelope.result_path, join(root, custom[0].result_path).replaceAll(sep, "/"));
+      assert.doesNotMatch(packetText, /"(?:binding|dependencies|source_dependencies|evidence_dependencies|available_evidence_ids|inventory_item_ids)":/);
       const answerFor = ({binding:{question,assignment}},i) => {
         const sources = assignment.suggested_sources.map(ref=>({start_line:1,...ref}));
         return {

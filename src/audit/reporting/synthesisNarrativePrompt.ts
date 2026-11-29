@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/synthesis-narrative-prompt.test.ts, tests/audit/reporting-invariants.test.ts
+// sites-pinned: tests/synthesis-narrative.test.mjs
 //
 // The narrative prompt is a LANE file: a reader opens this one file and writes
 // the narrative JSON back. Everything it needs to obey the prompt must either be
@@ -6,10 +6,68 @@
 // path is a parameter here rather than a bare filename in the prose.
 
 import type { AuditFindingsReport } from "audit-tools/shared";
-import { severityRank } from "audit-tools/shared";
+import { compareCodeUnits, countBy, severityRank } from "audit-tools/shared";
 import type { QuestionReviewReport } from "../../shared/types/questionReviewReport.js";
+import { supportedDesignOpportunities } from "./synthesis.js";
 
 const MAX_RENDERED_FINDINGS = 120;
+const MAX_COVERAGE_DETAILS = 6;
+const MAX_RENDERED_OPTIONS = 8;
+
+function brief(value: string): string {
+  const text = value.replace(/\s+/gu, " ").trim();
+  return text.length > 450 ? `${text.slice(0, 450)}… [abridged]` : text;
+}
+
+function renderLimitedRows<T>(
+  label: string, rows: readonly T[], limit: number, render: (row: T) => string,
+): string[] {
+  if (!rows.length) return [];
+  return [
+    `- ${label} (${rows.length}):`,
+    ...rows.slice(0, limit).map(row => `  - ${render(row)}`),
+    ...(rows.length > limit ? [`  - ${rows.length - limit} more; see full report if relevant.`] : []),
+  ];
+}
+
+function renderQuestionBrief(review: QuestionReviewReport): string[] {
+  const { file_coverage: files, questions } = review;
+  const counts = Object.entries(countBy(questions, question => question.state))
+    .sort(([left], [right]) => compareCodeUnits(left, right))
+    .map(([state, count]) => `${count} ${state}`);
+  const unresolved = questions.filter(question => question.state !== "clean" && question.state !== "findings");
+  const assignedInventory = new Set(questions.flatMap(question => question.inventory_item_ids));
+  const unmapped = review.inventory.filter(row => row.scope === "in_scope" && !assignedInventory.has(row.inventory_item_id));
+  const currentAnswers = new Set(questions.flatMap(question => question.accepted_answer_ids));
+  const limitations = [...new Set(review.accepted.flatMap(({ submission }) =>
+    currentAnswers.has(submission.submission_id) ? submission.limitations : []))];
+  const options = supportedDesignOpportunities(review);
+  return [
+    `- Question coverage: ${review.completion}; ${questions.length} planned${counts.length ? ` (${counts.join(", ")})` : ""}.`,
+    ...(files ? [
+      `- Current accepted source inspection: ${files.inspected_count}/${files.admitted_count} admitted files.`,
+      ...renderLimitedRows("Missing source inspections", files.gaps, MAX_COVERAGE_DETAILS, path => path),
+    ] : ["- Per-file accepted inspection counts were not recorded."]),
+    ...renderLimitedRows("Omitted scope", review.omissions, MAX_COVERAGE_DETAILS, row =>
+      `${row.surface_id}: ${brief(row.reason)}`),
+    ...renderLimitedRows("In-scope inventory without a review question", unmapped, MAX_COVERAGE_DETAILS,
+      row => row.inventory_item_id),
+    ...renderLimitedRows("Non-selected lenses", review.lens_decisions.filter(row => row.decision !== "selected"),
+      MAX_COVERAGE_DETAILS, row => `${row.lens} (${row.decision}): ${brief(row.reason)}`),
+    ...renderLimitedRows("Analyzer coverage gaps (separate from reviewer coverage)",
+      review.analyzer_coverage_gaps ?? [], MAX_COVERAGE_DETAILS, brief),
+    ...renderLimitedRows("Outstanding questions", unresolved, MAX_COVERAGE_DETAILS, row => {
+      const reason = row.plan_reason ?? row.parts.find(part => part.state !== "findings" && part.state !== "clean" &&
+        part.reasons.length)?.reasons[0];
+      return `${row.question_id} (${row.state}): ${brief(row.expected_outcome)}${reason ? ` Reason: ${brief(reason)}` : ""}`;
+    }),
+    ...renderLimitedRows("Limits noted by current answers (not independent runtime verification)", limitations, 3, brief),
+    ...renderLimitedRows("Supported design options (not confirmed defects)", options, MAX_RENDERED_OPTIONS, row => {
+      const source = row.sources[0]!;
+      return `${row.canonical_finding_id} (${source.source_refs[0]!.path}): ${brief(source.claim)} Effect/tradeoff: ${brief(source.consequence)} Next check: ${brief(source.next_step)}`;
+    }),
+  ];
+}
 
 function summarizeFinding(finding: AuditFindingsReport["findings"][number]): string {
   const files = finding.affected_files
@@ -65,7 +123,7 @@ export function renderSynthesisNarrativePrompt(
   const overflowNote =
     omitted.length > 0
       ? [
-          `  ... and ${omitted.length} more findings, every one at \`${omitted[0]!.severity}\` severity or below. Read the complete report at ${findingsPath} when a theme needs them.`,
+          `  ... and ${omitted.length} more findings, every one at \`${omitted[0]!.severity}\` severity or below. Check the full report if any omitted finding could change a theme or top risk.`,
         ]
       : [];
 
@@ -78,18 +136,19 @@ export function renderSynthesisNarrativePrompt(
   return [
     "# Synthesis narrative",
     "",
-    "A deterministic report was recorded; its coverage may be incomplete. Group only its findings into root-cause themes, write a short executive summary, and list the top risks. Reference every finding by its exact `id`. Do not restate unreviewed, stale, disputed, or inconclusive parts as clean.",
+    "Group only recorded findings into root-cause themes, write a short executive summary, and list the top risks. Use the exact `id` for each finding you cite. Do not restate unreviewed, stale, disputed, or inconclusive parts as clean.",
     "",
-    "Give consequential supported design opportunities (in the full question report) or `Design option:` entries (in the legacy findings list) a distinct mention in the executive summary when they matter; read the full report for these when there is question coverage or truncation. Preserve the choice, tradeoff, and next check. Do not count options as confirmed defects, promote them into top risks solely because they were proposed, or imply that a recommendation has been chosen for implementation.",
+    "Give consequential supported design opportunities below, or legacy `Design option:` entries, a distinct mention in the executive summary when they matter. Preserve the choice, tradeoff, and next check. Do not count options as confirmed defects, promote them into top risks solely because they were proposed, or imply that implementation was approved.",
+    `Start with this brief. Open ${findingsPath} only if an omitted or abridged detail, a citation, or a dependency could change the narrative. Look up the relevant section or item by ID rather than loading the entire report. Report material limits; never assume omitted information is clean.`,
     "",
     "## Summary",
     "",
     `- Findings: ${report.summary.finding_count}`,
     `- Work blocks: ${report.summary.work_block_count}`,
-    ...(report.question_review ? [
-      `- Question coverage: ${report.question_review.completion}`,
-      `- Read the scope, limitations, and outstanding questions in ${findingsPath} before summarizing the result.`,
-    ] : []),
+    `- Files reported audited: ${report.summary.audited_file_count}; excluded: ${report.summary.excluded_file_count}.`,
+    ...renderLimitedRows("Excluded paths", report.excluded_scope ?? [], MAX_COVERAGE_DETAILS,
+      row => `${row.path}: ${brief(row.reason)}`),
+    ...(report.question_review ? renderQuestionBrief(report.question_review) : []),
     "",
     "## Findings",
     "",

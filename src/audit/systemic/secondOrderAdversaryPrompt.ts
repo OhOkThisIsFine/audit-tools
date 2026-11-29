@@ -29,6 +29,7 @@ import {
   reviewFileMapContext,
   unitOwnership,
   type ReviewFileMapContext,
+  type ReviewFileMapContextFile,
   type ReviewFileMapScope,
   type ReviewFileMap,
 } from "./reviewFileMap.js";
@@ -126,15 +127,17 @@ export function adversaryFileMapContext(bundle: ArtifactBundle): ReviewFileMapCo
 }
 
 /**
- * The raw artifacts a systemic round is GRANTED as reference. Each is already
- * projected into the prompt (charter register, adjudication) or into the map
- * slices (the deterministic leads), so none is required reading.
+ * Discovery reference artifacts. Challenge waves instead carry the frozen
+ * decisions from the existing systemic register as generated read-only context.
  * `design_assessment.json` is deliberately absent: 445 KB in the 0.55.15 dogfood
  * run, nearly all metric leads, and every part a round needs is already in the
  * prompt (the banked contract/conceptual findings) or in the slices (the leads
  * on uncovered ground).
  */
 export function systemicEvidencePaths(bundle: ArtifactBundle, artifactsDir: string): string[] {
+  if (bundle.systemic_challenge?.decisions !== undefined) {
+    return [];
+  }
   return [
     ...(bundle.charter_register ? [join(artifactsDir, "charter_register.json")] : []),
     ...(bundle.conceptual_review_adjudication
@@ -144,6 +147,17 @@ export function systemicEvidencePaths(bundle: ArtifactBundle, artifactsDir: stri
       .filter((contributor) => contributor.role === "perspective")
       .map((contributor) => contributor.result_path) ?? []),
   ];
+}
+
+/** The same read-only, content-addressed lane context protocol as discovery's map. */
+export function systemicLaneContext(bundle: ArtifactBundle): readonly ReviewFileMapContextFile[] {
+  const decisions = bundle.systemic_challenge?.decisions;
+  if (decisions === undefined) return adversaryFileMapContext(bundle).contextFiles;
+  return [{
+    filename: "systemic-decisions.json",
+    label: "Frozen decision register: look up older evidence by decision id and history check_id.",
+    text: JSON.stringify({ decisions }, null, 2) + "\n",
+  }];
 }
 
 function renderPriorFindings(findings: readonly Finding[]): string[] {
@@ -236,13 +250,9 @@ function renderAdjudication(bundle: ArtifactBundle): string[] {
     "```json",
     JSON.stringify(
       {
-        contributors: adjudication.contributors.map((contributor) =>
-          contributor.role === "judge"
-            ? { ...contributor, result_path: undefined }
-            : contributor,
-        ),
-        candidate_dispositions: adjudication.candidate_dispositions,
-        final_finding_shares: adjudication.final_finding_shares,
+        contributors: adjudication.contributors.map(({ contributor_id, role, perspective }) => ({ contributor_id, role, perspective })),
+        candidate_count: adjudication.candidate_dispositions.length,
+        final_finding_count: adjudication.final_finding_shares.length,
         // The adversary's whole job is to challenge what the round produced, so
         // it must see the round's own outcome rates. A zero rejection rate over
         // every candidate is exactly the kind of too-good-to-be-true signal this
@@ -345,15 +355,17 @@ export function renderSecondOrderAdversaryPrompt(opts: {
     const pending = decisions.flatMap((decision) => {
       const check = decision.checks.find((candidate) => candidate.id === decision.active_check_id);
       if (!check) return [];
+      const latest = decision.history.at(-1);
       const consumed = new Set([...decision.history.map((answer) => answer.check_id), check.id]);
       return [{
         id: decision.id,
         question: decision.question,
         options: decision.options,
         initial_recommendation: decision.recommendation,
-        accepted_checks: decision.history,
+        settled_checks: decision.history.slice(0, -1).map(({ check_id, conclusion }) => ({ check_id, conclusion })),
+        latest_answer: latest && { check_id: latest.check_id, conclusion: latest.conclusion, evidence: latest.evidence },
         check,
-        focus: decision.history.at(-1)?.next_focus ?? check.claim,
+        focus: latest?.next_focus ?? check.claim,
         remaining_checks: decision.checks.filter((candidate) => !consumed.has(candidate.id)),
       }];
     });
@@ -367,6 +379,7 @@ export function renderSecondOrderAdversaryPrompt(opts: {
     return [
       "# Systemic design challenge: test the current recommendation",
       "Work independently of discovery and prior answers. Challenge the recommendation, not the wording. Do not run another whole-project search.",
+      "Earlier evidence is in the bound Frozen decision register listed under Read-only context files. Search by decision id and history check_id; read only the matching entry when its evidence bears on the active check. Do not rerun settled checks.",
       "For each pending decision, run only its selected check. Inspect the exact code or authoritative evidence, test the competing explanation, and say how the result changes the tradeoff.",
       "Use decided to recommend an option (including keeping the design) with concrete cost/benefit. Use narrowed only when new evidence settles something and an unused listed check could still change the decision; name that check and narrow its focus based on what you just learned. Use unresolved when a decision still depends on unavailable evidence or no remaining check would help. Name the missing evidence rather than retrying.",
       "A genuinely different alternative can change the recommendation on this decision, but cannot create new checks. Report useful side findings without extending the agenda. Keep their true lens, cite source symbols and affected paths, and include evidence. Do not file a speculative improvement as a verified finding.",
@@ -417,8 +430,8 @@ export function renderSecondOrderAdversaryPrompt(opts: {
     "## What this prompt already digests, and the reference artifacts behind it",
     "",
     "This prompt carries the evidence the round needs, pre-digested: the charter register's " +
-      "stated-purpose/goal/delta projection, the conceptual adjudication's contributors and " +
-      "dispositions, every banked finding, and the covered themes — all below — and the " +
+      "stated-purpose/goal/delta projection, the conceptual contributors and outcome counts, " +
+      "every banked finding, and the covered themes — all below — and the " +
       "deterministic leads on uncovered ground, inside the call-site map slices. Do NOT read the raw " +
       "artifacts whole. They are granted as REFERENCE: open one only to check a specific claim a " +
       "projection raises, and read only the part that claim needs." +
@@ -435,9 +448,12 @@ export function renderSecondOrderAdversaryPrompt(opts: {
     "Treat a triangulated purpose as a lead. Preserve disagreement, and inspect the full artifact when the projection raises a question:",
     ...renderCharterProjection(opts.bundle),
     "",
-    "## Conceptual contributors, dispositions, and attribution",
+    "## Conceptual contributors and outcomes",
     "",
     ...renderAdjudication(opts.bundle),
+    ...(opts.bundle.conceptual_review_adjudication
+      ? ["For specific dispositions or attribution, look up the contributor, candidate, or final finding ID in the adjudication reference."]
+      : []),
     "",
     "## Actual banked findings",
     "",

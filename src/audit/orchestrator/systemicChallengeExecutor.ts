@@ -98,6 +98,7 @@ export function systemicChallengeSchemaForBundle(bundle: ArtifactBundle): ZodTyp
 
 /** Pending review identity includes the actual carried evidence; it never resets loop history. */
 export function systemicReviewInputRevision(bundle: ArtifactBundle): string {
+  const register = bundle.systemic_challenge;
   return hashContent(stableStringify({
     premise: systemicPremiseToken(bundle),
     prompt: renderSecondOrderAdversaryPrompt({
@@ -107,9 +108,10 @@ export function systemicReviewInputRevision(bundle: ArtifactBundle): string {
       evidencePaths: [],
       bundle,
     }),
-    // The prompt carries only the map's summary; the map itself is a bound
-    // context file, so a rewired call site must re-stale the round here too.
-    fileMap: adversaryFileMapContext(bundle).contextFiles.map((file) => [file.filename, file.text]),
+    // Bind lookup evidence even when compacted out of the prompt.
+    reference: register?.decisions !== undefined
+      ? hashArtifactValue("systemic_challenge.json", register)
+      : adversaryFileMapContext(bundle).contextFiles.map((file) => [file.filename, file.text]),
   }));
 }
 

@@ -182,29 +182,24 @@
         "src/remediate/steps/nextStep.ts": "471875390431c27fa4361ca52b4a42169c8a782a"
       }
     },
-    "0279a0adf3e99489": {
-      "reviewed_by": "OpenAI Dot with independent review agents",
+    "050814608af33f5d": {
+      "reviewed_by": "dot-integrator",
       "attester_class": "agent",
-      "checked": "Independent reviews checked live consumer reachability and retired-path removal, same-snapshot analyzer proof and command binding, report-only design decisions, and stable graph and report output. Operation-evidence negative control reproduced the prior gap; literal path roundtrips and the full exact staged suite passed.",
+      "checked": "Independently traced compact packet acceptance to the unchanged host workload, checked narrative severity and supported option projection with optional report access, and checked frozen systemic history binding and resume freshness against fanout ingestion.",
       "verdict": "clear",
       "override": null,
       "tests_ran": {
         "scope": "full-suite",
-        "tree": "30c574f2f788686074683436fb19b10454d7b6c7",
-        "ran_at": "2026-11-26T20:15:56.410Z"
+        "tree": "e8b5ea2d5f96570335a60e66ec44ff3f69060a87",
+        "ran_at": "2026-11-29T04:17:42.608Z"
       },
-      "attested_at": "2026-11-26T20:15:56.468Z",
+      "attested_at": "2026-11-29T04:17:58.011Z",
       "vouches": {
-        "src/audit/cli/dispatch/hostHandoff.ts": "374ce4a7c0d15a4e45c027797a9737bbee915402",
-        "src/audit/cli/nextStepCommand.ts": "05d2d169992de16c9486286fab789333dc50de45",
-        "src/audit/cli/prompts.ts": "a7593ff47751a59861de3dd1f2f93c0231d8e9f8",
-        "src/audit/cli/submitCommand.ts": "1f81995155ab49306470c14cc33410d77527d11b",
-        "src/audit/orchestrator/designReviewPrompt.ts": "44708235e14fc1428fef4aaa9fb51512032a4709",
-        "src/audit/orchestrator/flowPlanning.ts": "27059b6ea9ef590ae9165ed0ca6515ab1d5f8bfd",
-        "src/audit/orchestrator/questionPlanning.ts": "82bfb7776e6bab97b33cefce10b31cdd5701c0fc",
-        "src/audit/reporting/synthesisNarrativePrompt.ts": "cbf1f51ea0dd157531ae72b53b878b8b2033893e",
-        "src/remediate/steps/contractPipeline.ts": "7e5440e5a3ca40dd6a82e1e56b2a9937f0665835",
-        "src/remediate/steps/contractPipelinePrompts.ts": "caa7f6c3e69b0c48b3414ee5609e9b969afabd76"
+        "src/audit/cli/dispatch/hostHandoff.ts": "c5702feec541dfb7aa770dd9dc9c675e97826187",
+        "src/audit/cli/nextStepCommand.ts": "4a9c9e0cbd875d9ab99c659d2c83ba1568b01a3e",
+        "src/audit/orchestrator/systemicChallengeExecutor.ts": "535ab09a4f55cd5e043e4ccdf3c15c3b64451f72",
+        "src/audit/reporting/synthesisNarrativePrompt.ts": "9112eebb1a026a7d0c54b35f37747033a677af8a",
+        "src/audit/systemic/secondOrderAdversaryPrompt.ts": "c674a8a3152fa2fa7bbacc52e046aec2b15d834c"
       }
     },
     "05f8b80e6a4a4b67": {
@@ -1166,7 +1161,7 @@
       "review": "eb60cd3c1af114d2"
     },
     "src/audit/cli/dispatch/hostHandoff.ts": {
-      "review": "ada1fcbe3ebf166f"
+      "review": "050814608af33f5d"
     },
     "src/audit/cli/dispatch/questionReviewAcceptance.ts": {
       "review": "05f8b80e6a4a4b67"
@@ -1184,7 +1179,7 @@
       "review": "004f203675a609b6"
     },
     "src/audit/cli/nextStepCommand.ts": {
-      "review": "004f203675a609b6"
+      "review": "050814608af33f5d"
     },
     "src/audit/cli/nextStepHelpers.ts": {
       "review": "eb60cd3c1af114d2"
@@ -1394,7 +1389,7 @@
       "review": "eb60cd3c1af114d2"
     },
     "src/audit/orchestrator/systemicChallengeExecutor.ts": {
-      "review": "004f203675a609b6"
+      "review": "050814608af33f5d"
     },
     "src/audit/orchestrator/taskAffinityGraph.ts": {
       "review": "aca87556da5ba611"
@@ -1409,7 +1404,7 @@
       "review": "491762bb82302829"
     },
     "src/audit/reporting/synthesisNarrativePrompt.ts": {
-      "review": "0279a0adf3e99489"
+      "review": "050814608af33f5d"
     },
     "src/audit/systemic/aggregateMetricsDigest.ts": {
       "review": "e36223304299f9c6"
@@ -1418,7 +1413,7 @@
       "review": "d9632808536dd1ea"
     },
     "src/audit/systemic/secondOrderAdversaryPrompt.ts": {
-      "review": "004f203675a609b6"
+      "review": "050814608af33f5d"
     },
     "src/remediate/contractPipeline/runtimePlanAuthority.ts": {
       "review": "e09950eff69f8991"
