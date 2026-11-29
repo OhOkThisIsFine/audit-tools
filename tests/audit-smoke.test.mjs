@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, rmdir, writeFile } from "node:fs/promises";
+import fs, { mkdir, mkdtemp, readFile, realpath, rm, rmdir, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -20,17 +21,49 @@ test("saved question replies resume through fresh CLI invocations and both audit
   const toolPath = [dirname(process.execPath), ...(process.env.SystemRoot ? [join(process.env.SystemRoot, "System32")] : [])].join(delimiter);
   const env = {...process.env, PATH:toolPath, AUDIT_CODE_STATE_DIR:join(root,"state")};
   delete env.AUDIT_TOOLS_CBM_BIN;
-  const cli = async (...args) => JSON.parse((await promisify(execFile)(process.execPath,
+  const freshCli = async (...args) => JSON.parse((await promisify(execFile)(process.execPath,
     [bin,...args,"--root",root],{cwd:root,env,windowsHide:true,timeout:15000})).stdout);
-  const next = () => cli("next-step");
-  const status = async () => (await cli("status")).question_review_handoff;
+  // Node runs this test file in its own process. Keep the synthetic tool
+  // environment for direct command calls as well as the two real CLI starts.
+  for (const key of ["PATH", "AUDIT_CODE_STATE_DIR", "AUDIT_TOOLS_CBM_BIN"]) {
+    const original = process.env[key];
+    t.after(() => { if (original === undefined) delete process.env[key]; else process.env[key] = original; });
+    if (env[key] === undefined) delete process.env[key]; else process.env[key] = env[key];
+  }
+  const {cmdNextStep} = await load("audit/cli/nextStepCommand.js");
+  const {cmdStatus} = await load("audit/cli/statusCommand.js");
+  const {cmdPrepareReview} = await load("audit/cli/prepareReviewCommand.js");
+  const runCommand = async (command, name, ...args) => {
+    let stdout = "";
+    const capture = t.mock.method(process.stdout, "write", chunk => {
+      stdout += String(chunk);
+      return true;
+    });
+    // Like execFile, do not turn expected fixture diagnostics into TAP noise.
+    const diagnostics = t.mock.method(process.stderr, "write", () => true);
+    try {
+      await command([process.execPath, bin, name, ...args, "--root", root]);
+      return JSON.parse(stdout);
+    } finally {
+      diagnostics.mock.restore();
+      capture.mock.restore();
+    }
+  };
+  let resumeInFreshProcess = false;
+  const next = () => {
+    if (!resumeInFreshProcess) return runCommand(cmdNextStep, "next-step");
+    resumeInFreshProcess = false;
+    return freshCli("next-step");
+  };
+  const fullStatus = () => runCommand(cmdStatus, "status");
+  const status = async () => (await fullStatus()).question_review_handoff;
   await mkdir(join(root,"src"));
   await writeFile(join(root,"src/value.ts"),"export function total(a: number,b: number) { return a+b; }\n");
   await writeFile(join(root,"src/app.ts"),"import {total} from './value.js';\nexport const price=total(2,3);\n");
   const {persistAnalyzerSettings} = await load("shared/analyzerPolicy.js");
   const {EXTERNAL_ANALYZER_CANDIDATES} = await load("shared/analyzers/candidates.js");
   await persistAnalyzerSettings(root,Object.fromEntries([...EXTERNAL_ANALYZER_CANDIDATES.map(x=>x.id),"typescript","python","css","html","sql"].map(id=>[id,"skip"])));
-  const one = await next();
+  const one = await freshCli("next-step");
   assert.equal(one.step_kind,"functional_preflight");
   await writeFile(one.artifact_paths.functional_preflight,JSON.stringify({
     contract_version:"audit-functional-preflight/v1",run_id:one.run_id,repository_root:root,
@@ -116,7 +149,7 @@ test("saved question replies resume through fresh CLI invocations and both audit
         path:"src/value.ts",start_line:1,end_line:1,
       });
       const issued = custom[0].binding;
-      const [packet] = (await cli("prepare-review", "--work-items", issued.assignment.assignment_id,
+      const [packet] = (await runCommand(cmdPrepareReview, "prepare-review", "--work-items", issued.assignment.assignment_id,
         "--workload-sha256", basename(dirname(step.artifact_paths.host_workload)))).outcomes;
       assert.equal(packet.status, "ready");
       const packetText = await readFile(packet.packet.prompt_path, "utf8");
@@ -171,26 +204,25 @@ test("saved question replies resume through fresh CLI invocations and both audit
       await rmdir(second);
       // Inject a platform-independent lookup denial at just the same absent
       // destination. Unlike confirmed ENOENT, EACCES never counts as missing.
-      const denyLookup = join(root,"deny-lookup.mjs");
-      const lookupMarker = join(root,"lookup-attempted");
-      await writeFile(denyLookup, `import fs from "node:fs/promises";
-import {writeFileSync} from "node:fs";
-import {syncBuiltinESMExports} from "node:module";
-const lstat = fs.lstat;
-fs.lstat = async (path,...args) => {
-  if (path !== ${JSON.stringify(second)}) return lstat(path,...args);
-  writeFileSync(${JSON.stringify(lookupMarker)},"attempted");
-  throw Object.assign(new Error("Fixture access denied"),{code:"EACCES"});
-};
-syncBuiltinESMExports();`);
-      const statusWithDeniedLookup = async () => JSON.parse((await promisify(execFile)(process.execPath,
-        [bin,"status","--root",root],
-        {cwd:root,env:{...env,NODE_OPTIONS:`--import=${pathToFileURL(denyLookup).href}`},windowsHide:true,timeout:15000})).stdout).question_review_handoff;
+      let lookupAttempts = 0;
+      const lstat = fs.lstat;
+      const statusWithDeniedLookup = async () => {
+        const deny = t.mock.method(fs, "lstat", async (path, ...args) => {
+          if (path !== second) return lstat(path, ...args);
+          lookupAttempts++;
+          throw Object.assign(new Error("Fixture access denied"), {code:"EACCES"});
+        });
+        syncBuiltinESMExports();
+        try { return await status(); }
+        finally {
+          deny.mock.restore();
+          syncBuiltinESMExports();
+        }
+      };
       const denied = await statusWithDeniedLookup();
       assert.deepEqual([denied.saved_answers,denied.missing_answers,denied.unavailable_answers],[1,extra,1]);
       assert.match(denied.summary,/Check the issued answer destinations/);
-      assert.equal(await readFile(lookupMarker,"utf8"),"attempted");
-      await rm(lookupMarker);
+      assert.equal(lookupAttempts,1);
       const currentStepPath = join(artifactsDir,"steps","current-step.json");
       const ordinaryStep = await readFile(currentStepPath);
       // A stale step can still point to the authoritative workload. Its
@@ -199,9 +231,8 @@ syncBuiltinESMExports();`);
       staleStep.progress.pending_tasks++;
       await put(currentStepPath,staleStep);
       assert.deepEqual(await statusWithDeniedLookup(),{state:"stale"});
-      await assert.rejects(readFile(lookupMarker),{code:"ENOENT"});
+      assert.equal(lookupAttempts,1);
       await writeFile(currentStepPath,ordinaryStep);
-      await rm(denyLookup);
       await put(second,{});
       for (let i=2;i<work_items.length;i++) await put(join(root,work_items[i].result_path),answers[i]);
       assert.match((await check("continue",2+extra,0,0)).summary,/Run next-step.*diagnose/);
@@ -233,16 +264,16 @@ syncBuiltinESMExports();`);
       }]]));
       await put(currentStepPath,{...step,step_kind:"systemic_challenge",artifact_paths:{...step.artifact_paths,
         systemic_challenge_results:systemicResults,systemic_challenge_prompt:systemicPrompt}});
-      assert.equal((await cli("status")).systemic_challenge_continuation.state,"await_result");
+      assert.equal((await fullStatus()).systemic_challenge_continuation.state,"await_result");
       await check("await_results",2+extra,0,0);
       const systemicEnvelope = {contract_version:"review-submission/v1",prompt_sha256:promptHash,
         review:{mode:"independent",reason:"Synthetic local fixture."}};
       await put(systemicResults,{...systemicEnvelope,result:{findings:[]}});
-      assert.equal((await cli("status")).systemic_challenge_continuation.state,"unavailable");
+      assert.equal((await fullStatus()).systemic_challenge_continuation.state,"unavailable");
       await put(systemicResults,{...systemicEnvelope,
         result:{phase:"discover",discovery_summary:"No open design decisions.",agenda:[],findings:[]}});
       await rm(second);
-      const combined = await cli("status");
+      const combined = await fullStatus();
       assert.equal(combined.question_review_handoff.missing_answers,1);
       assert.equal(combined.systemic_challenge_continuation.action,"continue");
       assert.match(combined.systemic_challenge_continuation.summary,/without waiting for ordinary answers/);
@@ -267,6 +298,7 @@ syncBuiltinESMExports();`);
       assert.deepEqual((await readAuditQuestionLedger(boundary)).answers.map(({submission})=>submission.submission_id),
         [...expectedAnswerIds.slice(2),expectedAnswerIds[0]]);
       await rmdir(first);
+      resumeInFreshProcess = true;
     }else if(step.step_kind==="synthesis_narrative"){
       await put(step.artifact_paths.synthesis_narrative_results,{themes:[],top_risks:[],executive_summary:"Fixture source was reviewed."});
     }else if(step.step_kind==="confirm_intent"){

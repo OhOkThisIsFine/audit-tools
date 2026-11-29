@@ -1,6 +1,6 @@
 // sites-pinned: tests/audit/smoke-fixture-root.test.ts, tests/audit/a7.test.ts
 import { mkdir, mkdtemp, readFile, rm, unlink } from 'node:fs/promises';
-import { assertDirectoryExists, collectVerifyCheck, ensureFile, getFlag, hasFlag, normalizeNewlines, renderPromptFile, requireFlagValue, splitFrontmatter, toRepoRelativePath } from './shared-install-hosts.mjs';
+import { assertDirectoryExists, collectVerifyCheck, ensureFile, ensureHostBootstrap, getFlag, normalizeNewlines, renderPromptFile, requireFlagValue, splitFrontmatter, toRepoRelativePath } from './shared-install-hosts.mjs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import {
@@ -1016,52 +1016,15 @@ export async function detectBootstrapRefreshReason(root, host) {
   return null;
 }
 
-export async function ensureBootstrap(argv) {
-  const host = (getFlag(argv, '--host') ?? DEFAULT_INSTALL_HOST).toLowerCase();
-  const root = resolveWrapperRoot(getFlag(argv, '--root'));
-  const quiet = hasFlag(argv, '--quiet');
-  const force = hasFlag(argv, '--force');
-  await assertDirectoryExists(root, 'Target repository root');
-
-  const reason = force
-    ? 'forced'
-    : await detectBootstrapRefreshReason(root, host);
-
-  if (reason) {
-    const installed = await installBootstrap(argv, { quiet: true });
-    const payload = {
-      status: 'ok',
-      action: 'installed',
-      reason,
-      host: installed.host,
-      repo_root: installed.repo_root,
-      install_manifest_path: installed.install_manifest_path,
-      host_count: installed.host_guidance.length,
-      file_count: installed.files.length,
-    };
-    if (!quiet) {
-      console.log(JSON.stringify(payload, null, 2));
-    }
-    return payload;
-  }
-
-  const payload = {
-    status: 'ok',
-    action: 'skipped',
-    reason: null,
-    host,
-    repo_root: root,
-    install_manifest_path: join(
-      root,
-      '.audit-code',
-      'install',
-      INSTALL_MANIFEST_FILENAME,
-    ),
-  };
-  if (!quiet) {
-    console.log(JSON.stringify(payload, null, 2));
-  }
-  return payload;
+// sites-pinned: tests/repo-root-artifact-suffix.test.mjs
+export function ensureBootstrap(argv) {
+  return ensureHostBootstrap(argv, {
+    defaultHost: DEFAULT_INSTALL_HOST,
+    resolveRoot: resolveWrapperRoot,
+    detectRefreshReason: detectBootstrapRefreshReason,
+    install: installBootstrap,
+    skippedManifestPath: (root) => join(root, '.audit-code', 'install', INSTALL_MANIFEST_FILENAME),
+  });
 }
 
 export async function installHostPrompt(argv) {

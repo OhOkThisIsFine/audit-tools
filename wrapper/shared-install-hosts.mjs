@@ -23,6 +23,48 @@ export function requireFlagValue(argv, name) {
   return value;
 }
 
+// sites-pinned: tests/repo-root-artifact-suffix.test.mjs
+/** Keep ensure receipts and refresh ordering shared, not host install policy. */
+export async function ensureHostBootstrap(argv, {
+  defaultHost,
+  resolveRoot,
+  detectRefreshReason,
+  install,
+  skippedManifestPath,
+}) {
+  const host = (getFlag(argv, '--host') ?? defaultHost).toLowerCase();
+  const root = resolveRoot(getFlag(argv, '--root'));
+  const quiet = hasFlag(argv, '--quiet');
+  await assertDirectoryExists(root, 'Target repository root');
+
+  const reason = hasFlag(argv, '--force') ? 'forced' : await detectRefreshReason(root, host);
+  let payload;
+  if (reason) {
+    const installed = await install(argv, { quiet: true });
+    payload = {
+      status: 'ok',
+      action: 'installed',
+      reason,
+      host: installed.host,
+      repo_root: installed.repo_root,
+      install_manifest_path: installed.install_manifest_path,
+      host_count: installed.host_guidance.length,
+      file_count: installed.files.length,
+    };
+  } else {
+    payload = {
+      status: 'ok',
+      action: 'skipped',
+      reason: null,
+      host,
+      repo_root: root,
+      install_manifest_path: skippedManifestPath(root),
+    };
+  }
+  if (!quiet) console.log(JSON.stringify(payload, null, 2));
+  return payload;
+}
+
 export function normalizeNewlines(value) {
   return value.replace(/\r\n/g, '\n');
 }

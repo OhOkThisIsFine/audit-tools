@@ -47,9 +47,9 @@
 ### [`deferred.md`](backlog/deferred.md)
 
 - `deferred.md:10` — The P1–P8 hardening contract waits for an isolated, platform-qualified execution environment (2026-10-07, medium).
-- `deferred.md:22` — A7 multi-host validation — automated half green, manual GUI half never run.
-- `deferred.md:32` — Prose-heavy staleness narrowing — the cascade-cost measurement and the remaining prose artifacts stay deferred (2026-07-24, low).
-- `deferred.md:57` — Expand structured MCP submission only after a demonstrated transport gap.
+- `deferred.md:24` — A7 multi-host validation — automated half green, manual GUI half never run.
+- `deferred.md:34` — Prose-heavy staleness narrowing — the cascade-cost measurement and the remaining prose artifacts stay deferred (2026-07-24, low).
+- `deferred.md:59` — Expand structured MCP submission only after a demonstrated transport gap.
 
 ### [`durable-traps.md`](backlog/durable-traps.md)
 

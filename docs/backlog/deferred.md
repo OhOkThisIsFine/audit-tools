@@ -13,8 +13,10 @@
   lease stealing (P3), no-clobber submission capture (P4), a promotion receipt (P5), owned process-tree
   lifetime (P6), a trusted npm origin (P7) and Gitleaks privacy (P8); its
   [P0/P6.0 source review](../reviews/audit-p0-source-review-2026-10-07.md) approves the first patch.
-  Its current source pin is `5756602`; compare later changes before acting. P0 implementation is not
-  blocked and is filed in [`open-bugs.md`](open-bugs.md). P5 step 7 removes the working tree after
+  The archival plan is pinned to `5756602`; recheck each package against current code before acting.
+  P0's parser is already locked to `smol-toml` 1.9.0. Remaining qualification is a trusted packed
+  install and both manifest adapters on the minimum supported Node 22, not another parser upgrade.
+  P5 step 7 removes the working tree after
   promotion; the owner decided on 2026-10-08 to keep it (the next run's `rollOverFinishedRun`,
   `src/audit/io/rollover.ts`, resets it), so redraw P5 around the rollover first. **Property:** each package lands only with
   its stated platform qualification, or is closed as not wanted.

@@ -101,16 +101,17 @@ try {
     writeFileSync(input, "# Feedback\n\nPlease improve the error message.\n");
     checkStep(nextStepTmp, "synthesize_intake", "ready", "--input", input);
   });
+  // sites-pinned: tests/repo-root-artifact-suffix.test.mjs
+  check("ensure --quiet installs into the disposable fixture", () => {
+    const r = run("ensure", "--root", nextStepTmp, "--quiet");
+    if (r.status !== 0) throw new Error(`exit ${r.status}; stderr: ${r.stderr.slice(0, 200)}`);
+    if (r.stdout.trim()) throw new Error("quiet ensure printed a receipt");
+    const manifest = JSON.parse(readFileSync(join(nextStepTmp, ".remediate-code", "install", "manifest.json"), "utf8"));
+    if (manifest.repo_root !== nextStepTmp) throw new Error(`ensure installed for ${manifest.repo_root}, expected ${nextStepTmp}`);
+  });
 } finally {
   if (nextStepTmp) rmSync(nextStepTmp, { recursive: true, force: true });
 }
-
-// ── ensure: exits 0 (TST-97e61b4d) ──────────────────────────────────────
-check("ensure --quiet exits 0", () => {
-  const r = run("ensure", "--quiet");
-  if (r.status !== 0)
-    throw new Error(`exit ${r.status}; stderr: ${r.stderr.slice(0, 200)}`);
-});
 
 console.log(`\n${passed} passed, ${failed} failed (${Date.now() - smokeStart}ms total)`);
 if (failed > 0) process.exit(1);

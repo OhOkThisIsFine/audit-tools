@@ -627,6 +627,22 @@
         "src/shared/submission/submissionLedger.ts": "545a2b34d94254b6c5e1eb7a1b6ade0b12f44cba"
       }
     },
+    "7b2fb52f1756bff6": {
+      "reviewed_by": "dot-backlog-integrator",
+      "attester_class": "agent",
+      "checked": "Independently followed formatter recovery validation and preserved baseline on a skipped retry, checked that linked ensure writes the scoped disposable manifest and leaves routing lazy, reviewed reduced CLI restarts and the unchanged recovery assertions, and checked exact Hadolint config, binary and incomplete-result qualification boundaries.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "12b21d172bcbc0140514a2b72c5aa26c1fc48acd",
+        "ran_at": "2026-11-29T04:48:32.037Z"
+      },
+      "attested_at": "2026-11-29T04:48:45.746Z",
+      "vouches": {
+        "src/audit/orchestrator/autoFixExecutor.ts": "7cc441360cde0eed849ed672ecf36c4f2348f071"
+      }
+    },
     "a6bf59c41c6e9e97": {
       "reviewed_by": "codex-design-review",
       "attester_class": "agent",
@@ -1227,7 +1243,7 @@
       "review": "aca87556da5ba611"
     },
     "src/audit/orchestrator/autoFixExecutor.ts": {
-      "review": "ada1fcbe3ebf166f"
+      "review": "7b2fb52f1756bff6"
     },
     "src/audit/orchestrator/charterClarificationExecutor.ts": {
       "review": "f20b857654eebefb"

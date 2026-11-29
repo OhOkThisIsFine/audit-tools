@@ -203,21 +203,20 @@ type FormatterResult = z.infer<typeof FormatterResultSchema>;
 /** This is run-local scratch, removed by the current run's normal cleanup. */
 async function prepareFormatterJournal(
   artifactsDir: string, repositoryRoot: string, snapshotRoot: string, current: Map<string, string>,
+  prior: FormatterJournal | undefined,
 ): Promise<{ path: string; journal: FormatterJournal }> {
   const consent = await readExistingRunConsentUnlocked(repositoryRoot, artifactsDir);
   if (!consent?.auto_fix || consent.dry_run) {
     throw new Error("Formatting requires a durable grant for this audit run; no formatter was run.");
   }
   const path = join(artifactsDir, "formatter-baseline.json");
-  const raw = await readOptionalJsonFile<unknown>(path);
-  const journal = raw === undefined ? { run_id: consent.run_id, snapshot_root: snapshotRoot, hashes: {} }
-    : FormatterJournalSchema.parse(raw);
+  const journal = prior ?? { run_id: consent.run_id, snapshot_root: snapshotRoot, hashes: {} };
   if (journal.run_id !== consent.run_id || journal.snapshot_root !== snapshotRoot) {
     throw new Error("The formatter baseline belongs to another audit snapshot or run; no formatter was run.");
   }
   // Never substitute already formatted bytes for original bytes on retry.
   const originalHashes = new Map(Object.entries(journal.hashes));
-  let extended = raw === undefined;
+  let extended = prior === undefined;
   for (const [file, hash] of current) {
     if (originalHashes.has(file)) continue;
     originalHashes.set(file, hash);
@@ -317,23 +316,33 @@ export async function runAutoFixExecutor(
   }
 
   const byExtension = buildInScopePathsByExtension(bundle);
+  const raw = options.artifactsDir === undefined ? undefined :
+    await readOptionalJsonFile<unknown>(join(options.artifactsDir, "formatter-baseline.json"));
+  const prior = raw === undefined ? undefined : FormatterJournalSchema.parse(raw);
   const prettierConfigured = await hasPrettierConfig(root);
   const current = new Map<string, string>();
   const excludedTargets: string[] = [];
-  const candidatePaths = pathsForExtensions(byExtension, [
-    ...(prettierConfigured ? PRETTIER_EXTENSIONS : []), "py", "sql", "go",
+  const previousExclusions = new Set(prior?.candidate?.result.excluded_targets);
+  // Read old admitted targets for recovery even when the formatter is no longer configured.
+  const candidatePaths = uniqueSorted([
+    ...pathsForExtensions(byExtension, ["py", "sql", "go"]),
+    ...pathsForExtensions(byExtension, PRETTIER_EXTENSIONS).filter(path =>
+      prettierConfigured || (prior && Object.hasOwn(prior.hashes, path)) || previousExclusions.has(path)),
   ]);
   for (const path of candidatePaths) {
     const source = await readFormatterTarget(snapshotRoot, path);
     if (source === undefined) excludedTargets.push(path);
     else current.set(path, hashContent(source));
   }
-  const journalFile = options.artifactsDir !== undefined && current.size > 0
-    ? await prepareFormatterJournal(options.artifactsDir, options.repositoryRoot!, snapshotRoot, current)
+  const journalFile = options.artifactsDir !== undefined && (prior !== undefined || current.size > 0)
+    ? await prepareFormatterJournal(options.artifactsDir, options.repositoryRoot!, snapshotRoot, current, prior)
     : undefined;
-  const before = new Map([...current].map(([path, hash]) =>
-    [path, journalFile && Object.hasOwn(journalFile.journal.hashes, path) ? journalFile.journal.hashes[path] : hash]));
-  const candidate = journalFile?.journal.candidate;
+  const before = new Map(candidatePaths.flatMap(path => {
+    const hashes = journalFile?.journal.hashes;
+    const hash = hashes && Object.hasOwn(hashes, path) ? hashes[path] : current.get(path);
+    return hash === undefined ? [] : [[path, hash] as const];
+  }));
+  const candidate = prior?.candidate;
   if (candidate && candidate.fingerprint === formatterFingerprint(before, current, excludedTargets)) {
     if (!proposalsMatch(candidate.result, before, current, excludedTargets)) {
       throw new Error("The saved formatting proposals do not match the frozen source; no formatter was run.");
@@ -345,14 +354,8 @@ export async function runAutoFixExecutor(
       progress_summary: `Recovered ${candidate.result.proposals.length} formatting proposal(s) without rerunning a formatter. The live tree was not modified.`,
     };
   }
-  if (candidate && journalFile) {
-    // A different snapshot/scope means a different attempted phase. Do not
-    // leave an older success eligible if this attempt exits early or fails.
-    delete journalFile.journal.candidate;
-    await writeJsonFile(journalFile.path, journalFile.journal);
-  }
   const formatterPaths = (extensions: string[]) =>
-    pathsForExtensions(byExtension, extensions).filter(path => before.has(path));
+    pathsForExtensions(byExtension, extensions).filter(path => current.has(path));
 
   const executedTools: string[] = [];
   const failedTools: string[] = [];
@@ -428,6 +431,19 @@ export async function runAutoFixExecutor(
     ], executedTools, failedTools, toolTimings, options.analyzerConsent);
   }
 
+  // A skipped tool is harmless on original bytes, but cannot vouch for partial
+  // changes from an interrupted attempt. Another tool's success is not enough.
+  const rerunPaths = new Set([
+    ...(executedTools.includes("prettier") ? prettierPaths : []),
+    ...(executedTools.includes("black") ? pythonPaths : []),
+    ...(executedTools.includes("sqlfluff") ? sqlPaths : []),
+    ...(executedTools.includes("gofmt") ? goPaths : []),
+  ]);
+  if (failedTools.length === 0 && [...before].some(([path, hash]) =>
+    hash !== current.get(path) && !rerunPaths.has(path))) {
+    throw new Error("The audit snapshot has unfinished formatting changes without a validated proposal. Restore formatter capability or restart with a fresh snapshot; the baseline was retained.");
+  }
+
   // Persist proposals in the normal JSON result. No live writes, individually
   // atomic or otherwise: a hash check cannot arbitrate an editor's writes.
   const proposals: Array<{
@@ -482,6 +498,10 @@ export async function runAutoFixExecutor(
       ...journalFile.journal,
       candidate: { fingerprint: formatterFingerprint(before, after, excludedTargets), result: resultsArtifact },
     });
+  } else if (candidate && journalFile && (executedTools.length > 0 || failedTools.length > 0)) {
+    // A real attempt supersedes a mismatched candidate; a blocked retry does not.
+    delete journalFile.journal.candidate;
+    await writeJsonFile(journalFile.path, journalFile.journal);
   }
 
   // Reconcile the pin even when every formatter failed. A frozen source also

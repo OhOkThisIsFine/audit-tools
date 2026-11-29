@@ -944,42 +944,58 @@ const HADOLINT_BINARY: BinarySpec = {
 /**
  * Parse hadolint's `--format json` stdout — a FLAT array of objects grounded
  * against hadolint's JSON formatter: `[{ file, line, column, code, level,
- * message }]`. `level` ∈ error|warning|info|style. Degrades to `[]` on
- * empty/malformed/non-array input.
+ * message }]`. Count malformed rows rather than mistaking a partial report
+ * for an authoritative clean scan.
  */
+// sites-pinned: tests/hadolint-receipt.test.mjs
 function parseHadolint(stdout: string): ExternalAnalyzerParseReport {
   let findings: unknown;
   try {
-    findings = JSON.parse(stdout || "[]");
+    findings = JSON.parse(stdout);
   } catch {
     return parseFailure("hadolint", "output is not valid JSON");
   }
   if (!Array.isArray(findings)) {
     return parseFailure("hadolint", "output is not a JSON array of diagnostics");
   }
-  return items(findings
-    .filter((f): f is Record<string, unknown> => Boolean(f) && typeof f === "object")
-    .map((f) => {
-      const file = typeof f.file === "string" ? f.file : "";
-      const line = typeof f.line === "number" ? f.line : undefined;
-      const code = typeof f.code === "string" && f.code.length > 0 ? f.code : "hadolint";
-      const level = typeof f.level === "string" ? f.level.toLowerCase() : "";
-      const severity = level === "error" ? "high" : level === "warning" ? "medium" : "low";
-      const message =
-        typeof f.message === "string" && f.message.trim().length > 0 ? f.message : code;
-      return {
-        id: `hadolint:${code}:${file}:${line ?? 0}`,
-        category: "config_deployment",
-        severity,
-        path: file,
-        line_start: line,
-        summary: message,
-        rule: code,
-      };
-    })
-    .filter((item) => item.path.length > 0));
+  const parsed: ExternalAnalyzerParsedItem[] = [];
+  let incomplete = false;
+  for (const row of findings) {
+    if (!isRecord(row) || typeof row.file !== "string" || !row.file.trim() ||
+        typeof row.code !== "string" || !row.code.trim() ||
+        typeof row.message !== "string" || !row.message.trim() ||
+        typeof row.line !== "number" || !Number.isSafeInteger(row.line) || row.line < 1 ||
+        !["error", "warning", "info", "style"].includes(String(row.level))) continue;
+    // A Dockerfile syntax error is useful diagnostic evidence, not a completed rules scan.
+    if (row.code === "DL1000") incomplete = true;
+    parsed.push({
+      id: `hadolint:${row.code}:${row.file}:${row.line}`,
+      category: "config_deployment",
+      severity: row.level === "error" ? "high" : row.level === "warning" ? "medium" : "low",
+      path: row.file,
+      line_start: row.line,
+      summary: row.message,
+      rule: row.code,
+    });
+  }
+  const dropped = findings.length - parsed.length;
+  return {
+    items: parsed,
+    ...(dropped ? { dropped_rows: dropped } : {}),
+    ...(incomplete ? { measurement_failed: true, note: "hadolint: Dockerfile syntax prevented rule coverage" } : {}),
+  };
 }
 
+function explicitHadolintConfig(root: string): string | undefined {
+  const config = join(root, ".hadolint.yaml");
+  try {
+    return lstatSync(config).isFile() ? config : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// sites-pinned: tests/hadolint-receipt.test.mjs
 const hadolintCandidate: ExternalAnalyzerCandidate = {
   id: "hadolint",
   runner: "binary",
@@ -994,8 +1010,29 @@ const hadolintCandidate: ExternalAnalyzerCandidate = {
   // Fast, safe, pinned Dockerfile linter — member of the default set.
   defaultRun: true,
   detect: (root) => detectDockerEcosystem(root),
-  // Read-only by nature (a linter). `--format json`; lint the repo's Dockerfile.
-  buildArgv: (prefix, root) => [...prefix, "--format", "json", join(root, "Dockerfile")],
+  // Preserve ambient discovery without a local explicit config, but don't certify it.
+  buildArgv: (prefix, root) => {
+    const config = explicitHadolintConfig(root);
+    return [...prefix, ...(config ? ["--config", config] : []), "--format", "json", join(root, "Dockerfile")];
+  },
+  comparisonScope: (root, _context, [binary, ...args] = []) => {
+    const config = explicitHadolintConfig(root);
+    const dockerfile = join(root, "Dockerfile");
+    if (!binary || !isAbsolute(binary) || !config ||
+        JSON.stringify(args) !== JSON.stringify(["--config", config, "--format", "json", dockerfile]) ||
+        Object.keys(process.env).some(name => /^HADOLINT_/i.test(name)) ||
+        !lstatSync(dockerfile).isFile() ||
+        // An added file-local ignore can hide a prior finding without repairing it.
+        /#\s*(?:hadolint|shellcheck)\b/iu.test(readFileSync(dockerfile, "utf8"))) return undefined;
+    return {
+      paths: ["Dockerfile"],
+      completedFindingsExit: 1,
+      configurationFingerprint: hashContent(JSON.stringify([
+        "hadolint-explicit-root-dockerfile-v1", hashContent(readFileSync(binary)),
+        hashContent(readFileSync(config)), process.platform,
+      ])),
+    };
+  },
   parse: parseHadolint,
 };
 

@@ -60,7 +60,14 @@ test("audit formatters publish snapshot proposals, never live writes", async (t)
   assert.equal(await readFile(join(snapshot, "source.js"), "utf8"), formatted);
   await unlink(recordPath);
   // A retry must use the staged candidate, not depend on a working tool.
+  await unlink(join(snapshot, ".prettierrc"));
   await writeFile(join(bin, "prettier.cjs"), "process.exitCode = 1;");
+  const baselinePath = join(artifacts, "formatter-baseline.json");
+  const stagedBaseline = await readFile(baselinePath, "utf8");
+  await writeFile(join(snapshot, "source.js"), formatted + "// changed before recovery\n");
+  await assert.rejects(runAutoFixExecutor(bundle, snapshot, options), /unfinished formatting changes/);
+  assert.equal(await readFile(baselinePath, "utf8"), stagedBaseline);
+  await writeFile(join(snapshot, "source.js"), formatted);
   const result = await runAutoFixExecutor(bundle, snapshot, options);
   assert.match(result.progress_summary, /without rerunning/);
   assert.deepEqual(result.updated.auto_fixes_applied.proposals, persistedBaseline.candidate.result.proposals);
@@ -86,6 +93,7 @@ test("audit formatters publish snapshot proposals, never live writes", async (t)
   assert.equal(await readFile(join(output, "audit-findings.json"), "utf8").catch(e => e.code), "ENOENT");
 
   // A formatter may modify its inputs before failing. No incomplete proposals escape.
+  await writeFile(join(snapshot, ".prettierrc"), "{}");
   await writeFile(join(bin, "prettier.cjs"), fake + "process.exitCode = 1;");
   await writeFile(join(snapshot, "source.js"), source);
   const failed = await runAutoFixExecutor(bundle, snapshot, options);
@@ -93,6 +101,15 @@ test("audit formatters publish snapshot proposals, never live writes", async (t)
   assert.deepEqual(failed.updated.auto_fixes_applied.proposals, []);
   assert.equal(await readFile(join(snapshot, "source.js"), "utf8"), formatted);
   assert.equal(await readFile(join(live, "source.js"), "utf8"), source);
+
+  // Without a complete candidate, a retry that cannot format the changed path
+  // must not consume the baseline or claim completion.
+  const interruptedBaseline = await readFile(baselinePath, "utf8");
+  await unlink(join(snapshot, ".prettierrc"));
+  await assert.rejects(runAutoFixExecutor(bundle, snapshot, options), /unfinished formatting changes/);
+  assert.equal(await readFile(baselinePath, "utf8"), interruptedBaseline);
+  assert.equal(await readFile(join(snapshot, "source.js"), "utf8"), formatted);
+  await writeFile(join(snapshot, ".prettierrc"), "{}");
 
   // A successful zero-proposal run is settled, not confused with a skip.
   await writeFile(join(snapshot, "source.js"), source);
