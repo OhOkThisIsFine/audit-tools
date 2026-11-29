@@ -606,7 +606,7 @@ async function ensurePlainArchiveDir(path: string, verifyOnly: boolean): Promise
 }
 
 /** A current audit graph which can survive removal of the audit snapshot and workspace. */
-// sites-pinned: tests/remediate/planning-graph.test.ts
+// sites-pinned: tests/audit-smoke.test.mjs, tests/formatter-snapshot-only.test.mjs
 export async function readWorkingAuditNavigationGraph(artifactsDir: string, expectedSource?: string): Promise<string | undefined> {
   const repoName = ARTIFACT_DEFINITIONS.repo_manifest.fileName;
   const graphName = ARTIFACT_DEFINITIONS.graph_bundle.fileName;
@@ -645,8 +645,8 @@ export async function readWorkingAuditNavigationGraph(artifactsDir: string, expe
   return buildReviewerGraph(graph.data, repo.data.files.map(file => file.path), undefined, source);
 }
 
-/** Archive-only v1 bytes. Never feed these files back into an audit bundle. */
-async function archiveRetiredRunFiles(
+/** Run-local bytes retained beside, never embedded in, the canonical reports. */
+async function archiveRunLocalFiles(
   artifactsDir: string,
   outputDir: string,
   copy: typeof cp,
@@ -659,6 +659,15 @@ async function archiveRetiredRunFiles(
     if (!stat) continue;
     if (!stat.isFile()) throw new Error(`Not a regular historical file: ${path}`);
     sources.push({ name, path });
+  }
+  const formattingPath = join(artifactsDir, ARTIFACT_DEFINITIONS.auto_fixes_applied.fileName);
+  const formattingStat = await optionalArchiveStat(formattingPath);
+  if (formattingStat && !formattingStat.isFile()) throw new Error("Formatting results are not a regular file");
+  const formatting = formattingStat
+    ? JSON.parse(await readFile(formattingPath, "utf8")) as { proposals?: unknown[] } | null
+    : undefined;
+  if (Array.isArray(formatting?.proposals) && formatting.proposals.length > 0) {
+    sources.push({ name: "formatting-proposals.json", path: formattingPath });
   }
   if (sources.length === 0) return;
 
@@ -692,7 +701,7 @@ async function archiveRetiredRunFiles(
 /** The junk-dir sweep cannot infer custody from a not_started state marker. */
 export async function retiredRunEvidenceIsArchived(artifactsDir: string): Promise<boolean> {
   try {
-    await archiveRetiredRunFiles(artifactsDir, dirname(promotedAuditReportPath(artifactsDir)), cp, true);
+    await archiveRunLocalFiles(artifactsDir, dirname(promotedAuditReportPath(artifactsDir)), cp, true);
     return true;
   } catch {
     return false;
@@ -818,11 +827,11 @@ export async function archiveRunDiagnostics(params: {
     }
   }
   try {
-    await archiveRetiredRunFiles(
+    await archiveRunLocalFiles(
       params.artifactsDir, dirname(destination), copy, options.verifyOnly === true,
     );
   } catch (error) {
-    lost.push(`historical audit evidence (${errorMessage(error)})`);
+    lost.push(`run-local archived evidence (${errorMessage(error)})`);
   }
   return { lost, ledger_dropped: [...ledgerDropped] };
 }
@@ -911,7 +920,7 @@ export async function promoteFinalAuditReport(params: {
       );
     }
   }
-  // sites-pinned: tests/remediate/planning-graph.test.ts
+  // sites-pinned: tests/audit-smoke.test.mjs, tests/formatter-snapshot-only.test.mjs
   // Missing, malformed, or unreadable advisory input supplies no graph.
   // Failure to preserve a usable graph remains a normal archival failure.
   const graph = await readWorkingAuditNavigationGraph(params.artifactsDir).catch(() => undefined);
@@ -968,7 +977,7 @@ export async function readQuestionReportReflections(artifactsDir: string): Promi
 }
 
 export type QuestionReportCharterOptions = Pick<RenderAuditReportOptions,
-  "charter_evidence_coverage" | "charter_packet_archive">;
+  "charter_evidence_coverage" | "charter_packet_archive" | "systemic_challenge">;
 
 export async function readQuestionReportCharterOptions(
   artifactsDir: string,
@@ -979,6 +988,7 @@ export async function readQuestionReportCharterOptions(
   return {
     charter_evidence_coverage: registry?.evidence_coverage,
     charter_packet_archive: await readVerifiedCharterPacketIndex(artifactsDir),
+    systemic_challenge: await readOptionalJsonFile<SystemicChallengeRegister>(join(artifactsDir, "systemic_challenge.json")),
   };
 }
 

@@ -14,7 +14,7 @@ fold-aware (halting at the first host-input pause, non-drainable step, or the
 - `clarification/` — Phase D charter-clarification/triangulation loop: blast radius, attention
   dial, VOI-ranked question queue, risk gate over the queue.
 - `systemic/` — Phase E systemic improvement-seeking challenge loop: aggregate-metrics digest +
-  second-order-adversary prompt, loop-until-dry.
+  second-order-adversary prompt, decision-challenge.
 - `reporting/` — synthesis (`audit-findings.json` + `audit-report.md` render) + work-block rendering.
 - `supervisor/` — operator handoff.
 - `cli/prompts.ts` plus the per-area `*Prompt.ts` modules — host-facing prompt rendering.

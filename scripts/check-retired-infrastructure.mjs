@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/retired-infrastructure.test.ts
+// sites-pinned: tests/linked-prefix-and-retirement.test.mjs
 // Retirement register gate: no tracked doc may name RETIRED infrastructure
 // without saying so.
 //
@@ -37,11 +37,9 @@ import { RETIRED_INFRASTRUCTURE } from "./shared/retired-infrastructure-data.mjs
 
 const root = process.cwd();
 
-// The id class excludes whitespace, the em-dash and `>` — never `-`: an id
-// like `llm-relay` must be captured whole. The marker's own grammar always
-// puts whitespace before the em-dash (`id — reason`), so dropping `-` from
-// the exclusion set does not let the id swallow the reason that follows it.
-export const EXEMPT_MARKER = /<!--\s*retired-infrastructure-exempt:\s*([^\s—>]+)([^>]*?)-->/;
+// Capture the entire token up to whitespace or the comment closer. A hyphen
+// inside the ID belongs to its name; the reason begins at a spaced em dash.
+export const EXEMPT_MARKER = /<!--\s*retired-infrastructure-exempt:\s*([^\s>]+)([^>]*?)-->/;
 const EXEMPT_REASON = /^\s+—\s+.*\S/;
 
 /**

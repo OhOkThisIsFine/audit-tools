@@ -1,6 +1,6 @@
 import { AnalyzerCalibrationSchema } from "../orchestrator/analyzerCalibration.js";
 import { AnalyzerSelectionSchema } from "../orchestrator/analyzerSelection.js";
-// sites-pinned: tests/audit/next-step-helpers.test.ts, tests/audit/charter-emit-order.test.ts, tests/audit/executor-registry-sync.test.ts, tests/audit/pipeline-integration.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
 /**
  * The ONE registry of what a lane's submission must satisfy.
  *
@@ -271,6 +271,7 @@ function objectMapIssue(value: unknown): SubmissionIssue | null {
 export interface LaneValidationContext {
   /** The repo manifest's path set — the charter lanes' scope grounding. */
   readonly repoFiles: ReadonlySet<string>;
+  readonly systemicSchema?: ZodTypeAny;
 }
 
 /**
@@ -289,8 +290,8 @@ export function laneSubmissionValidator(
     // The systemic lane's contract is bound to THIS run's repository: an
     // improvement naming no real component is refused here, so the adversary
     // reads the reason and resubmits. See `systemicChallengeSchema` — the
-    // alternative was a downstream deletion that fabricated a quiet round.
-    const bound = systemicChallengeSchema(context.repoFiles);
+    // alternative was dropping a delivered finding downstream.
+    const bound = context.systemicSchema ?? systemicChallengeSchema(context.repoFiles);
     return (value) => schemaIssue(bound, value);
   }
   const schema = LANE_SUBMISSION_SCHEMAS[lane];

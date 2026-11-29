@@ -76,14 +76,8 @@ contested (route to more adversarial review; is itself a finding).
 Emergent nested depth would review endlessly. The bound is **not** a depth cap but two conditions:
 - **Review-worthy predicate** — a node earns a review only if it has a charter *nameably distinct
   from its parent* **and** enough coupled implementation to be judged. (Filters degenerate levels.)
-- **Convergence (loop-until-dry)** — keep seeding overlapping reviews until TWO CONSECUTIVE rounds
-  surface no new misalignment; a single quiet round never terminates the loop. The enforcement
-  executor derives the rule from the persisted rounds and records it on the register as
-  `convergence_rule`.
-
-Together these are the stop rule; blast radius (below) then ranks what remains.
-
-### Structure decomposition sources — two families
+- **Convergence (decision challenge)** — Separate broad independent discovery from targeted refutation.
+  Discovery freezes the consequential design decisions and the evidence checks that could change each recommendation. Include existing tools, deletion, replacement and keeping the current design where viable. An independent challenger tests each selected claim, records evidence and tradeoffs, and closes the decision or selects an unused check only after narrowing it. Side findings are retained separately and cannot extend the agenda. A finite agenda gives each accepted wave strictly less pending evidence work, without a fixed round cap. If decisive evidence is unavailable, close the question as unresolved; report it separately from resolved decisions or a host-forced stop.
 - **Intent-declared structure** (what humans *assert* the pieces are): docs, README, ADRs, user
   feedback, **comments**, directory/naming. ↔ Stated/Structural charter.
 - **Behavior-exhibited structure** (what the system *does*): call/import coupling clusters;
@@ -290,8 +284,7 @@ Because clean decomposition is impossible (goals overlap; reviewing each node on
 findings come from **many overlapping, differently-scoped, redundant reviews mined for
 disagreement** — a fleet across the matrix {altitude/span} × {which charter} × {adversarial role},
 independent and bounded (the provider-neutral host workload is built for exactly this), converged by
-**loop-until-dry** (keep seeding until two consecutive rounds surface nothing new — the
-convergence rule above).
+**testing the consequential disagreements** against the evidence agenda above.
 
 ## Control surface — three currencies, three dials
 

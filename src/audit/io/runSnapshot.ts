@@ -48,11 +48,11 @@ import { assertOutsideAuthoritativeGuards, assertLifecycleHold, withExclusiveLif
  */
 import { removeWindowsReviewerCbmCache, reviewerCbmCacheDirectory } from "./reviewerCbmCache.js";
 import { constants as fsConstants, existsSync } from "node:fs";
-import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { z } from "zod";
-import { compareCodeUnits, hashContent, isFileMissingError, isSha256, readJsonFile, readOptionalJsonFile, resolveAuditCodeStateDir, resolveWithinRoot, toPosixPath, uniqueSorted, writeJsonFile } from "audit-tools/shared";
+import { compareCodeUnits, hashContent, isFileMissingError, isSha256, readJsonFile, readOptionalJsonFile, resolveAuditCodeStateDir, resolveWithinRoot, toPosixPath, writeJsonFile } from "audit-tools/shared";
 import { headCommit, isGitRepo, workingTreeTree } from "../../shared/git.js";
 import { runTrackedAsync, shellQuote, TRACKED_CHILD_DEADLINE_MS } from "../../shared/tooling/exec.js";
 import { AUDIT_TOOLS_DIRNAME } from "../../shared/io/auditToolsPaths.js";
@@ -932,39 +932,6 @@ export async function readRunSnapshotLinks(artifactsDir: string): Promise<readon
 export function sourceTreeInstruction(sourceRoot: string): string {
   return "Read repository source from this directory — the audit run's frozen snapshot — and resolve every " +
     `repository path against it, not against your working directory or the live repository: ${toPosixPath(sourceRoot)}`;
-}
-
-/**
- * Carry the tool's own edits of the snapshot (the opted-in auto-fix phase) back
- * to the live tree. A file is written only when its live bytes still hash to
- * `startHashes` — the content the run started from — so a user's concurrent
- * edit is never overwritten; such a file is returned as skipped.
- */
-export async function writeBackSnapshotEdits(params: {
-  sourceRoot: string;
-  repositoryRoot: string;
-  paths: readonly string[];
-  startHashes: ReadonlyMap<string, string>;
-}): Promise<{ written: string[]; skipped: string[] }> {
-  const written: string[] = [];
-  const skipped: string[] = [];
-  for (const path of uniqueSorted(params.paths)) {
-    const edited = await readFile(join(params.sourceRoot, path)).catch(() => undefined);
-    if (edited === undefined) continue;
-    const live = await readFile(join(params.repositoryRoot, path)).catch(() => undefined);
-    // A file intake did not hash has no recorded start: identical
-    // bytes mean nothing was edited; different bytes cannot be attributed.
-    const start = params.startHashes.get(path)
-      ?? (live !== undefined && live.equals(edited) ? hashContent(edited) : undefined);
-    if (start !== undefined && hashContent(edited) === start) continue;
-    if (start === undefined || live === undefined || hashContent(live) !== start) {
-      skipped.push(path);
-      continue;
-    }
-    await writeFile(join(params.repositoryRoot, path), edited);
-    written.push(path);
-  }
-  return { written, skipped };
 }
 
 /**

@@ -213,8 +213,12 @@ syncBuiltinESMExports();`);
         systemic_challenge_results:systemicResults,systemic_challenge_prompt:systemicPrompt}});
       assert.equal((await cli("status")).systemic_challenge_continuation.state,"await_result");
       await check("await_results",2+extra,0,0);
-      await put(systemicResults,{contract_version:"review-submission/v1",prompt_sha256:promptHash,
-        review:{mode:"independent",reason:"Synthetic local fixture."},result:{findings:[]}});
+      const systemicEnvelope = {contract_version:"review-submission/v1",prompt_sha256:promptHash,
+        review:{mode:"independent",reason:"Synthetic local fixture."}};
+      await put(systemicResults,{...systemicEnvelope,result:{findings:[]}});
+      assert.equal((await cli("status")).systemic_challenge_continuation.state,"unavailable");
+      await put(systemicResults,{...systemicEnvelope,
+        result:{phase:"discover",discovery_summary:"No open design decisions.",agenda:[],findings:[]}});
       await rm(second);
       const combined = await cli("status");
       assert.equal(combined.question_review_handoff.missing_answers,1);

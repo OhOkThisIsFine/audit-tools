@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/next-step-helpers.test.ts, tests/audit/charter-emit-order.test.ts, tests/audit/executor-registry-sync.test.ts, tests/audit/pipeline-integration.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/formatter-snapshot-only.test.mjs
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { AuditState } from "../types/auditState.js";
 import type { AuditResult } from "../types.js";
@@ -25,7 +25,7 @@ export interface AdvanceAuditOptions {
   /**
    * The LIVE repository root, for the few identity uses inside an executor: the
    * manifest's name and `scope_summary.repo_root` (intake), and the auto-fix
-   * phase's write-back of formatted files. Absent for a bare call with no run
+   * phase's snapshot repin; never a live formatter destination. Absent for a bare call with no run
    * snapshot, where `root` IS the repository root.
    */
   repositoryRoot?: string;
@@ -71,7 +71,7 @@ export interface AdvanceAuditOptions {
   /**
    * Round-bound content hash of the systemic-challenge submission, computed by
    * the gate from its issued lane and staged bytes. The duplicate guard: a hash the
-   * register already folded is ignored, never counted as a quiet round.
+   * register already folded is ignored, never counted as progress.
    */
   systemicChallengeSubmissionHash?: string;
   /** Per-analyzer resolution policy for the optional graph-enrichment pass. */

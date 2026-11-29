@@ -286,3 +286,99 @@ test("next-step priority selects an actionable obligation with exactly one regis
   assert.equal(complete.selected_obligation, null);
   assert.equal(complete.selected_executor, null);
 });
+
+test("systemic waves consume a frozen evidence agenda independently of side findings", async () => {
+  const { runSystemicChallengeExecutor: run, systemicChallengeSchemaForBundle: schema,
+    systemicReviewInputRevision: revision } = await import("../dist/audit/orchestrator/systemicChallengeExecutor.js");
+  const { systemicChallengeLane } = await import("../dist/audit/cli/laneSubmissions.js");
+  const { renderSecondOrderAdversaryPrompt: render } = await import("../dist/audit/systemic/secondOrderAdversaryPrompt.js");
+  const prompt = bundle => render({
+    round: bundle.systemic_challenge.rounds.length + 1, metrics: bundle.systemic_challenge.metrics,
+    bundle, submissionPath: "bound.json", evidencePaths: [],
+  });
+  const example = bundle => JSON.parse(prompt(bundle).match(/```json\r?\n([\s\S]*?)\r?\n```/)[1]);
+  const policy = asCheckpoint(confirmedAt);
+  const initial = { intent_checkpoint: policy };
+  const checks = Array.from({ length: 7 }, (_, i) => ({
+    id: `check-${i}`, claim: `Invariant ${i} holds in both workflows`,
+    how: `Trace caller ${i}`, decision_effect: `If unsupported, preserve boundary ${i}`,
+  }));
+  const agenda = [{ id: "share-planner", question: "Share planning?",
+    options: ["Keep separate", "Share the function", "Share the planner"],
+    recommendation: "Try sharing the whole planner.", checks }];
+  const opening = { phase: "discover", agenda, discovery_summary: "Compared planner ownership.", findings: [] };
+  let bundle = run(initial).updated;
+  assert.notEqual(bundle.systemic_challenge.status, "omitted");
+  assert.match(prompt(bundle), /Build the decision agenda/);
+  assert.equal(schema(bundle).safeParse(example(bundle)).success, true);
+  assert.equal(schema(bundle).safeParse({ findings: [] }).success, false);
+  assert.equal(schema(bundle).safeParse({ ...opening, agenda: [...agenda, agenda[0]] }).success, false);
+  const original = bundle;
+  bundle = run(bundle, opening, "discovery-hash").updated;
+  assert.deepEqual(run(bundle, opening, "discovery-hash").updated.systemic_challenge, bundle.systemic_challenge);
+  assert.notEqual(revision(bundle), revision(original));
+  assert.notEqual(systemicChallengeLane(bundle.systemic_challenge.rounds), systemicChallengeLane([]));
+  assert.equal(schema(bundle).safeParse(opening).success, false);
+  assert.equal(schema(bundle).safeParse({ phase: "challenge", results: [], findings: [] }).success, false);
+  for (let i = 0; i < checks.length; i++) {
+    assert.equal(bundle.systemic_challenge.stop_reason, undefined, `must still be open before check ${i}`);
+    const decision = bundle.systemic_challenge.decisions[0];
+    assert.equal(decision.active_check_id, `check-${i}`);
+    assert.doesNotMatch(prompt(bundle), /Build the decision agenda/);
+    assert.equal(schema(bundle).safeParse(example(bundle)).success, true);
+    if (i > 0) assert.match(prompt(bundle), new RegExp(`"focus": "Check whether caller ${i} owns persistence`));
+    const final = i === checks.length - 1;
+    const answer = { decision_id: "share-planner", check_id: `check-${i}`,
+      outcome: final ? "decided" : "narrowed",
+      evidence: [`planner.ts#caller${i}: boundary ${i} cannot be shared.`],
+      conclusion: final ? "Keep the planners separate." : `Leave boundary ${i} separate; test the remaining case.`,
+      ...(final ? {} : { next_check_id: `check-${i + 1}`, next_focus: `Check whether caller ${i + 1} owns persistence.` }) };
+    const wave = result => ({ phase: "challenge", results: [result], findings: [] });
+    assert.equal(schema(bundle).safeParse(wave({ ...answer, check_id: "unissued" })).success, false);
+    if (!final) {
+      assert.equal(schema(bundle).safeParse(wave({ ...answer, next_focus: agenda[0].question })).success, false);
+      assert.equal(schema(bundle).safeParse(wave({ ...answer, next_check_id: "check-0" })).success, false);
+      if (i > 0) {
+        const old = decision.history[0];
+        assert.equal(schema(bundle).safeParse(wave({ ...answer, conclusion: old.conclusion })).success, false);
+        assert.equal(schema(bundle).safeParse(wave({ ...answer, evidence: old.evidence })).success, false);
+      }
+    }
+    bundle = run(bundle, wave(answer), `hash-${i}`).updated;
+  }
+  assert.equal(bundle.systemic_challenge.stop_reason, "converged");
+  assert.equal(bundle.systemic_challenge.converged, true);
+  assert.equal(bundle.systemic_challenge.rounds.length, 8);
+  assert.equal(schema(bundle).safeParse(opening).success, false);
+  assert.equal(run(bundle).updated.systemic_challenge.stop_reason, "converged");
+  const nonDecision = run(original, { ...opening, agenda: [] }).updated.systemic_challenge;
+  assert.equal(nonDecision.stop_reason, "converged");
+
+  const opened = run(original, opening).updated;
+  const blocked = run(opened, { phase: "challenge", findings: [{
+    id: "cleanup", title: "Avoid a redundant tree read", category: "systemic_improvement",
+    lens: "performance", severity: "low", confidence: "high", summary: "Reuse the prior read.",
+    evidence: ["planner.ts#readTree repeats an existing observation."], affected_files: [{ path: "planner.ts" }],
+  }], results: [{
+    decision_id: "share-planner", check_id: "check-0", outcome: "unresolved",
+    evidence: ["resume state fixture is unavailable"], conclusion: "Need saved run state to distinguish identity rules.",
+  }] }).updated.systemic_challenge;
+  assert.equal(blocked.stop_reason, "unresolved");
+  assert.equal(blocked.converged, false);
+  assert.equal(blocked.findings.length, 1);
+  assert.equal(blocked.decisions[0].active_check_id, undefined);
+  const stopped = run(opened, { phase: "challenge", results: [], findings: [],
+    stop: { forced: true, reason: "Independent reviewer unavailable." },
+  }).updated.systemic_challenge;
+  assert.equal(stopped.stop_reason, "host_forced");
+  assert.equal(stopped.host_stop_reason, "Independent reviewer unavailable.");
+  assert.equal(stopped.decisions[0].active_check_id, "check-0");
+
+  const report = renderAuditReportMarkdown({
+    findings: [], work_blocks: [],
+    question_review: { completion: "complete", snapshot_id: "sample", questions: [], accepted: [],
+      adjudications: [], evidence: [], lens_decisions: [], findings: [], consolidations: [], inventory: [], omissions: [] },
+  }, { systemic_challenge: blocked });
+  assert.match(report, /agenda is exhausted; the decisions marked unresolved/);
+  assert.match(report, /resume state fixture is unavailable/);
+});

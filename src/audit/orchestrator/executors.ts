@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/next-step-helpers.test.ts, tests/audit/charter-emit-order.test.ts, tests/audit/executor-registry-sync.test.ts, tests/audit/pipeline-integration.test.ts, tests/audit/source-read-only-executors.test.ts, tests/audit/lifecycle-production-flags.test.ts, tests/audit/advance-drain-loop.test.ts, tests/audit/executor-artifact-production-declaration.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 /**
  * How an executor relates to an artifact it writes.
  *
@@ -412,7 +412,7 @@ export const EXECUTOR_REGISTRY: ExecutorDefinition[] = [
   {
     // Phase E systemic improvement-seeking challenge loop. host_delegation (NON-
     // DRAINABLE): at a deep+ ceiling it emits a second-order-adversary step
-    // (loop-until-dry, optimization/better-way mandate); at a shallow ceiling
+    // (decision-challenge, optimization/better-way mandate); at a shallow ceiling
     // (default) the runner omits deterministically — the branch in nextStepHelpers
     // gates emit vs run, mirroring charter_clarification.
     id: "systemic_challenge_executor",

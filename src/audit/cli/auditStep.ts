@@ -5,7 +5,7 @@ import { commitFold, createFoldTransaction } from "./foldTransaction.js";
 import { ensureRunSourceRoot, readRunSourceRoot, resolveRunSince } from "../io/runSnapshot.js";
 import { readAuditReviewSubmission, currentAuditReviewInputRevision } from "./reviewSubmission.js";
 import { GATE_LANES, systemicChallengeLane } from "./laneSubmissions.js";
-// sites-pinned: tests/audit/next-step-helpers.test.ts, tests/audit/charter-emit-order.test.ts, tests/audit/executor-registry-sync.test.ts, tests/audit/pipeline-integration.test.ts, tests/audit/review-evidence-right-sizing.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -37,7 +37,7 @@ import { reviewSourceScope } from "../orchestrator/questionPlanning.js";
 import { checkFileIntegrity } from "../orchestrator/fileIntegrity.js";
 
 export interface RunAuditStepOptions {
-  /** The LIVE repository root: identity (consent, manifest name, write-back). */
+  /** The live repository identity for consent, manifest naming and original-source bindings. */
   root: string;
   artifactsDir: string;
   /**

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/systemic-evidence-projection.test.ts, tests/shared/prompt-renders-its-contract.test.ts, tests/shared/design-check-provenanced-input.test.ts, tests/audit/review-file-map-context.test.ts, tests/audit/review-evidence-right-sizing.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 // Phase E — SECOND-ORDER ADVERSARY prompt (host_delegation).
 //
 // The adversary is a SEPARATE agent and receives the evidence the earlier
@@ -340,6 +340,53 @@ export function renderSecondOrderAdversaryPrompt(opts: {
   bundle: ArtifactBundle;
   evidencePaths: readonly string[];
 }): string {
+  const decisions = opts.bundle.systemic_challenge?.decisions;
+  if (decisions !== undefined) {
+    const pending = decisions.flatMap((decision) => {
+      const check = decision.checks.find((candidate) => candidate.id === decision.active_check_id);
+      if (!check) return [];
+      const consumed = new Set([...decision.history.map((answer) => answer.check_id), check.id]);
+      return [{
+        id: decision.id,
+        question: decision.question,
+        options: decision.options,
+        initial_recommendation: decision.recommendation,
+        accepted_checks: decision.history,
+        check,
+        focus: decision.history.at(-1)?.next_focus ?? check.claim,
+        remaining_checks: decision.checks.filter((candidate) => !consumed.has(candidate.id)),
+      }];
+    });
+    const exampleResults = pending.map(({ id, check }) => ({
+      decision_id: id,
+      check_id: check.id,
+      outcome: "decided",
+      evidence: ["Replace with the actual file, symbol, and observation."],
+      conclusion: "Replace with the recommendation and its cost and benefit.",
+    }));
+    return [
+      "# Systemic design challenge: test the current recommendation",
+      "Work independently of discovery and prior answers. Challenge the recommendation, not the wording. Do not run another whole-project search.",
+      "For each pending decision, run only its selected check. Inspect the exact code or authoritative evidence, test the competing explanation, and say how the result changes the tradeoff.",
+      "Use decided to recommend an option (including keeping the design) with concrete cost/benefit. Use narrowed only when new evidence settles something and an unused listed check could still change the decision; name that check and narrow its focus based on what you just learned. Use unresolved when a decision still depends on unavailable evidence or no remaining check would help. Name the missing evidence rather than retrying.",
+      "A genuinely different alternative can change the recommendation on this decision, but cannot create new checks. Report useful side findings without extending the agenda. Keep their true lens, cite source symbols and affected paths, and include evidence. Do not file a speculative improvement as a verified finding.",
+      "Work on independent decisions in parallel if your host supports it; combine the per-decision answers in the single bound result.",
+      "Return exactly one result per pending decision. Briefly record the result of the selected check and the cost or benefit it establishes. Return findings: [] if there are no new grounded improvements.",
+      "",
+      JSON.stringify(pending, null, 2),
+      "",
+      "Use the following JSON as the result field of the bound envelope shown below. The decision and check IDs are prefilled; keep them exactly as issued. Replace the example reasoning and choose the actual outcome.",
+      'For "narrowed", add both "next_check_id" (exact unused ID from remaining_checks) and "next_focus" (the narrower question supported by your new evidence). For "decided" or "unresolved", omit both fields entirely; do not send null or placeholders.',
+      'For side findings, supply id, title, category, severity, confidence, lens, summary, a nonempty evidence array, and affected_files with at least one exact repo-relative path. For example use category "systemic_improvement", severity "low", confidence "high", and the applicable lens.',
+      `Allowed lens values: ${LENSES.join(", ")}.`,
+      "",
+      "\`\`\`json",
+      JSON.stringify({ phase: "challenge", results: exampleResults, findings: [] }, null, 2),
+      "\`\`\`",
+      'If the host must stop, include any completed results plus "stop": { "forced": true, "reason": "..." }; unfinished checks will be reported, not called resolved.',
+      `Write the bound envelope to \`${opts.submissionPath}\`.`,
+    ].join("\n");
+  }
   const metricLines = opts.metrics.rollups.map(
     (rollup) => `- ${rollup.label}: ${rollup.count} ${rollup.unit}`,
   );
@@ -353,7 +400,7 @@ export function renderSecondOrderAdversaryPrompt(opts: {
   return [
     "# Design review — systemic improvement-seeking challenge (second-order adversary)",
     "",
-    `You are a SEPARATE second-order adversary. This is challenge round ${opts.round}.`,
+    `You are a SEPARATE second-order adversary. This is the discovery wave (submission ${opts.round}).`,
     `The audit already banked ${bankedFindings.length} distinct finding(s). Find what those findings and their contributors missed.`,
     "",
     ...adversaryIdentityLines(),
@@ -458,21 +505,15 @@ export function renderSecondOrderAdversaryPrompt(opts: {
     "Each list is closed. A value outside it refuses the submission — write one member, never the " +
       "list itself.",
     "",
-    "## Loop-until-dry",
+    "## Build the decision agenda",
     "",
-    "The review is done only when consecutive rounds yield NOTHING NEW. The tool also bounds this " +
-      "loop at a fixed number of rounds, so it ends whether or not it is dry.",
+    "Open-ended discovery happens here, not on every follow-up. Use the goals, critical workflows and architectural assumptions as leads. Where available, compare with external tools, established approaches, or deleting a subsystem altogether. Ground comparisons in how this project works; say what external evidence was unavailable.",
+    "Turn consequential tradeoffs into concrete questions. Give competitive options (including keeping the design), your current recommendation and why it wins on present evidence, and the specific claims an independent challenger should test.",
+    "For each check, name the disputed claim, how to verify it, and which recommendation would change under which result. Order the checks so the most decisive one goes first. Include genuinely different evidence checks, not ways to rephrase the same question. This agenda fixes the available checks for this snapshot; a later wave can choose an unused one or close the question.",
+    "File already-grounded improvements in findings even if they are not worth follow-up. An empty agenda means discovery found no consequential open decision worth checking. Explain what you examined in discovery_summary, including gaps; an empty findings array alone is not a convergence signal.",
     "",
-    "- **If this round found nothing new** — submit `\"findings\": []` and stop normally. Quiet " +
-      "rounds are how this loop ends. Do NOT manufacture a finding to look productive, and do NOT " +
-      "withhold a real one to end the loop sooner: either one turns the dry signal into noise, and " +
-      "that signal is the loop's only evidence that the work is done.",
-    "- **If you are stopping before the loop is dry** (budget spent, no further yield available) — " +
-      "say so with a top-level `stop` object (shape below) and state the reason. That ending is " +
-      "recorded as a HOST-FORCED stop, distinct from convergence. Never submit an empty `findings` " +
-      "array to mean \"I am stopping\": an empty array asserts the round found nothing new.",
-    "",
-    "## Finding ids",
+    "## IDs",
+    "Decision and check IDs use lowercase ASCII letters or digits with single hyphens between words (e.g. trace-resume-ids). Keep decision IDs unique across the agenda and check IDs unique within a decision.",
     "",
     "Supply a short, stable `id` of your own per finding. The tool namespaces it per round, so the " +
       "same id in two rounds can never stand for two different improvements.",
@@ -483,6 +524,9 @@ export function renderSecondOrderAdversaryPrompt(opts: {
     "",
     "```json",
     "{",
+    '  "phase": "discover",',
+    '  "discovery_summary": "<important assumptions checked and evidence gaps>",',
+    '  "agenda": [{ "id": "share-planner", "question": "<decision>", "options": ["keep separate", "share a function"], "recommendation": "<current tradeoff and preferred option>", "checks": [{ "id": "trace-resume-ids", "claim": "<disputed claim>", "how": "<source or evidence to inspect>", "decision_effect": "<how either outcome changes the choice>" }] }],',
     '  "findings": [{',
     '    "id": "<your short id>",',
     '    "title": "<the improvement>",',
@@ -497,15 +541,7 @@ export function renderSecondOrderAdversaryPrompt(opts: {
     "}",
     "```",
     "",
-    "To stop the loop early, add the `stop` key to that same document. Keep in `findings` whatever " +
-      "this round did deliver — a stop never discards delivered work:",
-    "",
-    "```json",
-    "{",
-    '  "findings": [],',
-    '  "stop": { "forced": true, "reason": "<why the loop is being stopped before it is dry>" }',
-    "}",
-    "```",
+    'If the host must stop, add "stop": { "forced": true, "reason": "..." } and preserve the agenda and findings you did deliver.',
     "",
   ].join("\n");
 }

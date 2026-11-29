@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/next-step-lifecycle.test.ts, tests/remediate/next-step-pipeline-dispatch.test.ts, tests/remediate/friction-capture-closeout.test.ts
+// sites-pinned: tests/remediate-resume-choice.test.mjs
 import type { StepStatus, AccessDeclaration } from "audit-tools/shared";
 
 export const REMEDIATION_STEP_CONTRACT_VERSION =
@@ -38,7 +38,7 @@ export type RemediationStepKind =
   | "operator_cancelled"
   | "confirm_intent"
   | "confirm_auto_discovered_input"
-  | "confirm_resume_or_restart"
+  | "confirm_resume"
   | "locate_input"
   | "collect_starting_point"
   | "synthesize_intake"

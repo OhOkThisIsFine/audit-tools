@@ -1,3 +1,4 @@
+import type { SystemicChallengeRegister } from "../types/systemicChallenge.js";
 // sites-pinned: tests/audit-smoke.test.mjs
 import type { Finding } from "../types.js";
 import type { AuditScopeManifest } from "../types/auditScope.js";
@@ -225,6 +226,7 @@ export function applyNarrative(
 }
 
 export interface RenderAuditReportOptions {
+  systemic_challenge?: SystemicChallengeRegister;
   /** Scope manifest for the run; when delta, the report header reports it honestly. */
   scope?: AuditScopeManifest;
   /**
@@ -1191,6 +1193,25 @@ function renderQuestionReport(report: RenderableAuditReport, review: QuestionRev
       lines.push(`- ${theme.title}: ${theme.root_cause} [${theme.finding_ids.join(", ")}]`);
     }
     for (const risk of report.top_risks ?? []) lines.push(`- Risk: ${risk}`);
+  }
+  const systemic = options.systemic_challenge;
+  if (systemic && systemic.status !== "omitted") {
+    const reason = systemic.stop_reason;
+    lines.push("", "## Systemic design challenge", "");
+    if (reason === "converged") lines.push("Discovery and all selected decision checks are complete.");
+    else if (reason === "host_forced") lines.push(`Stopped by the host: ${systemic.host_stop_reason ?? "reason not recorded"}.`);
+    else if (reason === "unresolved") lines.push("The check agenda is exhausted; the decisions marked unresolved below are not settled.");
+    else if (reason === "round_ceiling") lines.push("An older review stopped at its round ceiling without convergence.");
+    else if (!systemic.converged) lines.push("The systemic challenge was not completed.");
+    if (systemic.discovery_summary) lines.push("", systemic.discovery_summary);
+    for (const decision of systemic.decisions ?? []) {
+      const last = decision.history.at(-1);
+      const disposition = decision.active_check_id ? "not completed" : last?.outcome ?? "unresolved";
+      const pending = decision.checks.find((check) => check.id === decision.active_check_id);
+      lines.push(`- **${disposition}:** ${decision.question} ${last?.conclusion ?? decision.recommendation}`);
+      if (pending) lines.push(`  - Unfinished check: ${pending.claim}`);
+      if (last) lines.push(`  - Evidence: ${last.evidence.join("; ")}`);
+    }
   }
   if (review.file_coverage) {
     const { admitted_count, inspected_count, gaps } = review.file_coverage;

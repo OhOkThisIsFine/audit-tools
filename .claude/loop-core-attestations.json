@@ -288,6 +288,36 @@
         "src/shared/submission/submissionLedger.ts": "b9143a5ecd46e4db9338f9ea6c3ede8815f9a786"
       }
     },
+    "2e666568fb0982ac": {
+      "reviewed_by": "self05724_outside",
+      "attester_class": "agent",
+      "checked": "Independent review of exact source and final comment-only pin changes: systemic schema and progress, failure diagnostics, formatter snapshot and proposal custody, restart isolation, linked npm and retirement markers, plus preceding judge handoff. Windows contract suite 102 passed on exact source.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "1459c2f1d9632984abc05d88039261cf44d5f6f1",
+        "ran_at": "2026-11-29T01:03:14.648Z"
+      },
+      "attested_at": "2026-11-29T01:03:26.785Z",
+      "vouches": {
+        "src/audit/cli/conceptualDispatch.ts": "8a96570d55d27289d811a308c8b9dc9e750bd326",
+        "src/audit/cli/fanoutLanes.ts": "4abc685024f65df0e457425bd1ef095ab711a408",
+        "src/audit/cli/laneSubmissions.ts": "5dfb470026a013e7eeabd4d63f5b7c75d881ae20",
+        "src/audit/cli/laneValidators.ts": "d750a4b78c102ccf75be0d89e677aa3bd930a03b",
+        "src/audit/cli/nextStepCommand.ts": "0647d0257b32dce3a4f0f48b00949bd54f4d8635",
+        "src/audit/cli/nextStepHelpers.ts": "d957cc97f19cb1548fd5d0817b4f2fec56854614",
+        "src/audit/io/runSnapshot.ts": "411e7478a4398a2718340fdb75a7260bc57aa19c",
+        "src/audit/orchestrator/advanceTypes.ts": "37b673e88a2d2fc3f937a3c3cf0a2fb87c00c6ab",
+        "src/audit/orchestrator/autoFixExecutor.ts": "1d94424f7de21ec5286ff3eba35014a37222670e",
+        "src/audit/orchestrator/executors.ts": "1eea721c56c5da4cad6cca069fe7353a017d41fe",
+        "src/audit/orchestrator/state.ts": "6e3115d4582edbe5bcceb1e51438a9810081c8f7",
+        "src/audit/orchestrator/synthesisExecutors.ts": "ec8e48e575e6e73e9588771593565eef9e6b342f",
+        "src/audit/orchestrator/systemicChallengeExecutor.ts": "78cbcd5f61f37b7fff8b15489f3276cd44ecff77",
+        "src/audit/systemic/secondOrderAdversaryPrompt.ts": "310a91583d1268a5b85de74804bd4e9385db12a7",
+        "src/remediate/steps/nextStep.ts": "471875390431c27fa4361ca52b4a42169c8a782a"
+      }
+    },
     "380a3e547fdf760b": {
       "reviewed_by": "audit-tools-independent-security-review-v0579",
       "attester_class": "agent",
@@ -1109,7 +1139,7 @@
       "review": "380a3e547fdf760b"
     },
     "src/audit/cli/conceptualDispatch.ts": {
-      "review": "125df8465e603407"
+      "review": "2e666568fb0982ac"
     },
     "src/audit/cli/confirmIntentStep.ts": {
       "review": "05f8b80e6a4a4b67"
@@ -1121,22 +1151,22 @@
       "review": "05f8b80e6a4a4b67"
     },
     "src/audit/cli/fanoutLanes.ts": {
-      "review": "d9632808536dd1ea"
+      "review": "2e666568fb0982ac"
     },
     "src/audit/cli/foldTransaction.ts": {
       "review": "25937b59112c3661"
     },
     "src/audit/cli/laneSubmissions.ts": {
-      "review": "25937b59112c3661"
+      "review": "2e666568fb0982ac"
     },
     "src/audit/cli/laneValidators.ts": {
-      "review": "a712756e4b77a26a"
+      "review": "2e666568fb0982ac"
     },
     "src/audit/cli/nextStepCommand.ts": {
-      "review": "25937b59112c3661"
+      "review": "2e666568fb0982ac"
     },
     "src/audit/cli/nextStepHelpers.ts": {
-      "review": "25937b59112c3661"
+      "review": "2e666568fb0982ac"
     },
     "src/audit/cli/prompts.ts": {
       "review": "a712756e4b77a26a"
@@ -1157,7 +1187,7 @@
       "review": "125df8465e603407"
     },
     "src/audit/io/runSnapshot.ts": {
-      "review": "125df8465e603407"
+      "review": "2e666568fb0982ac"
     },
     "src/audit/orchestrator/acquisitionExecutor.ts": {
       "review": "05f8b80e6a4a4b67"
@@ -1166,7 +1196,7 @@
       "review": "74f5fdb4c95e9366"
     },
     "src/audit/orchestrator/advanceTypes.ts": {
-      "review": "aca87556da5ba611"
+      "review": "2e666568fb0982ac"
     },
     "src/audit/orchestrator/analyzerCalibration.ts": {
       "review": "25937b59112c3661"
@@ -1181,7 +1211,7 @@
       "review": "aca87556da5ba611"
     },
     "src/audit/orchestrator/autoFixExecutor.ts": {
-      "review": "f20b857654eebefb"
+      "review": "2e666568fb0982ac"
     },
     "src/audit/orchestrator/charterClarificationExecutor.ts": {
       "review": "f20b857654eebefb"
@@ -1238,7 +1268,7 @@
       "review": "a712756e4b77a26a"
     },
     "src/audit/orchestrator/executors.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "2e666568fb0982ac"
     },
     "src/audit/orchestrator/fileIntegrity.ts": {
       "review": "42e42270e8c264c9"
@@ -1331,7 +1361,7 @@
       "review": "58a44ca3a3caea9d"
     },
     "src/audit/orchestrator/state.ts": {
-      "review": "a712756e4b77a26a"
+      "review": "2e666568fb0982ac"
     },
     "src/audit/orchestrator/structureExecutors.ts": {
       "review": "d9632808536dd1ea"
@@ -1340,10 +1370,10 @@
       "review": "05f8b80e6a4a4b67"
     },
     "src/audit/orchestrator/synthesisExecutors.ts": {
-      "review": "a712756e4b77a26a"
+      "review": "2e666568fb0982ac"
     },
     "src/audit/orchestrator/systemicChallengeExecutor.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "2e666568fb0982ac"
     },
     "src/audit/orchestrator/taskAffinityGraph.ts": {
       "review": "aca87556da5ba611"
@@ -1367,7 +1397,7 @@
       "review": "d9632808536dd1ea"
     },
     "src/audit/systemic/secondOrderAdversaryPrompt.ts": {
-      "review": "380a3e547fdf760b"
+      "review": "2e666568fb0982ac"
     },
     "src/remediate/contractPipeline/runtimePlanAuthority.ts": {
       "review": "e09950eff69f8991"
@@ -1421,7 +1451,7 @@
       "review": "05f8b80e6a4a4b67"
     },
     "src/remediate/steps/nextStep.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "2e666568fb0982ac"
     },
     "src/remediate/steps/planningGraph.ts": {
       "review": "d9632808536dd1ea"
