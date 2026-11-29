@@ -22,7 +22,7 @@ is deleted too.
 | INV-CC | Idempotent, sole-writer intent guidance bootstrap. | `src/shared/intake/guidanceBootstrap.ts` |
 | INV-CK | Deterministic identity, idempotency, and content keys. | `src/shared/contentKey.ts`; `src/shared/stableStringify.ts` |
 | INV-COVERAGE | Per-module remediation coverage joins preserve every owned finding's terminal outcome, verification evidence, and producing-module attribution; run close also reports planned findings missing from state. | `runClosePhase` in `src/remediate/phases/close.ts`; `RemediationItemState.recorded_by_module` in `src/remediate/state/types.ts`; `RemediationOutcomeRecord.recorded_by_module` in `src/shared/types/remediationOutcome.ts` |
-| INV-DA | Analyzer deletion signals remain advisory and never authorize unattended deletion. | `src/remediate/review/autonomousGate.ts` |
+| INV-DA | Analyzer deletion signals remain advisory and never authorize unattended deletion. | `src/remediate/steps/nextStep.ts` |
 | INV-GND | Missing grounding evidence is treated as ungrounded. | `src/shared/validation/findingGrounding.ts` |
 | INV-ISC | Every `RemediationItemStatus` belongs to exactly one classification under an exhaustive `Record<RemediationItemStatus, boolean>` for each partition axis (in-progress/terminal/skip/unsuccessful-end), so a new status is a compile error at every unhandled axis rather than a silently-permissive membership test. | `src/remediate/state/itemStatus.ts` |
 | INV-ISC-CLOSE-PHASE-PRECONDITION | The close phase force-closes `blocked`/`needs_clarification` items to `abandoned` so a run can end without livelocking or rendering a non-terminal item as a partial completion. | `src/remediate/state/itemStatus.ts` |

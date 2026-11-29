@@ -40,6 +40,7 @@ export const LOOP_CORE_PATTERNS = [
   "src/remediate/droppedFindingsRecord.ts",
   "src/remediate/intent/intentPersistence.ts",
   "src/remediate/review/filterDispositions.ts",
+  "src/remediate/review/reviewDecision.ts",
   "src/remediate/review/reviewGate.ts",
   "src/remediate/review/reviewNecessity.ts",
   "src/remediate/riskSignal.ts",

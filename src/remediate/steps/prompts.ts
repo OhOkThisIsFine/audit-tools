@@ -1,5 +1,5 @@
 import { backtickList } from "../../shared/reporting/markdown.js";
-// sites-pinned: tests/remediate/clarification-round-contract.test.ts, tests/remediate/intake-starting-point-contract.test.ts, tests/remediate/n-r04-intent-checkpoint.test.ts
+// sites-pinned: tests/autonomous-review.test.mjs, tests/remediate-resume-choice.test.mjs
 import type {
   ClarificationRequest,
   RemediationItemState,
@@ -193,18 +193,20 @@ ${tierSections}
 
 ## Record the user's decision
 
-Every finding is fixed unless the user declines it. Write JSON to exactly:
+Only after the user decides, record the decision in JSON at exactly:
 
 \`${resolutionPath}\`
 
 \`\`\`json
 {
+  "plan_id": ${JSON.stringify(request.plan_id)},
   "declined_findings": [],
   "declined_tiers": []
 }
 \`\`\`
 
-The file above approves every finding.
+The file above records approval for every finding. Include the current request's
+\`plan_id\` exactly as shown.
 
 - To decline one finding, add \`{ "finding_id": "<id>", "reason": "<the user's
   reason, in their words>" }\` to \`declined_findings\`. \`reason\` is optional; leave

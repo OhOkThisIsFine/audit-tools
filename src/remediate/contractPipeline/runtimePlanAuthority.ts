@@ -1,7 +1,8 @@
-// sites-pinned: tests/remediate/close-plan-authority.test.ts, tests/remediate/execution-unit-runtime.test.ts, tests/remediate/executable-plan-safety.test.ts
+// sites-pinned: tests/autonomous-review.test.mjs, tests/plan-authority.test.mjs
 import { stableStringify } from "audit-tools/shared";
 import { errorMessage } from "../../shared/io/json.js";
 import { ExecutableChangePlanSchema } from "../../shared/types/executionPlan.js";
+import { hasUnconfirmedLegacyReviewDecision, LEGACY_REVIEW_RECOVERY } from "../review/reviewDecision.js";
 import type { RemediationState } from "../state/store.js";
 import { executionPlanRevision, readApprovedExecutionPlan, readPendingReplan } from "./executionPlan.js";
 
@@ -30,6 +31,9 @@ export async function assertApprovedRuntimePlan(artifactsDir: string, state: Rem
 /** Exact readback for next-step's activation recovery; this does not grant execution. */
 export async function verifyPersistedRuntimePlan(artifactsDir: string, state: RemediationState) {
   try {
+    if (await hasUnconfirmedLegacyReviewDecision(artifactsDir)) {
+      throw new RemediationPlanAuthorityError(LEGACY_REVIEW_RECOVERY);
+    }
     const approved = await readApprovedExecutionPlan(artifactsDir);
     const plan = state.plan;
     if (!approved || !plan) throw new RemediationPlanAuthorityError(
