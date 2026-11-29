@@ -21,7 +21,7 @@ import {
   readPlanReviewHistory, readPlanReview, readApprovedExecutionPlan,
   CritiqueSchema, CriticSchema, PlanJudgeSchema, PlanRiskDecisionSchema, PLAN_REVIEW_ROLES, executionPlanContextIssues,
   PlanReviewReceiptSchema, readExecutionIntent, type PlanSource, type PlanReviewRole, type CanonicalPlan, type PlanReviewReceipt,
-  readPendingReplan, readReplanBase, type PlanReviewHistory,
+  readPendingReplan, readReplanBase, resolvePlanCounterexamples, type PlanReviewHistory,
 } from "../contractPipeline/executionPlan.js";
 
 export { readApprovedExecutionPlan } from "../contractPipeline/executionPlan.js";
@@ -293,22 +293,27 @@ export async function buildNextContractPipelineStep(options: ContractPipelineSte
     if (role === "judge") {
       const judge = PlanJudgeSchema.parse(result.result);
       const history = await readPlanReviewHistory(options.artifactsDir);
+      const counterexamples = await mergedCounterexamples(options.artifactsDir, canonical.revision_sha256, history);
       if (judge.verdict !== "approved") {
-        const counterexamples = await mergedCounterexamples(options.artifactsDir, canonical.revision_sha256, history);
         const acceptedIds = judge.classifications.filter(entry => entry.classification === "accepted").map(entry => entry.counterexample_id);
         if (history.repair_rounds >= 8) return repairBoundSpent(options, "Plan review", "judge-accepted counterexamples", acceptedIds.map(id => counterexamples.get(id) ?? { id }), lockedHistory);
         await writeJsonFile(paths.history, { counterexamples: [...counterexamples.values()], accepted_ids: acceptedIds, repair_rounds: history.repair_rounds + 1, repair_revision: canonical.revision_sha256, repair_reason: JSON.stringify(judge) });
         return authorStep(options, source, lockedHistory, canonical, JSON.stringify(judge, null, 2));
       }
+      const finalExamples = [...counterexamples.values()];
+      const { issues } = resolvePlanCounterexamples(canonical.plan, finalExamples);
+      if (issues.length) return authorStep(options, source, lockedHistory, canonical, [
+        ...issues,
+        "Remove unsupported IDs, or correct them to the ID of a recorded counterexample the unit actually addresses. Do not create history entries. Keep previously accepted counterexamples addressed.",
+      ].join("\n"));
       const residuals = judge.classifications.filter(entry => entry.classification === "residual_risk");
       if (residuals.length) {
         const riskPath = paths.riskDecisions;
         const risk = PlanRiskDecisionSchema.safeParse(await readOptionalJsonFile<unknown>(riskPath));
         if (!risk.success || risk.data.revision_sha256 !== canonical.revision_sha256 || residuals.some(entry => !risk.data.accepted_counterexample_ids.includes(entry.counterexample_id))) return emit(options, `# Accept or repair remaining risks\n\nThe independent judge proposes these residual risks, which remain the operator's choice:\n${JSON.stringify(residuals,null,2)}\nAsk the operator to accept them or revise the plan. Explicit acceptance is recorded at ${riskPath}: ${JSON.stringify({revision_sha256:canonical.revision_sha256,confirmed_by:"host",accepted_counterexample_ids:residuals.map(entry=>entry.counterexample_id)})}. Never infer risk acceptance from the judge's classification.\n\n${lockedHistory}`, "blocked");
       }
-      const finalExamples = await mergedCounterexamples(options.artifactsDir, canonical.revision_sha256, history);
       // Approval closes this review cycle: the repair bound is per cycle, so a later revision of the approved plan starts at zero.
-      await writeJsonFile(paths.history,{counterexamples:[...finalExamples.values()],accepted_ids:[],repair_rounds:0});
+      await writeJsonFile(paths.history,{counterexamples:finalExamples,accepted_ids:[],repair_rounds:0});
       const reviews=Object.fromEntries(await Promise.all(PLAN_REVIEW_ROLES.map(async role=>[role,hashContent(stableStringify(await readPlanReview(options.artifactsDir,role,canonical.revision_sha256)))])));
       await writeJsonFile(paths.approval, { revision_sha256: canonical.revision_sha256, judge_input_sha256: result.input_sha256,
         owner_decision_sha256: hashContent(stableStringify(await readOptionalJsonFile<unknown>(paths.ownerDecision) ?? null)),

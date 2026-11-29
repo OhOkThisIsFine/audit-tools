@@ -52,6 +52,7 @@ ${JSON.stringify({
   }, null, 2)}
 
 Stable IDs identify requirements and units, not array positions. Preserve existing IDs when unrelated work is inserted/reordered. To remove an unlocked requirement, supply retired_requirements: [{id,reason,replaced_by:[]}]. This is a complete semantic revision, not patch operations.
+Use addresses_counterexample_ids only for counterexamples recorded by plan reviewers that the unit actually addresses; keep it empty when there are none. Do not use finding IDs or placeholders here.
 
 For question-report findings, keep every original source and its verification obligations attached to the approved canonical finding. Plan each original assertion with its exact expected text, all referenced scope paths and source_obligation:{finding_id,obligation_id}; add separate regression assertions as needed. Identify actual dependencies and integration checks; the close step reruns each required analyzer separately. An opportunity, lead, or unresolved question is context, not permission to implement it. For a canonical finding presented as a \`Design option:\`, do not assume the present behavior is broken. Carry forward the option and its tradeoff to the existing plan decision. If the operator has authorized the change, define the chosen endpoint and prove that required behavior survives; otherwise propose a \`deferred\` disposition with the local evidence and the choice still open. Do not label an unchosen or deferred option \`refuted\` unless the evidence actually refutes its premise.
 

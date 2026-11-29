@@ -4,7 +4,7 @@ import { errorMessage } from "../../shared/io/json.js";
 import { ExecutableChangePlanSchema } from "../../shared/types/executionPlan.js";
 import { hasUnconfirmedLegacyReviewDecision, LEGACY_REVIEW_RECOVERY } from "../review/reviewDecision.js";
 import type { RemediationState } from "../state/store.js";
-import { executionPlanRevision, readApprovedExecutionPlan, readPendingReplan } from "./executionPlan.js";
+import { executionPlanRevision, readApprovedExecutionPlan, readPendingReplan, resolvePlanCounterexamples } from "./executionPlan.js";
 
 /** A recoverable authority failure; it never invalidates or deletes accepted evidence. */
 export class RemediationPlanAuthorityError extends Error {
@@ -41,19 +41,20 @@ export async function verifyPersistedRuntimePlan(artifactsDir: string, state: Re
     );
     const semantic = ExecutableChangePlanSchema.strip().parse(plan);
     const { history } = approved;
-    const referenced = new Set(plan.units.flatMap(unit => unit.addresses_counterexample_ids));
-    const counterexamples = history.counterexamples.filter(example => referenced.has(example.id));
+    const { counterexamples, issues } = resolvePlanCounterexamples(semantic, history.counterexamples);
     if (approved.canonical.revision_sha256 !== plan.review_revision_sha256 ||
         executionPlanRevision(semantic, approved.canonical.source_sha256, approved.canonical.context_files) !== approved.canonical.revision_sha256 ||
         stableStringify(plan.findings) !== stableStringify(approved.source.findings) ||
         stableStringify(plan.request ?? null) !== stableStringify(approved.source.request ?? null) ||
         stableStringify(plan.audit_read ?? null) !== stableStringify(approved.source.audit_read) ||
-        counterexamples.length !== referenced.size ||
         stableStringify(plan.review_counterexamples ?? []) !== stableStringify(counterexamples)) {
       throw new RemediationPlanAuthorityError(
         "The runtime plan or source provenance does not match the current independently approved revision. Restore the reviewed plan or submit and review the change before dispatch, acceptance or closing.",
       );
     }
+    if (issues.length) throw new RemediationPlanAuthorityError(
+      `Reviewed counterexample evidence is inconsistent. Submit a corrected plan for fresh review: ${issues.join(" ")}`,
+    );
     return approved;
   } catch (error) {
     if (error instanceof RemediationPlanAuthorityError) throw error;

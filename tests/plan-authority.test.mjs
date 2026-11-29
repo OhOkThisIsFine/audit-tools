@@ -9,6 +9,65 @@ import { pathToFileURL } from "node:url";
 const checkout = resolve(process.env.AUDIT_TOOLS_TRIAL_CHECKOUT ?? process.cwd());
 const load = file => import(pathToFileURL(join(checkout, "dist", file)).href);
 
+test("first-plan approval sends unknown counterexample references back to the author", async t => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), "plan-reference-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const artifactsDir = join(root, ".audit-tools", "remediation");
+  const options = { root, artifactsDir, runId: "plan-reference" };
+  const { executionPlanPaths, readCanonicalPlan, readApprovedExecutionPlan } = await load("remediate/contractPipeline/executionPlan.js");
+  const { buildNextContractPipelineStep } = await load("remediate/steps/contractPipeline.js");
+  const { verifyPersistedRuntimePlan } = await load("remediate/contractPipeline/runtimePlanAuthority.js");
+  const paths = executionPlanPaths(artifactsDir);
+  const put = (path, value) => writeFile(path, JSON.stringify(value));
+  const get = async path => JSON.parse(await readFile(path, "utf8"));
+  await mkdir(paths.directory, { recursive: true });
+  await writeFile(join(root, "title.txt"), "Fixture title\n");
+  await put(paths.source, { plan_id: "plan-reference", findings: [], audit_read: null, sources: [] });
+  const plan = {
+    plan_id: "plan-reference", objective: "Record the title", non_goals: [], source_dispositions: [],
+    requirements: [{ id: "req", description: "Record the title", source_finding_ids: [], change_kind: "addition",
+      assertions: [{ kind: "positive", description: "Title is recorded", scope_paths: ["title.txt"] }] }],
+    units: [{ id: "title", title: "Record title", description: "Record the title", source_finding_ids: [],
+      requirement_ids: ["req"], dependencies: [], read_paths: ["title.txt"], allowed_files: ["title.txt"],
+      required_tests: [], affected_interfaces: [], addresses_counterexample_ids: ["seen", "invented"] }],
+  };
+  const example = { id: "seen", claim: "The fixture title needs checking", reproduction_steps: ["Read the fixture title specification"],
+    expected: "Title check", actual: "Title check", requirement_ids: ["req"], unit_ids: ["title"] };
+  const reviewResults = {
+    critique: { verdict: "approved", issues: [] },
+    critic: { counterexamples: [example] },
+    judge: { verdict: "approved", classifications: [{ counterexample_id: "seen", classification: "invalid", rationale: "Fixture check is covered" }],
+      requirement_assessments: [{ requirement_id: "req", verdict: "satisfied", evidence: ["The fixture checks the title"] }],
+      disposition_assessments: [] },
+  };
+  const review = async () => {
+    for (const [role, result] of Object.entries(reviewResults)) {
+      const step = await buildNextContractPipelineStep(options);
+      const prompt = await readFile(step.prompt_path, "utf8");
+      assert.ok(prompt.includes(`# Executable plan ${role}`), prompt);
+      const { prompt_sha256 } = await get(paths.review(role).request);
+      await put(paths.review(role).submission, { contract_version: "review-submission/v1", prompt_sha256,
+        review: { mode: "independent", reason: "Synthetic review fixture" }, result });
+    }
+    return buildNextContractPipelineStep(options);
+  };
+  await put(paths.submission, { base_revision_sha256: null, plan });
+  const repair = await review();
+  const repairPrompt = await readFile(repair.prompt_path, "utf8");
+  assert.match(repairPrompt, /Revise the executable change plan/);
+  assert.match(repairPrompt, /Unit "title" cites unknown counterexample "invented"/);
+  assert.doesNotMatch(repairPrompt, /unknown counterexample "seen"/);
+  await assert.rejects(readFile(paths.approval), { code: "ENOENT" });
+  const first = await readCanonicalPlan(artifactsDir);
+  plan.units[0].addresses_counterexample_ids = ["seen"];
+  await put(paths.submission, { base_revision_sha256: first.revision_sha256, plan });
+  assert.equal(await review(), null);
+  const approved = await readApprovedExecutionPlan(artifactsDir);
+  assert.deepEqual(approved.history.counterexamples, [example]);
+  assert.ok(await verifyPersistedRuntimePlan(artifactsDir, { plan: { ...approved.canonical.plan,
+    review_revision_sha256: approved.canonical.revision_sha256, review_counterexamples: [example], findings: [] } }));
+});
+
 test("closeout matches archived obligation IDs regardless of order, including a later writer", async t => {
   const temp = await realpath(tmpdir());
   const root = await mkdtemp(join(temp, "plan-obligations-"));

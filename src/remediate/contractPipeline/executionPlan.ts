@@ -112,6 +112,18 @@ export interface PlanReviewHistory {
   repair_reason?: string;
 }
 
+/** Resolve plan references against exactly the history that will grant execution. */
+export function resolvePlanCounterexamples(plan: Pick<ExecutableChangePlan, "units">, history: PlanReviewHistory["counterexamples"]) {
+  const referenced = new Set(plan.units.flatMap(unit => unit.addresses_counterexample_ids));
+  const counterexamples = history.filter(example => referenced.has(example.id));
+  const available = new Set(counterexamples.map(example => example.id));
+  const issues = plan.units.flatMap(unit => [...new Set(unit.addresses_counterexample_ids)]
+    .filter(id => !available.has(id))
+    .map(id => `Unit ${JSON.stringify(unit.id)} cites unknown counterexample ${JSON.stringify(id)} in addresses_counterexample_ids.`));
+  if (available.size !== counterexamples.length) issues.push("The review history has duplicate records for a cited counterexample.");
+  return { counterexamples, issues };
+}
+
 export function executionPlanPaths(artifactsDir: string) {
   const directory = join(artifactsDir, "intake", "plan");
   return {
