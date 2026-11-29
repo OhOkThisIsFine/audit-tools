@@ -379,10 +379,10 @@ export function buildReviewQuestionPlan(bundle: ArtifactBundle, options: PlanOpt
     if (members.length < 2) continue;
     const refs = sourceRefs([entry, ...members.map(({ entry: path }) => path), ...flows.flatMap((flow) => flow.paths.filter((path) => sourceStatus(path) === undefined))]);
     const contract = sourceRefs(members.flatMap((op) => op.contract.map(({ path }) => path)));
-    const expectation = "Establish the shared state-preservation rule and trace each bound caller path that can affect it without assuming an unwritten policy.";
+    const expectation = "Establish the shared state rule from evidence. Trace each relevant bound path from the producer through persistence and validation to the consumer and its outcome, including partial completion, retry, resume, or close where applicable. Identify the shared enforcement point or a path that avoids it; mark any unverified boundary rather than inferring coverage.";
     add("behavior", `shared-state:${entry}`, "invariant", `Shared invariant at ${entry}`, refs, contract, expectation,
       { context: { start: source(entry) }, membership: members.map(({ id }) => id), parts: members.map((op) => ({
-        part_id: op.id, expectation: `Establish how ${op.title} preserves the shared rule.`,
+        part_id: op.id, expectation: `Show where ${op.title} enforces or avoids the shared rule, and the effect on the downstream outcome.`,
       })) });
   }
 

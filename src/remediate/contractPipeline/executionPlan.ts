@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Stats } from "node:fs";
 import { mkdir, rename, readFile, lstat, readdir, rm } from "node:fs/promises";
 import { z } from "zod";
-import { contentSha256, hashContent, stableStringify, readOptionalJsonFile, writeJsonFile, repoRelativePath, toPosixPath, commandLeavesDeclaredShape, FindingSchema, AuditReadSchema, readIntentCheckpoint, fileExclusionReason, pathMatchesPrefix, EXCLUDED_OVERRIDE_STATUSES, AUDIT_TOOLS_DIRNAME, compareCodeUnits } from "audit-tools/shared";
+import { contentSha256, hashContent, stableStringify, readOptionalJsonFile, writeJsonFile, repoRelativePath, toPosixPath, commandLeavesDeclaredShape, FindingSchema, FindingThemeSchema, AuditReadSchema, readIntentCheckpoint, fileExclusionReason, pathMatchesPrefix, EXCLUDED_OVERRIDE_STATUSES, AUDIT_TOOLS_DIRNAME, compareCodeUnits } from "audit-tools/shared";
 import { IntentCheckpointSchema } from "../../shared/types/intentCheckpoint.js";
 import { ExecutableChangePlanSchema, type ExecutableChangePlan, ExecutionRequestSchema, executionPlanReferenceIssues } from "../../shared/types/executionPlan.js";
 import { ContractReviewProvenanceSchema, reviewIndependenceIssue } from "../../shared/types/reviewIndependence.js";
@@ -17,6 +17,7 @@ const ExecutionIntentSchema=IntentCheckpointSchema.omit({confirmed_at:true,closi
 export const PlanSourceSchema = z.object({
   plan_id: text,
   findings: z.array(FindingSchema),
+  advisory_themes: z.array(FindingThemeSchema).optional(),
   question_report: z.literal(true).optional(),
   request: ExecutionRequestSchema.optional(),
   audit_read: AuditReadSchema.nullable(),
@@ -110,6 +111,18 @@ export interface PlanReviewHistory {
   repair_rounds: number;
   repair_revision?: string;
   repair_reason?: string;
+}
+
+/** Resolve plan references against exactly the history that will grant execution. */
+export function resolvePlanCounterexamples(plan: Pick<ExecutableChangePlan, "units">, history: PlanReviewHistory["counterexamples"]) {
+  const referenced = new Set(plan.units.flatMap(unit => unit.addresses_counterexample_ids));
+  const counterexamples = history.filter(example => referenced.has(example.id));
+  const available = new Set(counterexamples.map(example => example.id));
+  const issues = plan.units.flatMap(unit => [...new Set(unit.addresses_counterexample_ids)]
+    .filter(id => !available.has(id))
+    .map(id => `Unit ${JSON.stringify(unit.id)} cites unknown counterexample ${JSON.stringify(id)} in addresses_counterexample_ids.`));
+  if (available.size !== counterexamples.length) issues.push("The review history has duplicate records for a cited counterexample.");
+  return { counterexamples, issues };
 }
 
 export function executionPlanPaths(artifactsDir: string) {
@@ -531,5 +544,6 @@ export async function readApprovedExecutionPlan(artifactsDir: string): Promise<{
     const decision=PlanRiskDecisionSchema.safeParse(risk);
     if(!decision.success || decision.data.revision_sha256!==canonical.revision_sha256 || residuals.some(entry=>!decision.data.accepted_counterexample_ids.includes(entry.counterexample_id)))return undefined;
   }
+  if (resolvePlanCounterexamples(canonical.plan, history.counterexamples).issues.length) return undefined;
   return { canonical, source, history };
 }

@@ -182,6 +182,8 @@ export function renderSynthesisNarrativePrompt(
     "- Every `finding_ids` entry is a finding id of this audit, copied exactly. One unknown id refuses the whole narrative.",
     "- A finding belongs to at most one theme. Two themes that claim the same finding refuse the whole narrative.",
     "- Prefer a few substantive themes over many thin ones.",
+    "- For consequential findings that span stages, group by the same evidenced invariant failure, not by similar symptoms. In `root_cause`, name the rule, trace it from producer through persistence and validation to the consuming outcome, and identify the shared enforcement gap or path that avoids it. Trace normal paths plus partial completion, retry, resume, or close only where they matter; label missing evidence rather than inventing links.",
+    "- In `suggested_fix_pattern` for such a theme, target the underlying rule at its shared boundary where practical; use multiple coordinated fixes if needed. Name one end-to-end regression check that distinguishes the root fix from a symptom patch, or explicitly name the boundary that remains untested.",
     "",
   ].join("\n");
 }

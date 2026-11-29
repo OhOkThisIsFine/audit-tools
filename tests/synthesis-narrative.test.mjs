@@ -62,6 +62,11 @@ test("narrative brief has supported tradeoffs and material coverage limits witho
   }
   assert.doesNotMatch(prompt, /Unsupported change\.|before summarizing the result/);
   assert.ok(prompt.includes(`Open ${reportPath} only if`));
+  for (const requirement of ["same evidenced invariant failure, not by similar symptoms",
+    "producer through persistence and validation to the consuming outcome",
+    "end-to-end regression check", "boundary that remains untested"]) {
+    assert.ok(prompt.includes(requirement), requirement);
+  }
 });
 
 test("narrative brief prioritizes severe findings and points to the full report for material overflow", () => {
