@@ -3,7 +3,7 @@ import { hashContent } from "../../shared/hash.js";
 import { uniqueSorted } from "../../shared/compareCodeUnits.js";
 import type { AuditRead } from "../../shared/types/finding.js";
 import {
-  QuestionAuditFindingsReportSchema, type ReviewFindingConsolidation,
+  QuestionAuditFindingsReportSchema, type ReviewFindingConsolidation, type ReviewFindingHold,
 } from "../../shared/types/questionReviewReport.js";
 import {
   BuiltInReviewLensSchema, REVIEW_QUESTION_CONTRACT_VERSION, ReviewLensSchema, ReviewPlanSchema,
@@ -13,7 +13,7 @@ import {
 import {
   acceptQuestionReview, indexQuestionDependencies, type AuditQuestionBinding,
 } from "../cli/dispatch/questionReviewAcceptance.js";
-import { buildQuestionAuditFindingsReport } from "../reporting/questionReport.js";
+import { buildQuestionAuditFindingsReport, type SharedCauseGroup } from "../reporting/questionReport.js";
 import type { SourceInventory, SourceRegion } from "./purposeCoverage.js";
 import { purposeDigest, type PurposePlan } from "./purposePlanning.js";
 
@@ -37,6 +37,7 @@ export function makePurposeReportBinding(input: {
   lens: LensPlan;
   sources: SourceInventory;
   evidence?: readonly ReviewEvidence[];
+  followupKey?: string;
 }): PurposeReportBinding {
   const { snapshotId, lens, sources } = input;
   const sourceFiles = Object.entries(sources).map(([path, source]) => {
@@ -52,9 +53,11 @@ export function makePurposeReportBinding(input: {
   const sourceDependencies = sourceFiles.filter(file => assigned.has(file.path)).map(file => ({
     kind: "source" as const, key: file.path, fingerprint: file.fingerprint,
   }));
-  const question_id = "purpose:" + lens.id;
+  const question_id = "purpose:" + lens.id + (input.followupKey ? ":followup:" + input.followupKey : "");
   const evidence = (input.evidence ?? []).filter(item => item.snapshot_id === snapshotId);
-  const revision_id = purposeDigest({ snapshotId, lens, sourceDependencies, evidence });
+  const revision_id = purposeDigest({ snapshotId, lens, sourceDependencies, evidence,
+    ...(input.followupKey ? { followupKey: input.followupKey } : {}),
+  });
   const identity = { schema_version, snapshot_id: snapshotId, question_id, revision_id } as const;
   const builtIn = BuiltInReviewLensSchema.safeParse(lens.id);
   const lensSlug = lens.id.replace(/[-_]+/g, "-").replace(/-$/u, "");
@@ -133,10 +136,12 @@ export function buildPurposeReport(input: {
   unresolvedLensIds?: readonly string[];
   acceptedAt: string;
   consolidations?: readonly ReviewFindingConsolidation[];
+  sharedCauseGroups?: readonly SharedCauseGroup[];
+  findingHolds?: readonly ReviewFindingHold[];
 }) {
   const byId = new Map(input.bindings.map(binding => [binding.question.question_id, binding]));
   const lensIds = new Set(input.bindings.map(binding => binding.lensId));
-  if (byId.size !== input.bindings.length || lensIds.size !== input.bindings.length) {
+  if (byId.size !== input.bindings.length) {
     throw new Error("Duplicate purpose report binding.");
   }
   if (!input.bindings.length) throw new Error("A purpose report requires at least one lens binding.");
@@ -219,7 +224,7 @@ export function buildPurposeReport(input: {
       plan_reason: "An independent lens challenge is unresolved; the submitted claims are retained, not actionable.",
     } : binding.question),
     omissions: [],
-    lens_decisions: input.bindings.map(binding => ({
+    lens_decisions: [...new Map(input.bindings.map(binding => [binding.question.lens, binding])).values()].map(binding => ({
       lens: binding.question.lens,
       decision: "selected",
       reason: binding.distinctContribution,
@@ -228,6 +233,8 @@ export function buildPurposeReport(input: {
   const report = buildQuestionAuditFindingsReport({
     plan, accepted, evidence: [...evidence.values()], dependenciesByQuestion,
     ...(input.consolidations === undefined ? {} : { consolidations: input.consolidations }),
+    ...(input.sharedCauseGroups === undefined ? {} : { sharedCauseGroups: input.sharedCauseGroups }),
+    ...(input.findingHolds === undefined ? {} : { findingHolds: input.findingHolds }),
     auditRead: input.auditRead,
     fileCoverage: {
       admitted_count: inspectedFiles.size,

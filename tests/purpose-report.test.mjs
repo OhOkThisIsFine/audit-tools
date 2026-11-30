@@ -68,3 +68,41 @@ test("reported independent and follow-up inspections count without pretending to
   assert.throws(() => buildPurposeReport({ ...replay,
     otherInspectionRegions: [{ ...lastLine, end_line: 9 }] }), /invalid inspection region/);
 });
+
+test("a shared cause groups cross-lens remediation without merging exact findings", () => {
+  const second = makePurposeReportBinding({
+    snapshotId: "snapshot-a",
+    lens: { id: "failure_recovery", purpose: "Retries keep a stable ledger.",
+      distinct_contribution: "Trace replay effects after interrupted operations.", nodes: [],
+      primary_regions: [region], inspect_regions: [], prompt: "Trace an interrupted delivery retry." },
+    sources: { "src/ledger.js": "function apply(e) { return e.amount; }\nexport { apply };\n" },
+  });
+  const secondIdentity = {
+    question_id: second.question.question_id, revision_id: second.question.revision_id,
+  };
+  const retry = {
+    ...submission, ...secondIdentity, assignment_id: second.assignment.assignment_id, submission_id: "retry-review",
+    answer: {
+      ...submission.answer,
+      observations: [{ ...observation, ...secondIdentity }],
+      findings: [{ ...finding, ...secondIdentity, finding_id: "retry", claim: "Interrupted delivery retry reposts",
+        consequence: "Retried work increases the balance" }],
+    },
+  };
+  const baseline = { ...input, bindings: [binding, second], submissions: [submission, retry] };
+  const sources = [{ answer_id: "replay-review", finding_id: "duplicate" }, { answer_id: "retry-review", finding_id: "retry" }];
+  const withoutGroups = buildPurposeReport(baseline);
+  const withGroups = buildPurposeReport({ ...baseline, sharedCauseGroups: [{ sources }] });
+  assert.deepEqual(withGroups.findings, withoutGroups.findings);
+  assert.equal(withoutGroups.work_blocks.length, 2);
+  assert.deepEqual(withGroups.work_blocks.map(block => block.finding_ids), [withGroups.findings.map(item => item.id).sort()]);
+  assert.throws(() => buildPurposeReport({ ...baseline, sharedCauseGroups: [{ sources }, { sources }] }), /overlapping shared-cause/);
+  assert.throws(() => buildPurposeReport({
+    ...baseline, sharedCauseGroups: [{ sources }],
+    findingHolds: [{ ...sources[1], disposition: "unresolved", reason: "Retry evidence missing." }],
+  }), /not actionable/);
+  assert.throws(() => buildPurposeReport({
+    ...baseline, sharedCauseGroups: [{ sources }],
+    consolidations: [{ decision_id: "same-issue", decided_by: "synthesis", reason: "Same defect", sources }],
+  }), /at least two distinct findings/);
+});

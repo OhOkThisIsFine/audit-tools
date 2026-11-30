@@ -7,6 +7,7 @@ import { preparePurposeAuditStep } from "../dist/audit/cli/purposeAuditStep.js";
 import { hashContent } from "../dist/shared/hash.js";
 import { makePurposeReportBinding } from "../dist/audit/orchestrator/purposeReport.js";
 import { purposeDigest } from "../dist/audit/orchestrator/purposePlanning.js";
+import { synthesisCheckId } from "../dist/audit/orchestrator/purposeSynthesis.js";
 
 const source = "export const total = (item) => item.amount;\nexport const summary = (item) => String(total(item));\n";
 const first = { path: "ledger.js", start_line: 1, end_line: 1 };
@@ -78,17 +79,76 @@ test("purpose phases resume independently and preserve source coverage through s
     assert.ok(prompt.includes(lens.prompt));
     const nextChallenge = await next();
     assert.equal(laneKey(nextChallenge, "lead"), undefined);
+    const challengeKey = laneKey(nextChallenge, "lens_challenger");
+    await submit(nextChallenge, "lens_challenger", {
+      narrative: "A concern was put in the wrong field.", inspected: [], followups: [], disputed_claims: ["Display may be wrong"],
+    });
+    await assert.rejects(next, error => error.message.includes(nextChallenge.artifactPaths[challengeKey.replace(/_prompt$/, "_results")])
+      && /Unknown disputed claim.*Allowed IDs: \(none\)/.test(error.message));
     await submit(nextChallenge, "lens_challenger", { narrative: "Display is unchecked.", inspected: [], followups: [], disputed_claims: [] });
     await submit(nextChallenge, "peer", { comparison: "No relevant peer evidence in this synthetic test." });
     const gap = await next();
     assert.equal(gap.progress.summary, "inspect named remaining gaps");
-    await submit(gap, "lens_challenger", { narrative: "summary formats the same amount.", inspected: [second], unresolved: [] });
+    const requests = [{ question: "Inspect the unreviewed part of this lens's primary scope.",
+      why: "The lead and challenge did not report inspecting these code regions.", regions: [second] }];
+    const followup = makePurposeReportBinding({ snapshotId, lens: { ...lens, primary_regions: [second] },
+      sources: { "ledger.js": source }, followupKey: purposeDigest(requests) });
+    const { assignment_id: followupAssignment, ...followupIdentity } = {
+      ...claimIdentity, question_id: followup.question.question_id, revision_id: followup.question.revision_id,
+      assignment_id: followup.assignment.assignment_id,
+    };
+    const discrepancy = { schema_version, question_id: followupIdentity.question_id, revision_id: followupIdentity.revision_id,
+      finding_id: "display-type", kind: "confirmed_defect",
+      severity: "low", confidence: "high", claim: "summary returns a string where the fixture expects a number",
+      consequence: "numeric callers receive a string", next_step: "preserve the numeric return",
+      source_refs: [second], evidence_ids: [], observation_ids: ["display"], verification: [] };
+    const alias = { ...discrepancy, finding_id: "formatted-type", claim: "The formatting conversion changes the return type" };
+    await submit(gap, "lens_challenger", { narrative: "Checked the display return type.", inspected: [second], unresolved: [],
+      submission: { ...followupIdentity, assignment_id: followupAssignment, submission_id: "followup-answer",
+        inspected_sources: [second], evidence_ids: [], limitations: [], answer: {
+          outcome: "findings", findings: [discrepancy, alias], observations: [{ ...followupIdentity, observation_id: "display",
+            part_id: "assessment", kind: "source_confirmed", statement: "summary explicitly converts the amount to a string",
+            source_refs: [second], evidence_refs: [] }],
+          parts: [{ part_id: "assessment", outcome: "findings", observation_ids: ["display"] }],
+        } } });
+    const verification = await next();
+    assert.equal(verification.progress.summary, "verify discoveries from targeted follow-up");
+    await submit(verification, "lens_challenger", { inspected: [second], decisions: [discrepancy, alias].map(({ finding_id }) => ({
+      claim_id: finding_id, disposition: "confirmed", reason: "The conversion determines the public return type.", source_refs: [second],
+    })) });
     const synthesis = await next();
-    await submit(synthesis, "synthesis", { narrative: "Both code regions checked.", unresolved_lens_ids: [], resolved_disputes: [], unresolved: [] });
+    const synthesisKey = laneKey(synthesis, "synthesis");
+    const empty = { relationships: [], disputes: [], checks: [], unresolved: [] };
+    const members = [discrepancy, alias].map(({ finding_id }) => ({ answer_id: "followup-answer", finding_id }));
+    await submit(synthesis, "synthesis", { ...empty,
+      disputes: [{ claim: members[0], rationale: "Unbound resolution.", disposition: "unresolved", evidence: [], check_ids: [] }] });
+    await assert.rejects(next, error => error.message.includes(synthesis.artifactPaths[synthesisKey.replace(/_prompt$/, "_results")])
+      && /resolution does not name an issued dispute/.test(error.message));
+    const proposal = { kind: "same_defect", members, title: "One formatting conversion",
+      rationale: "Both claims refer to the same return value.", differences: "The two descriptions emphasize different callers.",
+      evidence: [{ source: second, establishes: "Both claims trace to the same conversion." }], check_ids: [] };
+    await submit(synthesis, "synthesis", { ...empty, relationships: [{ ...proposal, evidence: [{ ...proposal.evidence[0], source: first }] }] });
+    await assert.rejects(next, /exact frozen code addressing each original claim/);
+    const request = { members, regions: [second], question: "Do the two reports refer to the same conversion?" };
+    await submit(synthesis, "synthesis", { ...empty, checks: [request] });
+    const check = await next();
+    assert.equal(check.progress.summary, "verify unresolved synthesis connections");
+    await submit(check, "synthesis_check", { answer: "There is only one formatting conversion.",
+      outcome: "established", inspected: [second], evidence: proposal.evidence });
+    const revisited = await next();
+    assert.notEqual(laneKey(revisited, "synthesis"), synthesisKey);
+    await submit(revisited, "synthesis", { ...empty, relationships: [{ ...proposal, check_ids: [synthesisCheckId(request)] }] });
     const final = await next();
     assert.equal(final.status, "complete");
-    assert.match(await readFile(final.artifactPaths.report, "utf8"), /2\/2 inspected lines/);
-    assert.equal(JSON.parse(await readFile(final.artifactPaths.findings, "utf8")).question_review.completion, "complete");
+    const prose = await readFile(final.artifactPaths.report, "utf8");
+    assert.match(prose, /2\/2 inspected lines/);
+    assert.match(prose, /One formatting conversion.*same defect/);
+    const report = JSON.parse(await readFile(final.artifactPaths.findings, "utf8"));
+    assert.equal(report.question_review.completion, "complete");
+    assert.equal(report.findings.length, 1);
+    assert.deepEqual(new Set(report.findings[0].question_review_sources), new Set([alias, discrepancy]));
+    const archive = JSON.parse(await readFile(final.artifactPaths.purpose_archive, "utf8"));
+    assert.equal(archive.synthesis.receipts.length, 1);
     assert.match(await readFile(final.artifactPaths.map, "utf8"), /#34;balance#34;/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

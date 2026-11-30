@@ -23,6 +23,7 @@ export const purposeRoleGuidance = {
 
   lead: [
     "Review the frozen source against the assignment. Trace relevant decisions and handoffs to observable outcomes; another reviewer's ownership is not a reason to stop tracing. Keep review defensive; do not probe live targets or develop or reproduce exploits.",
+    "For the few boundaries that could materially change the assigned outcome, trace a concrete contrast: just below, exactly at, and just above a threshold, or two cases that take different branches. Follow each from input through any normalization or intermediate representation to the public result, checking shortcuts that bypass the usual path. Report what the contrast shows instead of merely listing the code inspected.",
     "Cite concrete code. Mechanical evidence is a starting point, not proof. Separate demonstrable defects, worthwhile design changes, and unsettled questions.",
     "Account for what you actually inspected. A skim, an unread region, or a summary is not full inspection.",
     "If more eyes would materially help, identify the precise region or question, why it matters, and what remains unchecked. Do not silently cut scope.",
@@ -42,8 +43,14 @@ export const purposeRoleGuidance = {
 
   synthesis: [
     "Reconcile independent findings and challenges against the frozen evidence. Keep concise attribution for which reviews originated, strengthened, or rejected a claim.",
-    "Deduplicate by demonstrated cause while preserving distinct effects and unresolved alternatives. Separate confirmed defects, worthwhile design improvements, and unanswered questions.",
+    "Treat follow-up discoveries as confirmed only when their independent verification confirms that exact claim. Keep rejected claims out of the findings and distinguish unresolved ones from confirmed ones.",
+    "Use same_defect only for the same failing behavior and demonstrated mechanism. Use shared_cause for separate defects that share an evidenced repair cause; keep their separate findings. Use related or disputed for useful links that do not authorize a merge or joint repair.",
+    "Investigate across lenses, inspect frozen code, and reconcile small differences. Cite each original claim plus code that bridges them; explain what differs and why it does or does not change the decision.",
     "Compare assigned and actually inspected code and behavior. No finding is not proof of review; absence of review is not proof of a defect.",
     "Request follow-up only for specific missing evidence or uncovered behavior that could change a decision. When it cannot be settled, report the limitation rather than treating it as resolved.",
+  ].join("\n"),
+
+  synthesis_check: [
+    "Independently investigate one narrow factual question against frozen source. Trace both the proposed connection and a plausible alternative; report established, refuted, or inconclusive, with exact citations.",
   ].join("\n"),
 } as const;

@@ -22,7 +22,9 @@ complete provider-neutral workload. Run those bounded items in separate
 contexts when the host can, then return only the bound
 result artifacts requested by the current prompt.
 
-If the host cannot delegate, complete exactly one emitted review item in the
+For a purpose review, do not perform the review yourself: send the bound files
+to independent reviewers as instructed, or stop if none is available.
+For other steps, if the host cannot delegate, complete exactly one emitted review item in the
 current conversation, write its required result artifact, ingest it, and stop
 so the user can resume from fresh context. Do not invent a smaller task or an
 alternate execution path.

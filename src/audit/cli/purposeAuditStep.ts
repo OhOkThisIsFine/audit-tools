@@ -14,6 +14,15 @@ import {
 } from "../orchestrator/purposePlanning.js";
 import { acceptPurposeSubmission, buildPurposeReport, makePurposeReportBinding, purposeSubmissionJsonSchema } from "../orchestrator/purposeReport.js";
 import { purposeRoleGuidance } from "../orchestrator/purposeRoleGuidance.js";
+import {
+  acceptPurposeSupport, verifyPurposeSupport, PurposeSupportResultSchema, PurposeSupportVerificationSchema,
+} from "../orchestrator/purposeFollowup.js";
+import type { ReviewFindingHold } from "../../shared/types/questionReviewReport.js";
+import { buildPurposeSynthesisIndex } from "../orchestrator/purposeSynthesisIndex.js";
+import {
+  PurposeSynthesisSchema, PurposeSynthesisCheckSchema, synthesisCheckId, validatePurposeSynthesis,
+  validatePurposeSynthesisCheck, renderPurposeSynthesis, type SynthesisCheckReceipt,
+} from "../orchestrator/purposeSynthesis.js";
 import { measurePurposeCoverage, type SourceInventory } from "../orchestrator/purposeCoverage.js";
 import { materializeFanoutLanes, type FanoutLaneSpec } from "./fanoutLanes.js";
 import { AUDIT_GATE_SUBMISSION_SCOPE, laneSubmissionPath } from "./laneSubmissions.js";
@@ -30,6 +39,7 @@ type Step = Parameters<typeof writeCurrentStep>[0];
 type Role = keyof typeof purposeRoleGuidance;
 const ref = z.strictObject({ path: z.string(), start_line: z.number().int().positive(), end_line: z.number().int().positive() });
 const nonblank = z.string().trim().min(1);
+const exactId = z.string().min(1);
 const SupportSchema = z.strictObject({ question: nonblank, why: nonblank, regions: z.array(ref) });
 const LeadSchema = z.strictObject({
   narrative: nonblank,
@@ -38,16 +48,9 @@ const LeadSchema = z.strictObject({
 });
 const ChallengerSchema = z.strictObject({
   narrative: nonblank, inspected: z.array(ref), followups: z.array(SupportSchema),
-  disputed_claims: z.array(nonblank),
+  disputed_claims: z.array(exactId),
 });
-const SupportResultSchema = z.strictObject({ narrative: nonblank, inspected: z.array(ref), unresolved: z.array(nonblank) });
 const PeerSchema = z.strictObject({ comparison: nonblank });
-const SynthesisSchema = z.strictObject({
-  narrative: nonblank,
-  unresolved_lens_ids: z.array(z.string()),
-  resolved_disputes: z.array(z.strictObject({ lens_id: z.string(), claim_id: nonblank, evidence: nonblank })),
-  unresolved: z.array(nonblank),
-});
 const json = (data: unknown) => JSON.stringify(data, null, 2);
 const packet = (filename: string, label: string, data: unknown) => ({ filename, label, text: json(data) });
 const schemaInstructions = (schema: z.ZodType) => "\n\nReturn a JSON result matching this schema:\n\n```json\n" +
@@ -102,11 +105,13 @@ export async function preparePurposeAuditStep(opts: {
       fileCount: paths.length, ...SEMANTIC_REVIEW_DEMAND,
     };
   }
-  const read = async <T>(spec: FanoutLaneSpec, schema: z.ZodType<T>): Promise<T | undefined> => {
+  const read = async <T>(spec: FanoutLaneSpec, schema: z.ZodType<T>, validate?: (result: T) => void): Promise<T | undefined> => {
     const path = laneSubmissionPath(artifactsDir, spec.id);
     try {
       if (await readOptionalJsonFile(path) === undefined) return undefined;
-      return schema.parse(await readAuditReviewSubmission(path, artifactsDir, spec.id, spec.semanticInputRevision));
+      const result = schema.parse(await readAuditReviewSubmission(path, artifactsDir, spec.id, spec.semanticInputRevision));
+      validate?.(result);
+      return result;
     } catch (error) {
       if (error instanceof ReviewUnavailableError) throw error;
       throw new Error("Purpose review: repair the result at " + path + " before continuing. " +
@@ -207,11 +212,22 @@ export async function preparePurposeAuditStep(opts: {
   });
   const challenges = plan.lenses.flatMap((lens, index) => {
     const lead = leadResults[index];
-    return lead ? [{ lens, lane: lane("lens_challenger", { lens, lead }, "Independent lens challenge: " + lens.id,
-      "Review the lead response using the approved prompt and frozen evidence. Inspect material paths yourself, check support requests, and preserve unresolved disputes.",
-      ChallengerSchema, [packet("lead-review.json", "Approved prompt and lead output", { lens, lead })], lens.id, true) }] : [];
+    const claimIds = acceptedLeads[index]?.answer.findings.map(finding => finding.finding_id);
+    return lead && claimIds ? [{ lens, claimIds, lane: lane("lens_challenger", { lens, lead }, "Independent lens challenge: " + lens.id,
+      "Review the lead response using the approved prompt and frozen evidence. Inspect material paths yourself, check support requests, and preserve unresolved disputes. In disputed_claims use only exact IDs from disputed_claim_ids_allowed, once each. Put explanations and other concerns in narrative or followups.",
+      ChallengerSchema, [packet("lead-review.json", "Approved prompt, lead output, and exact disputable IDs", { lens, lead, disputed_claim_ids_allowed: claimIds })], lens.id, true) }] : [];
   });
-  const challengesRead = await Promise.all(challenges.map(item => read(item.lane, ChallengerSchema)));
+  const challengesRead = await Promise.all(challenges.map(({ lane: spec, lens, claimIds }) => read(spec, ChallengerSchema, result => {
+    if (new Set(result.disputed_claims).size !== result.disputed_claims.length) {
+      throw new Error("Duplicate disputed claim IDs for " + lens.id + ".");
+    }
+    for (const claim of result.disputed_claims) {
+      if (!claimIds.includes(claim)) {
+        throw new Error("Unknown disputed claim " + JSON.stringify(claim) + " for " + lens.id +
+          ". Allowed IDs: " + (claimIds.join(", ") || "(none)") + ".");
+      }
+    }
+  })));
   const pending = [...leads.filter((_, index) => !leadResults[index]),
     ...challenges.filter((_, index) => !challengesRead[index]).map(item => item.lane),
     ...(!peerResult ? [peer] : [])];
@@ -232,59 +248,142 @@ export async function preparePurposeAuditStep(opts: {
     if (missed.length) requests.push({ question: "Inspect the unreviewed part of this lens's primary scope.",
       why: "The lead and challenge did not report inspecting these code regions.", regions: missed });
     if (!requests.length) return [];
-    measurePurposeCoverage(sources, [{ owner: lens.id, regions: requests.flatMap(request => request.regions) }]);
-    return [lane("lens_challenger", { lens, requests }, "Targeted follow-up: " + lens.id,
-      "Answer only the attached specific follow-up questions and coverage gaps. Return code citations in the narrative, inspected regions, and anything still unresolved. Do not retry the entire review.",
-      SupportResultSchema,
-      [packet("followups.json", "Reader requests and remaining coverage", requests)], "followup:" + lens.id, true)];
+    const regions = requests.flatMap(request => request.regions);
+    measurePurposeCoverage(sources, [{ owner: lens.id, regions }]);
+    const binding = makePurposeReportBinding({
+      snapshotId: snapshot, lens: { ...lens, primary_regions: regions, inspect_regions: [] }, sources,
+      followupKey: purposeDigest(requests),
+    });
+    const spec = lane("lens_challenger", { lens, requests }, "Targeted follow-up: " + lens.id,
+      "Answer only the attached specific follow-up questions and coverage gaps. Report inspected regions and anything still unresolved. Do not retry the entire review. If you discover a concrete, previously unreported defect within the requests, put it in the optional native submission so another reviewer can verify it. Otherwise omit submission. Cite exact inspected source and use the supplied binding and assessment part.",
+      PurposeSupportResultSchema, [
+        packet("followups.json", "Reader requests and remaining coverage", { requests, assignment: binding.assignment }),
+        packet("prior-claims.json", "Already reported claims: don't re-nominate them", acceptedLeads[i]!.answer.findings.map(
+          ({ finding_id, claim, consequence }) => ({ finding_id, claim, consequence }))),
+      ], "followup:" + lens.id, true);
+    return [{ binding, spec }];
   });
-  const supportResults = await Promise.all(support.map(spec => read(spec, SupportResultSchema)));
-  const outstanding = support.filter((_, i) => !supportResults[i]);
+  const supportResults = await Promise.all(support.map(({ spec, binding }) => read(spec, PurposeSupportResultSchema, result => {
+    acceptPurposeSupport(binding, result, sources, acceptedAt);
+  })));
+  const outstanding = support.flatMap(({ spec }, i) => supportResults[i] ? [] : [spec]);
   if (outstanding.length) return emit("inspect named remaining gaps", outstanding);
+  const supportCandidates = support.flatMap(({ binding }, i) => {
+    const submission = supportResults[i]!.submission;
+    if (!submission) return [];
+    const claims = submission.answer.findings.map(({ finding_id, claim, consequence, source_refs }) =>
+      ({ finding_id, claim, consequence, source_refs }));
+    const spec = lane("lens_challenger", submission, "Verify follow-up defects: " + binding.lensId,
+      "Independently verify only these follow-up claims against the frozen source. Inspect the relevant code and look for plausible alternatives. Return exactly one decision per issued claim_id (the candidate's finding_id), naming independently inspected source for each confirmation or rejection. If the evidence is insufficient, mark unresolved. Do not look for new findings or repeat the lens.",
+      PurposeSupportVerificationSchema, [packet("followup-claims.json", "Claims requiring independent verification", claims)],
+      "verify:" + binding.question.question_id);
+    return [{ binding, submission, spec }];
+  });
+  const followupHolds: ReviewFindingHold[][] = [];
+  const supportVerification = await Promise.all(supportCandidates.map(({ spec, submission }, i) =>
+    read(spec, PurposeSupportVerificationSchema, verdict => {
+      followupHolds[i] = verifyPurposeSupport(submission, verdict, sources);
+    })));
+  const unverified = supportCandidates.flatMap(({ spec }, i) => supportVerification[i] ? [] : [spec]);
+  if (unverified.length) return emit("verify discoveries from targeted follow-up", unverified);
+  const extraInspections = [...challengesRead, ...supportResults, ...supportVerification];
   const inspected = measurePurposeCoverage(sources, [...claimed, ...supportResults.map((result, i) => ({
     owner: "followup:" + i, regions: result!.inspected,
-  }))]);
-  const results = { leads: leadResults, challenges: challengesRead, followups: supportResults, peer: peerResult, inspection: inspected };
-  const synthesis = lane("synthesis", { plan, results }, "Independent audit synthesis",
-    "Write the report narrative including confirmed defects, design suggestions, open questions and real coverage. Name unresolved_lens_ids when findings from those leads are unsafe to treat as confirmed or their required review is incomplete. Do not invent confirmations. Mark unresolved regions explicitly.",
-    SynthesisSchema, [mapAsset, planAsset, packet("review-results.json", "Lead, independent challenge, peer review, and measured inspection gaps", results)]);
-  const final = await read(synthesis, SynthesisSchema);
-  if (!final) return emit("synthesize findings and inspect outstanding coverage", [synthesis]);
-
-  if (final.unresolved_lens_ids.some(id => !plan.lenses.some(lens => lens.id === id))) {
-    throw new Error("Synthesis names an unknown lens ID.");
-  }
-  const heldLenses = new Set(final.unresolved_lens_ids);
-  for (const [i, lens] of plan.lenses.entries()) {
-    const nativeClaims = new Set(acceptedLeads[i]!.answer.findings.map(finding => finding.finding_id));
-    for (const claim of challengesRead[i]!.disputed_claims) {
-      if (!nativeClaims.has(claim)) throw new Error("Lens challenger named an unknown claim: " + lens.id + "/" + claim);
-      if (!final.resolved_disputes.some(item => item.lens_id === lens.id && item.claim_id === claim)) {
-        heldLenses.add(lens.id);
-      }
+  })), ...supportVerification.map((result, i) => ({ owner: "followup-verifier:" + i, regions: result!.inspected }))]);
+  const results = { leads: leadResults, challenges: challengesRead, followups: supportResults,
+    followup_verification: supportCandidates.map(({ binding, submission }, i) => ({
+      lens_id: binding.lensId, submission_id: submission.submission_id, result: supportVerification[i],
+    })),
+    peer: peerResult, inspection: inspected };
+  const submissionPath = (spec: FanoutLaneSpec) => laneSubmissionPath(artifactsDir, spec.id);
+  const compact = buildPurposeSynthesisIndex({ snapshot, goal: map.goal, coverage: inspected,
+    peer: { comparison: peerResult!.comparison, path: submissionPath(peer) },
+    lenses: plan.lenses.map((lens, i) => {
+      const followupIndex = support.findIndex(item => item.binding.lensId === lens.id);
+      const verificationIndex = supportCandidates.findIndex(item => item.binding.lensId === lens.id);
+      const response = supportResults[followupIndex];
+      return {
+        id: lens.id, purpose: lens.purpose, distinct_contribution: lens.distinct_contribution,
+        submission: acceptedLeads[i]!, leadPath: submissionPath(leads[i]!),
+        challenge: { path: submissionPath(challenges[i]!.lane), disputed_claims: challengesRead[i]!.disputed_claims },
+        ...(response ? { followup: { path: submissionPath(support[followupIndex]!.spec), unresolved: response.unresolved,
+          ...(response.submission ? { submission: response.submission } : {}) } } : {}),
+        ...(verificationIndex >= 0 ? { verification: { path: submissionPath(supportCandidates[verificationIndex]!.spec),
+          decisions: supportVerification[verificationIndex]!.decisions } } : {}),
+      };
+    }),
+  });
+  const submissions = [...acceptedLeads.map(lead => lead!), ...supportCandidates.map(item => item.submission)];
+  const issuedDisputes = challengesRead.flatMap((result, i) => result!.disputed_claims.map(finding_id =>
+    ({ answer_id: acceptedLeads[i]!.submission_id, finding_id })));
+  const receipts: SynthesisCheckReceipt[] = [];
+  const priorDecisions: Array<z.infer<typeof PurposeSynthesisSchema>> = [];
+  const checksPaths: string[] = [];
+  const synthesisRevisions: string[] = [];
+  let final: z.infer<typeof PurposeSynthesisSchema>;
+  let projection: ReturnType<typeof validatePurposeSynthesis>;
+  const validate = (decision: z.infer<typeof PurposeSynthesisSchema>) =>
+    validatePurposeSynthesis({ decision, submissions, issuedDisputes, followupHolds: followupHolds.flat(), receipts, sources });
+  for (;;) {
+    const synthesis: FanoutLaneSpec = {
+      ...lane("synthesis", { snapshot, results: purposeDigest(results), priorDecisions, receipts }, "Independent audit synthesis",
+        "Return one decision record, not a report draft. Read the compact index first. Open the original bound reviews and frozen code on demand. Use exact (answer_id, finding_id) references. Include each issued dispute exactly once or request a specific independent check before deciding. Leave unrelated claims alone; no need to list them again. The report is rendered from accepted decisions.",
+        PurposeSynthesisSchema, [
+          packet("synthesis-index.json", "Claims, disputes, coverage, and original evidence paths", { ...compact.index, issuedDisputes }),
+          ...(receipts.length ? [packet("synthesis-checks.json", "Prior proposal and exact independent checks", { previous: priorDecisions.at(-1), receipts })] : []),
+        ]),
+      optionalContextPaths: [...compact.optionalContextPaths, ...checksPaths],
+    };
+    const decision = await read(synthesis, PurposeSynthesisSchema, validate);
+    if (!decision) return emit("synthesize findings and resolve evidence-backed relationships", [synthesis]);
+    synthesisRevisions.push(synthesis.semanticInputRevision!);
+    if (!decision.checks.length) {
+      final = decision;
+      projection = validate(decision);
+      break;
     }
+    const specs = decision.checks.map(request => ({
+      id: synthesisCheckId(request), request,
+      spec: { ...lane("synthesis_check", request, "Independent synthesis check",
+        "Answer only the issued source question. Cite what the frozen code establishes or refutes and what you actually inspected. Do not group findings, perform live probes, or expand the audit.",
+        PurposeSynthesisCheckSchema, [packet("check.json", "Exact decision-changing question and source regions", request)]),
+        optionalContextPaths: compact.optionalContextPaths },
+    }));
+    const responses = await Promise.all(specs.map(({ spec, request }) => read(spec, PurposeSynthesisCheckSchema,
+      answer => validatePurposeSynthesisCheck(answer, request, sources))));
+    const pendingChecks = specs.flatMap(({ spec }, i) => responses[i] ? [] : [spec]);
+    if (pendingChecks.length) return emit("verify unresolved synthesis connections", pendingChecks);
+    receipts.push(...specs.map(({ id, request }, i) => ({ id, request, answer: responses[i]! })));
+    checksPaths.push(...specs.map(({ spec }) => submissionPath(spec)));
+    priorDecisions.push(decision);
   }
+  const synthesisInspection = receipts.flatMap(receipt => receipt.answer.inspected);
+  const finalInspection = measurePurposeCoverage(sources, [...claimed,
+    ...extraInspections.map((result, i) => ({ owner: "support:" + i, regions: result!.inspected })),
+    { owner: "synthesis-checks", regions: synthesisInspection }]);
   const report = auditReportPath(artifactsDir);
   const findingsPath = auditFindingsPath(artifactsDir);
   const findings = buildPurposeReport({
-    bindings, submissions: leadResults.map(lead => lead!.submission),
+    bindings: [...bindings, ...supportCandidates.map(item => item.binding)],
+    submissions, ...projection,
     auditRead: await readAuditReadState(sourceRoot, null, { excludePaths: await readRunSnapshotLinks(artifactsDir) }),
     analyzerCoverageGaps: await readAnalyzerCoverageGaps(artifactsDir, bundle),
-    coverageGapPaths: inspected.uncovered.map(region => region.path),
-    otherInspectionRegions: [...challengesRead, ...supportResults].flatMap(result => result!.inspected),
-    unresolvedLensIds: [...heldLenses], acceptedAt,
+    coverageGapPaths: finalInspection.uncovered.map(region => region.path),
+    otherInspectionRegions: [...extraInspections.flatMap(result => result!.inspected), ...synthesisInspection],
+    acceptedAt,
   });
   const markdown = ["# Purpose audit", "",
-    "Source coverage: " + inspected.covered_lines + "/" + inspected.total_lines + " inspected lines (" +
-      inspected.covered_bytes + "/" + inspected.total_bytes + " normalized UTF-8 bytes).", "",
-    ...(heldLenses.size ? ["Findings held for unresolved challenge: " + [...heldLenses].join(", ") + ".", ""] : []),
-    final.narrative, "", ...final.unresolved.map(item => "- " + item), "",
+    "Source coverage: " + finalInspection.covered_lines + "/" + finalInspection.total_lines + " inspected lines (" +
+      finalInspection.covered_bytes + "/" + finalInspection.total_bytes + " normalized UTF-8 bytes).", "",
+    renderPurposeSynthesis(final, findings, peerResult!.comparison, receipts),
   ].join("\n");
   const promoted = promotedAuditReportPath(artifactsDir);
   // Report and map custody both precede the native terminal cleanup/rollover.
   const mapText = purposeMermaid(map);
   const mapPath = join(dirname(promoted), "audit-purpose-" + hashContent(mapText, { length: 16 }) + ".mmd");
-  const reviewArchive = { snapshot, map, plan, ...results, ...final, held_lenses: [...heldLenses] };
+  const reviewArchive = { snapshot, map, plan, ...results, synthesis: {
+    decision: final, priorDecisions, receipts, input_revisions: synthesisRevisions,
+  }, final_inspection: finalInspection };
   const reviewPath = join(dirname(promoted), "audit-purpose-" + purposeDigest(reviewArchive).slice(0, 16) + ".json");
   await withArtifactTreeHold(artifactsDir, undefined, async assertOwnership => {
     await assertOwnership();
