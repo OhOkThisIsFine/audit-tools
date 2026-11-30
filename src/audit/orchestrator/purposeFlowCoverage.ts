@@ -4,17 +4,12 @@ import type { PurposeMap } from "./purposePlanning.js";
 import type { SourceRegion } from "./purposeCoverage.js";
 
 const nonblank = z.string().trim().min(1);
+const line = z.number().int().positive();
 export const PurposeTraceSchema = z.strictObject({
   id: nonblank,
   status: z.enum(["checked", "unresolved"]),
-  evidence: z.array(z.strictObject({
-    node: nonblank,
-    path: nonblank,
-    start_line: z.number().int().positive(),
-    end_line: z.number().int().positive(),
-    establishes: nonblank,
-  })),
-  outcome: nonblank,
+  evidence: z.array(z.tuple([nonblank, nonblank, line, line]).describe("[node ID, repo-relative path, start line, end line]")),
+  outcome: nonblank.describe("One concise statement of the actual outcome, or the unresolved gap."),
 });
 export type PurposeTrace = z.infer<typeof PurposeTraceSchema>;
 
@@ -70,14 +65,16 @@ export function validatePurposeTraces(obligations: readonly PurposeObligation[],
     const task = obligations.find(item => item.id === trace.id);
     if (!task || seen.has(trace.id)) throw new Error("Unknown or duplicate purpose trace: " + trace.id);
     seen.add(trace.id);
-    for (const e of trace.evidence) {
-      if (e.end_line < e.start_line || !task.nodes.some(node => node.id === e.node)
-        || !inspected.some(span => span.path === e.path && span.start_line <= e.start_line && span.end_line >= e.end_line)) {
+    const anchored = new Set<string>();
+    for (const [id, path, start_line, end_line] of trace.evidence) {
+      const node = task.nodes.find(node => node.id === id);
+      if (end_line < start_line || !node
+        || !inspected.some(span => span.path === path && span.start_line <= start_line && span.end_line >= end_line)) {
         throw new Error("Purpose trace needs an admitted inspected citation for " + trace.id);
       }
+      if (!node.regions.length || node.regions.some(span => overlaps(span, { path, start_line, end_line }))) anchored.add(id);
     }
-    if (trace.status === "checked" && (!task.nodes.length || task.nodes.some(node =>
-      !trace.evidence.some(e => e.node === node.id && (!node.regions.length || node.regions.some(span => overlaps(span, e))))))) {
+    if (trace.status === "checked" && (!task.nodes.length || anchored.size !== task.nodes.length)) {
       throw new Error("Checked purpose trace needs evidence for every node: " + trace.id);
     }
   }

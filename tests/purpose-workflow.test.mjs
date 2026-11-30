@@ -13,7 +13,8 @@ const source = "export const total = (item) => item.amount;\nexport const summar
 const first = { path: "ledger.js", start_line: 1, end_line: 1 };
 const second = { path: "ledger.js", start_line: 2, end_line: 2 };
 const all = { ...first, end_line: 2 };
-const map = { goal: "Show a customer a balance", nodes: [
+const evidenceLimit = "Production telemetry is not part of the frozen evidence.";
+const map = { goal: "Show a customer a balance", evidence_limits: [evidenceLimit], nodes: [
   { id: "input", purpose: "Receive an item", kind: "start", regions: [first] },
   { id: "output", purpose: 'Show a "balance" [end]', kind: "outcome", regions: [second] },
   { id: "support", purpose: "Standalone release support", kind: "step", regions: [], uncertainty: "No frozen caller anchored yet." },
@@ -52,7 +53,8 @@ test("purpose phases resume independently and preserve source coverage through s
     const mapper = await next();
     assert.equal(mapper.progress.pending_packets, 1);
     assert.equal(laneKey(await next(), "mapper"), laneKey(mapper, "mapper"));
-    await submit(mapper, "mapper", map);
+    const mapperPrompt = await submit(mapper, "mapper", map);
+    assert.match(mapperPrompt, /Do not invent graph nodes or pseudo-modules/);
 
     const designer = await next();
     const planWithGap = { lenses: [{ ...lens, primary_regions: [first] }] };
@@ -87,11 +89,15 @@ test("purpose phases resume independently and preserve source coverage through s
     assert.ok(prompt.includes(lens.prompt));
     await submit(dispatched, "lead", { narrative: "Checked only the input.", submission, support_requests: [],
       purpose_traces: [{ id: "flow:customer-balance", status: "checked", outcome: "Amount read",
-        evidence: [{ node: "input", ...first, establishes: "Read source amount" }] }] });
+        evidence: [["input", "ledger.js", 1, 1]] }] });
     await assert.rejects(next, /Checked purpose trace needs evidence for every node/);
+    await submit(dispatched, "lead", { narrative: "Claimed the display without inspecting it.", submission, support_requests: [],
+      purpose_traces: [{ id: "flow:customer-balance", status: "checked", outcome: "Converted the amount.",
+        evidence: [["input", "ledger.js", 1, 1], ["output", "ledger.js", 2, 2]] }] });
+    await assert.rejects(next, /Purpose trace needs an admitted inspected citation/);
     await submit(dispatched, "lead", { narrative: "Checked only the input.", submission, support_requests: [],
       purpose_traces: [{ id: "flow:customer-balance", status: "unresolved", outcome: "Display not yet traced.",
-        evidence: [{ node: "input", ...first, establishes: "Read source amount" }] }] });
+        evidence: [["input", "ledger.js", 1, 1]] }] });
     const nextChallenge = await next();
     assert.equal(laneKey(nextChallenge, "lead"), undefined);
     const challengeKey = laneKey(nextChallenge, "lens_challenger");
@@ -124,10 +130,16 @@ test("purpose phases resume independently and preserve source coverage through s
       source_refs: [second], evidence_ids: [], observation_ids: ["display"], verification: [] };
     const alias = { ...discrepancy, finding_id: "formatted-type", claim: "The formatting conversion changes the return type" };
     const distinct = { ...discrepancy, finding_id: "format-value", claim: "Summary also fails a distinct format contract" };
+    const followupPacket = gap.access.read_paths.find(path => path.endsWith("followups.json"));
+    assert.ok(followupPacket);
+    const queued = JSON.parse(await readFile(followupPacket, "utf8"));
+    assert.deepEqual(queued.requests, requests);
+    assert.deepEqual(queued.purpose_tasks.map(task => task.id), ["flow:customer-balance", "module:support"]);
+    const anchorTuples = [["input", "ledger.js", 1, 1], ["output", "ledger.js", 2, 2]];
     await submit(gap, "lens_challenger", { narrative: "Checked the display return type.", inspected: [all], unresolved: [],
       purpose_traces: [
         { id: "flow:customer-balance", status: "checked", outcome: "The item amount is converted to the displayed string.",
-          evidence: [{ node: "input", ...first, establishes: "Read amount" }, { node: "output", ...second, establishes: "Format amount" }] },
+          evidence: anchorTuples },
         { id: "module:support", status: "unresolved", outcome: "No evidence of a release path in scope.", evidence: [] },
       ],
       submission: { ...followupIdentity, assignment_id: followupAssignment, submission_id: "followup-answer",
@@ -176,6 +188,7 @@ test("purpose phases resume independently and preserve source coverage through s
     assert.match(prose, /Critical flow coverage: 1\/1 checked/);
     assert.match(prose, /Off-flow purpose coverage: 0\/1 checked/);
     assert.match(prose, /No evidence of a release path in scope/);
+    assert.ok(prose.includes(evidenceLimit));
     assert.match(prose, /2\/2 inspected lines/);
     assert.match(prose, /One formatting conversion.*same defect/);
     const report = JSON.parse(await readFile(final.artifactPaths.findings, "utf8"));
@@ -185,6 +198,11 @@ test("purpose phases resume independently and preserve source coverage through s
     assert.deepEqual(new Set(merged.question_review_sources), new Set([alias, discrepancy]));
     const archive = JSON.parse(await readFile(final.artifactPaths.purpose_archive, "utf8"));
     assert.equal(archive.synthesis.receipts.length, 1);
-    assert.match(await readFile(final.artifactPaths.map, "utf8"), /#34;balance#34;/);
+    assert.deepEqual(archive.map.evidence_limits, [evidenceLimit]);
+    assert.deepEqual(archive.purpose_trace_coverage.map(row => row.id), ["flow:customer-balance", "module:support"]);
+    assert.deepEqual(archive.followups[0].purpose_traces[0].evidence, anchorTuples);
+    const graph = await readFile(final.artifactPaths.map, "utf8");
+    assert.match(graph, /#34;balance#34;/);
+    assert.ok(!graph.includes(evidenceLimit));
   } finally { await rm(root, { recursive: true, force: true }); }
 });

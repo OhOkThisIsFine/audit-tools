@@ -5,7 +5,8 @@ export const purposeRoleGuidance = {
     "Map what the project accomplishes, not what calls what. Examine the frozen source and its mechanical evidence.",
     "Start with outcomes people rely on. Trace each important trigger through the problems the code solves, its decisions, and its observable outcomes. Include meaningful exits, wait and retry paths, and handoffs.",
     "Link promises and boundaries to source regions or other concrete evidence. Distinguish documented intent, observed implementation, and inference. Preserve consequential disagreements and unknowns.",
-    "Link coherent code regions to the purposes they serve. Include shared infrastructure and top-level wiring; explicitly flag source you cannot place. A gap in the map must not remove code from review.",
+    "Link coherent code regions to the purposes they serve. Include real supporting code, shared infrastructure, and top-level wiring. Keep genuine but unanchored code nodes with explicit uncertainty. A gap in the map must not remove code from review.",
+    "Put general limits of the frozen evidence (for example, no runtime observations or excluded upstream systems) in top-level evidence_limits. Do not invent graph nodes or pseudo-modules for these notes.",
   ].join("\n"),
 
   lens_designer: [

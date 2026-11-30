@@ -196,7 +196,7 @@ export async function preparePurposeAuditStep(opts: {
     const slice = { goal: map.goal, nodes: map.nodes.filter(node => lens.nodes.includes(node.id)),
       edges: map.edges.filter(edge => lens.nodes.includes(edge.from) || lens.nodes.includes(edge.to)) };
     return lane("lead", lens, "Lens lead: " + lens.id,
-      "Apply the lens assignment. Choose which shared critical flows matter to this lens and trace them end to end, including material alternative paths. Different lenses may ask different questions about the same flow. Review relevant off-flow nodes without inventing a critical flow: check purpose and reachability; flag a missing consequential path, or explain what remains unknown. In purpose_traces use exact task and node IDs. A checked trace needs inspected source anchors at every node and an explanation of the actual outcome (for a standalone node, what relies on it). Report partial work as unresolved. Record all cited lines in inspected_sources. List fully inspected regions separately from support requests.\n\n# Approved assignment\n\n" + lens.prompt,
+      "Apply the lens assignment. Choose which shared critical flows matter to this lens and trace them end to end, including material alternative paths. Different lenses may ask different questions about the same flow. Review relevant off-flow nodes without inventing a critical flow: check purpose and reachability; flag a missing consequential path, or explain what remains unknown. In purpose_traces use exact task and node IDs. A checked trace needs an inspected source anchor at every node. Use compact [node ID, path, start line, end line] tuples and one concise outcome for the whole trace (for a standalone node, what relies on it). No per-node prose. Report partial work as unresolved. Record all cited lines in inspected_sources. List fully inspected regions separately from support requests.\n\n# Approved assignment\n\n" + lens.prompt,
       LeadSchema, [
         packet("lens-scope.json", "Lens assignment and purpose map slice", { ...lens, prompt: undefined, map: slice }),
         flowPacket,
@@ -281,7 +281,7 @@ export async function preparePurposeAuditStep(opts: {
       followupKey: purposeDigest(requests),
     });
     const spec = lane("lens_challenger", { lens, requests }, "Targeted follow-up: " + lens.id,
-      "Answer only attached requests. For issued purpose tasks return a purpose_traces receipt: checked needs source anchors at every node, otherwise explain the gap as unresolved. Cite only admitted source in inspected. If you discover a concrete previously unreported defect within requested regions, include the optional native submission, with literal part_id assessment and a matching answer outcome. Otherwise omit submission.",
+      "Answer only attached requests. For issued purpose tasks return a purpose_traces receipt: checked needs compact [node ID, path, start line, end line] anchors at every node and one concise outcome, otherwise use that outcome field to explain the unresolved gap. Cite only admitted source in inspected. If you discover a concrete previously unreported defect within requested regions, include the optional native submission, with literal part_id assessment and a matching answer outcome. Otherwise omit submission.",
       PurposeSupportResultSchema, [
         packet("followups.json", "Reader requests and remaining coverage", { requests, purpose_tasks: tasks, assignment: binding.assignment }),
         packet("prior-claims.json", "Already reported claims: don't re-nominate them", acceptedLeads[i]!.answer.findings.map(
@@ -416,6 +416,7 @@ export async function preparePurposeAuditStep(opts: {
       finalInspection.covered_bytes + "/" + finalInspection.total_bytes + " normalized UTF-8 bytes).", "",
     ...traceLines("flow", "Critical flow coverage"),
     ...traceLines("module", "Off-flow purpose coverage"),
+    ...(map.evidence_limits?.length ? ["## Map evidence limits", "", ...map.evidence_limits.map(note => "- " + note), ""] : []),
     renderPurposeSynthesis(final, findings, peerResult!.comparison, receipts),
   ].join("\n");
   const promoted = promotedAuditReportPath(artifactsDir);

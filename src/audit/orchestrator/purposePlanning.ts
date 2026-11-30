@@ -14,6 +14,7 @@ const region = z.strictObject({
 
 export const PurposeMapSchema = z.strictObject({
   goal: prose,
+  evidence_limits: z.array(prose).optional().describe("Limits of the frozen evidence, not code nodes or review tasks."),
   nodes: z.array(z.strictObject({
     id,
     kind: z.enum(["start", "step", "decision", "outcome"]),
