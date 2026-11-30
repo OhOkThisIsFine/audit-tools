@@ -20,6 +20,8 @@ import {
 } from "../orchestrator/purposeFollowup.js";
 import type { ReviewFindingHold } from "../../shared/types/questionReviewReport.js";
 import { buildPurposeSynthesisIndex } from "../orchestrator/purposeSynthesisIndex.js";
+import { decidePurposePlanChallenge, decidePurposeLensChallenge,
+  type PurposeChallengeMode } from "../orchestrator/purposeChallengePolicy.js";
 import {
   PurposeSynthesisSchema, PurposeSynthesisCheckSchema, synthesisCheckId, validatePurposeSynthesis,
   validatePurposeSynthesisCheck, renderPurposeSynthesis, type SynthesisCheckReceipt,
@@ -62,8 +64,9 @@ const schemaInstructions = (schema: z.ZodType) => "\n\nReturn a JSON result matc
 
 export async function preparePurposeAuditStep(opts: {
   root: string; sourceRoot: string; artifactsDir: string; bundle: ArtifactBundle; since?: string;
+  challengeMode?: PurposeChallengeMode;
 }): Promise<Step> {
-  const { root, sourceRoot, artifactsDir, bundle, since } = opts;
+  const { root, sourceRoot, artifactsDir, bundle, since, challengeMode = "selective" } = opts;
   const scope = await resolveAuditScope({ root: sourceRoot, since, bundle });
   const admitted = reviewSourceScope(bundle, scope);
   const paths = admitted.includedSourcePaths;
@@ -165,26 +168,34 @@ export async function preparePurposeAuditStep(opts: {
   let plan = await read(designer, PurposePlanSchema);
   if (!plan) return emit("design lenses and write exact prompts", [designer]);
 
-  // Each distinct proposal has a fresh independent challenge. A rejected plan
-  // can only advance by addressing the objections in a changed proposal.
+  // Mechanical ownership is mandatory. If challenged, a revised plan gets
+  // a fresh independent check against the exact changed proposal.
   const seen = new Set<string>();
+  const planChallenges: Array<ReturnType<typeof decidePurposePlanChallenge> & { plan_digest: string }> = [];
   let sizing;
   for (;;) {
     sizing = inspectPurposePlan(plan, map, sources);
     if (seen.has(sizing.plan_digest)) throw new Error("Lens-plan revision repeated a challenged proposal without changing it.");
     seen.add(sizing.plan_digest);
     const proposal = packet("lens-plan.json", "Exact authored prompts, coverage and workload", { plan, ...sizing });
-    const challenger = lane("plan_challenger", plan, "Independent lens-plan challenger",
-      "Read the exact authored prompts. Review only material gaps; do not require advance ownership of critical flows. Return the supplied plan_digest. Accept uses issues: []; revise must list unresolved blocking objections. A plan with any unowned or multiply-owned primary region cannot be accepted.", PurposePlanChallengeSchema, [index, mapAsset, proposal], "", true);
-    const verdict = await read(challenger, PurposePlanChallengeSchema);
-    if (!verdict) return emit("challenge lens selection, prompts and coverage", [challenger]);
-    if (verdict.plan_digest !== sizing.plan_digest) throw new Error("Lens-plan verdict refers to different prompt bytes.");
     const misses = sizing.ownership.uncovered.length;
     const conflicts = sizing.ownership.multiply_owned.length;
-    if (verdict.verdict === "accept" && !misses && !conflicts) break;
+    const selected = decidePurposePlanChallenge(challengeMode, plan.lenses, obligations);
+    const selection = !selected.selected && planChallenges.some(item => item.selected)
+      ? { selected: true, reasons: ["recheck-challenged-plan-revision"] } : selected;
+    planChallenges.push({ plan_digest: sizing.plan_digest, ...selection });
+    const challenger = lane("plan_challenger", plan, "Independent lens-plan challenger",
+      "Read the exact authored prompts. Review only material gaps; do not require advance ownership of critical flows. Return the supplied plan_digest. Accept uses issues: []; revise must list unresolved blocking objections. A plan with any unowned or multiply-owned primary region cannot be accepted." +
+      (challengeMode === "selective" ? "\nFocus on these selection reasons: " + selection.reasons.join(", ") + "." : ""),
+      PurposePlanChallengeSchema, [index, mapAsset, proposal], "", true);
+    const verdict = selection.selected ? await read(challenger, PurposePlanChallengeSchema) : undefined;
+    if (selection.selected && !verdict) return emit("challenge lens selection, prompts and coverage", [challenger],
+      ["Challenge reason: " + selection.reasons.join(", ")]);
+    if (verdict && verdict.plan_digest !== sizing.plan_digest) throw new Error("Lens-plan verdict refers to different prompt bytes.");
+    if (verdict?.verdict !== "revise" && !misses && !conflicts) break;
     const revision = lane("lens_designer", { plan, verdict }, "Lens-plan revision",
       "Revise the complete proposal. Address the independent critique and all mechanical ownership gaps. Do not resubmit the same plan.", PurposePlanSchema,
-      [index, mapAsset, proposal, packet("plan-critique.json", "Independent challenge", verdict)], "revision", true);
+      [index, mapAsset, proposal, ...(verdict ? [packet("plan-critique.json", "Independent challenge", verdict)] : [])], "revision", true);
     const revised = await read(revision, PurposePlanSchema);
     if (!revised) return emit("revise the lens plan", [revision]);
     plan = revised;
@@ -220,16 +231,25 @@ export async function preparePurposeAuditStep(opts: {
       })));
     }))), read(peer, PeerSchema),
   ]);
+  const lensDecisions = plan.lenses.map((lens, index) => {
+    const lead = leadResults[index];
+    const submission = acceptedLeads[index];
+    return lead && submission ? decidePurposeLensChallenge(challengeMode, plan.lenses, lens, obligations,
+      { submission, support: lead.support_requests, traces: lead.purpose_traces ?? [] }) : undefined;
+  });
   const challenges = plan.lenses.flatMap((lens, index) => {
     const lead = leadResults[index];
     const claimIds = acceptedLeads[index]?.answer.findings.map(finding => finding.finding_id);
-    if (!lead || !claimIds) return [];
+    const selection = lensDecisions[index];
+    if (!lead || !claimIds || !selection?.selected) return [];
     const binding = makePurposeReportBinding({ snapshotId: snapshot, sources, followupKey: "challenge",
       lens: { ...lens, primary_regions: [...lens.primary_regions, ...lens.inspect_regions], inspect_regions: [] } });
-    return [{ lens, claimIds, binding, lane: lane("lens_challenger", { lens, lead }, "Independent lens challenge: " + lens.id,
-      "Review the lead response using the approved prompt and frozen evidence. Inspect material paths yourself, check support requests, and preserve unresolved disputes. In disputed_claims use only exact IDs from disputed_claim_ids_allowed, once each. Put questions and uncertain concerns in narrative or followups. If you found a distinct source-confirmed defect within your assigned regions, include it as an optional native submission using the attached binding and assessment part. Record its cited source in inspected. It will be independently verified. Do not duplicate lead claims or include prose-only suspicions in the submission.",
-      ChallengerSchema, [
+    return [{ lens, leadIndex: index, claimIds, binding, lane: lane("lens_challenger", { lens, lead }, "Independent lens challenge: " + lens.id,
+      "Review the lead response using the approved prompt and frozen evidence. Inspect material paths yourself, check support requests, and preserve unresolved disputes. In disputed_claims use only exact IDs from disputed_claim_ids_allowed, once each. Put questions and uncertain concerns in narrative or followups. If you found a distinct source-confirmed defect within your assigned regions, include it as an optional native submission using the attached binding and assessment part. Record its cited source in inspected. It will be independently verified. Do not duplicate lead claims or include prose-only suspicions in the submission." +
+      (challengeMode === "selective" ? "\nFocus on these selection reasons: " + selection.reasons.join(", ") + "." : ""),
+      'Return result keys narrative (string), inspected (array of {path,start_line,end_line}), followups (array of {question,why,regions}), disputed_claims (array of exact claim IDs), and optionally submission (see finding-contract.json). Use empty arrays when appropriate; see challenge-schema.json if needed.', [
         packet("lead-review.json", "Approved prompt, lead output, and exact disputable IDs", { lens, lead, disputed_claim_ids_allowed: claimIds }),
+        packet("challenge-schema.json", "Exact JSON schema for this challenge result, available if needed", z.toJSONSchema(ChallengerSchema)),
         packet("finding-contract.json", "Optional native finding submission schema and binding", { question: binding.question,
           assignment: binding.assignment, submission_schema: purposeSubmissionJsonSchema() }),
       ], lens.id, true) }];
@@ -246,17 +266,21 @@ export async function preparePurposeAuditStep(opts: {
           ". Allowed IDs: " + (claimIds.join(", ") || "(none)") + ".");
       }
     }
+    measurePurposeCoverage(sources, [{ owner: "challenge:" + lens.id, regions: result.inspected }]);
   })));
   const pending = [...leads.filter((_, index) => !leadResults[index]),
     ...challenges.filter((_, index) => !challengesRead[index]).map(item => item.lane),
     ...(!peerResult ? [peer] : [])];
-  if (pending.length) return emit("review lenses, challenge completed leads, and compare peers", pending,
+  if (pending.length) return emit(challengeMode === "none" ? "review lenses and compare peers" : "review lenses, challenge completed leads, and compare peers", pending,
     sizing.leads.map(lead => lead.id + ": " + lead.authored_prompt_bytes + " authored prompt bytes; " + lead.expected_source_bytes + " unique assigned source bytes."));
-  const claimed = plan.lenses.flatMap((lens, i) => [{
+  const challengeByLens = new Map(challenges.map((entry, i) => [entry.lens.id, { ...entry, result: challengesRead[i]! }] as const));
+  const challengePolicy = { mode: challengeMode, plan: planChallenges,
+    lenses: plan.lenses.map((lens, i) => ({ id: lens.id, ...lensDecisions[i]! })) };
+  const claimed = [...plan.lenses.map((lens, i) => ({
     owner: lens.id, regions: acceptedLeads[i]!.inspected_sources.map(source => ({
       path: source.path, start_line: source.start_line!, end_line: source.end_line!,
     })),
-  }, { owner: "challenge:" + lens.id, regions: challengesRead[i]!.inspected }]);
+  })), ...challenges.map(({ lens }, i) => ({ owner: "challenge:" + lens.id, regions: challengesRead[i]!.inspected }))];
   const preliminary = measurePurposeCoverage(sources, claimed);
   const leadTraces = plan.lenses.map((lens, i) => ({ reviewer: lens.id, traces: leadResults[i]!.purpose_traces ?? [] }));
   const missing = purposeTraceCoverage(obligations, leadTraces).filter(row => !row.checked_by.length);
@@ -269,7 +293,7 @@ export async function preparePurposeAuditStep(opts: {
     gapTasks.set(i, tasks);
   }
   const support = plan.lenses.flatMap((lens, i) => {
-    const requests = [...leadResults[i]!.support_requests, ...challengesRead[i]!.followups];
+    const requests = [...leadResults[i]!.support_requests, ...(challengeByLens.get(lens.id)?.result.followups ?? [])];
     const tasks = gapTasks.get(i) ?? [];
     for (const task of tasks) requests.push({
       question: "Complete or explicitly leave unresolved " + task.id + ": " + task.title,
@@ -342,7 +366,9 @@ export async function preparePurposeAuditStep(opts: {
   const traceCoverage = purposeTraceCoverage(obligations, [...leadTraces, ...support.map(({ binding }, i) => ({
     reviewer: "follow-up:" + binding.lensId, traces: supportResults[i]!.purpose_traces ?? [],
   }))]);
-  const results = { leads: leadResults, challenges: challengesRead, followups: supportResults, purpose_trace_coverage: traceCoverage,
+  const results = { leads: leadResults,
+    challenges: plan.lenses.map(lens => challengeByLens.get(lens.id)?.result ?? null),
+    challenge_policy: challengePolicy, followups: supportResults, purpose_trace_coverage: traceCoverage,
     followup_verification: supportCandidates.map(({ binding, submission, origin }, i) => ({
       lens_id: binding.lensId, submission_id: submission.submission_id, origin, result: supportVerification[i],
     })),
@@ -355,10 +381,11 @@ export async function preparePurposeAuditStep(opts: {
       const verificationIndex = supportCandidates.findIndex(item => item.binding.lensId === lens.id && item.origin === "followup");
       const challengedCandidate = supportCandidates.findIndex(item => item.binding.lensId === lens.id && item.origin === "challenge");
       const response = supportResults[followupIndex];
+      const challenge = challengeByLens.get(lens.id);
       return {
         id: lens.id, purpose: lens.purpose, distinct_contribution: lens.distinct_contribution,
         submission: acceptedLeads[i]!, leadPath: submissionPath(leads[i]!),
-        challenge: { path: submissionPath(challenges[i]!.lane), disputed_claims: challengesRead[i]!.disputed_claims },
+        ...(challenge ? { challenge: { path: submissionPath(challenge.lane), disputed_claims: challenge.result.disputed_claims } } : {}),
         ...(response ? { followup: { path: submissionPath(support[followupIndex]!.spec), unresolved: response.unresolved,
           ...(response.submission ? { submission: response.submission } : {}) } } : {}),
         ...(verificationIndex >= 0 ? { verification: { path: submissionPath(supportCandidates[verificationIndex]!.spec),
@@ -371,7 +398,7 @@ export async function preparePurposeAuditStep(opts: {
   });
   const submissions = [...acceptedLeads.map(lead => lead!), ...supportCandidates.map(item => item.submission)];
   const issuedDisputes = challengesRead.flatMap((result, i) => result!.disputed_claims.map(finding_id =>
-    ({ answer_id: acceptedLeads[i]!.submission_id, finding_id })));
+    ({ answer_id: acceptedLeads[challenges[i]!.leadIndex]!.submission_id, finding_id })));
   const receipts: SynthesisCheckReceipt[] = [];
   const priorDecisions: Array<z.infer<typeof PurposeSynthesisSchema>> = [];
   const checksPaths: string[] = [];
@@ -440,6 +467,8 @@ export async function preparePurposeAuditStep(opts: {
   const markdown = ["# Purpose audit", "",
     "Source coverage: " + finalInspection.covered_lines + "/" + finalInspection.total_lines + " inspected lines (" +
       finalInspection.covered_bytes + "/" + finalInspection.total_bytes + " normalized UTF-8 bytes).", "",
+    "Challenge policy: " + challengeMode + " (" + planChallenges.filter(item => item.selected).length +
+      " plan review(s), " + challenges.length + "/" + plan.lenses.length + " lens reviews challenged).", "",
     ...traceLines("flow", "Critical flow coverage"),
     ...traceLines("module", "Off-flow purpose coverage"),
     ...(map.evidence_limits?.length ? ["## Map evidence limits", "", ...map.evidence_limits.map(note => "- " + note), ""] : []),

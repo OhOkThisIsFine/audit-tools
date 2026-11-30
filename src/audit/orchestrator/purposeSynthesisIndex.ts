@@ -18,7 +18,7 @@ interface SynthesisLens {
   distinct_contribution: string;
   submission: ReviewSubmission;
   leadPath: string;
-  challenge: { path: string; disputed_claims: readonly string[] };
+  challenge?: { path: string; disputed_claims: readonly string[] };
   followup?: { path: string; unresolved: readonly string[]; submission?: ReviewSubmission };
   verification?: SynthesisVerification;
   challengeCandidate?: { submission: ReviewSubmission; verification: SynthesisVerification };
@@ -56,7 +56,7 @@ export function buildPurposeSynthesisIndex(input: {
     distinct_contribution,
     ...indexSubmission(submission),
     lead: { path: leadPath },
-    challenge,
+    ...(challenge === undefined ? {} : { challenge }),
     ...(followup === undefined ? {} : {
       followup: {
         path: followup.path,
@@ -71,7 +71,7 @@ export function buildPurposeSynthesisIndex(input: {
   }));
   const optionalContextPaths = [...new Set([
     ...input.lenses.flatMap(lens => [
-      lens.leadPath, lens.challenge.path,
+      lens.leadPath, ...(lens.challenge ? [lens.challenge.path] : []),
       ...(lens.followup ? [lens.followup.path] : []),
       ...(lens.verification ? [lens.verification.path] : []),
       ...(lens.challengeCandidate ? [lens.challengeCandidate.verification.path] : []),

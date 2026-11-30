@@ -49,7 +49,7 @@ test("purpose phases resume independently and preserve source coverage through s
       critical_flows: { flows: [{ id: "customer-balance", name: "Customer balance",
         entrypoints: ["ledger.js"], paths: ["ledger.js"], concerns: [] }] },
     };
-    const next = () => preparePurposeAuditStep({ root, sourceRoot: root, artifactsDir, bundle });
+    const next = () => preparePurposeAuditStep({ root, sourceRoot: root, artifactsDir, bundle, challengeMode: "full" });
     const mapper = await next();
     assert.equal(mapper.progress.pending_packets, 1);
     assert.equal(laneKey(await next(), "mapper"), laneKey(mapper, "mapper"));
