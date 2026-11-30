@@ -123,7 +123,7 @@ import {
 } from "./args.js";
 
 // Import the helpers used locally, then re-export the full helper surface so
-// existing imports remain valid (an `export â€¦ from` clause creates no local
+// existing imports remain valid (an `export … from` clause creates no local
 // bindings, so the locally-used names must be imported explicitly).
 import {
   runDeterministicForNextStep,
@@ -150,7 +150,7 @@ export {
 
 /**
  * The dispatch pieces for the adversarial contract-review pass. Mirrors
- * `ConceptualDispatch` â€” the two passes contribute the same kinds of pieces to
+ * `ConceptualDispatch` — the two passes contribute the same kinds of pieces to
  * whichever branch emits them (packet + results in `artifactPaths`, the access
  * grants).
  */
@@ -171,7 +171,7 @@ interface ContractDispatch {
  * quarantined). Both are per-pass and both are optional, so the join has to drop
  * absent ones rather than emit blank runs.
  *
- * Single-sourced across all THREE pass preparations â€” contract, and the
+ * Single-sourced across all THREE pass preparations — contract, and the
  * conceptual pass in each of its two branches. Previously each site rebuilt the
  * pair and composed it its own way, which is how the two conceptual branches
  * came to hold byte-identical scaffolds: a notice added for one pass would have
@@ -191,8 +191,8 @@ async function designReviewNotesSection(
  * Prepare the conceptual pass end to end: derive its notices, then write its
  * dispatch artifacts.
  *
- * Both conceptual branches â€” the parallel one (contract still outstanding) and
- * the conceptual-only one â€” need exactly this, and their settings are resolved
+ * Both conceptual branches — the parallel one (contract still outstanding) and
+ * the conceptual-only one — need exactly this, and their settings are resolved
  * separately because the parallel branch also feeds `max_units` to the contract
  * packet it prepares first. Settings therefore stay an INPUT here rather than
  * being resolved inside, which keeps each branch's write ordering unchanged.
@@ -223,13 +223,13 @@ async function prepareConceptualPass(
 }
 
 /**
- * Write the contract-review worker packet and return the dispatch pieces â€”
+ * Write the contract-review worker packet and return the dispatch pieces —
  * single-sourced so the parallel branch (both passes outstanding) and the solo
  * branch (only the contract pass left) cannot drift into two shapes.
  *
  * Two properties ride on this being one function rather than two mirrored
  * blocks. (1) INDEPENDENCE: the adversarial pass always runs in an independent
- * context, never rendered into the host's own step prompt â€” the host drove the
+ * context, never rendered into the host's own step prompt — the host drove the
  * artifacts under review, and an author grading their own work misses exactly
  * what this pass exists to catch. (2) ADVANCE-FREE: the packet carries no
  * `next-step` command, because a worker that runs it becomes a SECOND driver of
@@ -251,12 +251,12 @@ async function prepareContractDispatch(opts: {
   // Routed through the lane materializer like every other fan-out: the lane
   // declares an id and a prompt, and the tool derives where the findings go.
   // The prompt body renders that bound path rather than a name the worker could
-  // retype â€” the two used to be the same guessable string.
+  // retype — the two used to be the same guessable string.
   const resultsPath = laneSubmissionPath(
     opts.artifactsDir,
     GATE_LANES.design_review_contract,
   );
-  // The contract lane is lens-open â€” it reports findings carrying a `lens` â€” so
+  // The contract lane is lens-open — it reports findings carrying a `lens` — so
   // it is told which lenses the operator selected, from the ONE resolution every
   // draw reads.
   const lenses = resolveIntentLensSelection(
@@ -378,7 +378,7 @@ async function cmdNextStepBody(
   }
   if (changesGuidance) await requireMutableGuidance();
   // Rollover (owner decision 2026-10-08, "keep the artifacts dir"): a run that
-  // ENDED â€” its terminal step presented a promoted report â€” becomes this run's
+  // ENDED — its terminal step presented a promoted report — becomes this run's
   // starting point: its derived work stays for the staleness DAG to judge, and
   // everything that belonged to it goes. A run whose report was never promoted
   // has no run-ended marker; the fold's terminal step presents and promotes it,
@@ -387,18 +387,18 @@ async function cmdNextStepBody(
   // bundle (a retained `complete` state would short-circuit every derivation).
   await rollOverFinishedRun(artifactsDir, root);
   // Pre-run sweep (docs-14; one rule, 74c89b226ab9b9cd): clear a stale working
-  // dir so the fresh run starts clean â€” one whose run is `not_started` (junk
+  // dir so the fresh run starts clean — one whose run is `not_started` (junk
   // from a run that never got going). The rule is the same one the `cleanup`
   // verb applies. Inside the backstop, a malformed audit_state.json re-throw
   // becomes a blocked-step contract rather than a raw crash.
   await cleanupStaleArtifactsDir(artifactsDir, { repositoryRoot: root });
   // Inside the backstop (AGY review catch): a supervisor-dir IO failure must
   // yield a blocked step too. The backstop's own writer needs no pre-created
-  // dirs â€” writeStepContract mkdirs recursively.
+  // dirs — writeStepContract mkdirs recursively.
   await mkdir(artifactsDir, { recursive: true });
   await ensureSupervisorDirs(artifactsDir);
   // Single-step bootstrap: fold an optional guidance file into
-  // intake/conversation-start.md in this same invocation, then decide the step â€”
+  // intake/conversation-start.md in this same invocation, then decide the step —
   // no separate write-then-call dance for the host to remember.
   if (changesGuidance) {
     await withArtifactTreeHold(artifactsDir, undefined, async () => {
@@ -428,10 +428,10 @@ async function cmdNextStepBody(
     // BEFORE dispatch, so no result kind exists to dispatch on. An unreadable
     // or invalid analyzer policy blocks the step rather than degrading to an
     // empty policy (which would silently drop every recorded consent decision)
-    // â€” and it still goes through the scaffold's single emission site, so the
+    // — and it still goes through the scaffold's single emission site, so the
     // "write the step, log it, exactly once" shape is not re-implemented here.
     // Shared blocked-step assembly: the step JSON says WHY on its own via
-    // progress.summary â€” an automated consumer (release smoke, CI) sees only this
+    // progress.summary — an automated consumer (release smoke, CI) sees only this
     // contract, not the prompt file.
     await NEXT_STEP_EMISSION.emitPlan(
       blockedStepPlan(operatorHandoffBlock(root, artifactsDir, reason)),
@@ -485,7 +485,7 @@ async function cmdNextStepBody(
   }
 
   // The advisory lines the fold drained onto a step kind with no advisory
-  // channel of its own. Attached to the emitted result â€” the boundary BELOW the
+  // channel of its own. Attached to the emitted result — the boundary BELOW the
   // dispatch table, so it decorates whichever row emits, including the
   // semantic-review fallback.
   await NEXT_STEP_EMISSION.emit(result.kind, {
@@ -499,10 +499,10 @@ async function cmdNextStepBody(
   });
 }
 
-// â”€â”€ Step emission: one table, one emission site â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Step emission: one table, one emission site ───────────────────────────────
 //
 // Every host-actionable `result.kind` used to own a hand-repeated copy of the
-// same four-part scaffold â€” resolve a lane submission path, build a prompt
+// same four-part scaffold — resolve a lane submission path, build a prompt
 // array, call writeCurrentStep with the same key set, log and return. A change
 // to that emit contract had to be applied in sixteen places by hand, with no
 // compiler signal when one was missed. Below, a kind contributes only a HANDLER
@@ -554,8 +554,8 @@ function blockedStepPlan(
  * an optional lead-in, the execution lines, where to write the result, an
  * optional note about that result, and the continue-command closer.
  *
- * Four rows emitted this shape and each spelled it out inline, so the closer â€”
- * which carries no per-row information at all â€” could drift between them and
+ * Four rows emitted this shape and each spelled it out inline, so the closer —
+ * which carries no per-row information at all — could drift between them and
  * nothing would notice: the closer text is asserted by no test.
  *
  * BOTH optional slots exist because the rows genuinely differ, not to be
@@ -603,7 +603,7 @@ function singleLaneDispatchEnvelope(opts: {
 }
 
 /**
- * The blocked-step shape both blocked paths share â€” the pre-dispatch config
+ * The blocked-step shape both blocked paths share — the pre-dispatch config
  * failure and the `blocked` result kind. Single-sourced so the two cannot drift
  * into two different operator-handoff contracts.
  */
@@ -660,8 +660,8 @@ function emissionRow<K extends NextStepEmissionKind>(
  * The caller-side precondition the analyzer-acquisition chokepoint declares:
  * an acquisition-bearing step is only emitted for a run whose durable analyzer
  * policy actually loaded. Refusing here (the terminal backstop turns the throw
- * into a written blocked step) keeps the alternative â€” emitting a consent or
- * install step against no policy â€” impossible: those steps collect decisions
+ * into a written blocked step) keeps the alternative — emitting a consent or
+ * install step against no policy — impossible: those steps collect decisions
  * that have nothing to merge into, and admission would see no recorded
  * decision at all, making an operator's recorded decline unrepresentable
  * rather than merely unenforced.
@@ -759,7 +759,7 @@ const emitComplete = emissionRow<"complete">(
 const emitBlocked = emissionRow<"blocked">(
   async ({ root, artifactsDir }, result) => {
     // The SAME operator-handoff blocked contract the pre-dispatch config
-    // failure emits â€” built from the one home, never re-typed here.
+    // failure emits — built from the one home, never re-typed here.
     return blockedStepPlan(operatorHandoffBlock(root, artifactsDir, result.reason));
   },
 );
@@ -802,7 +802,7 @@ const emitResume = emissionRow<"resume">(
  * The parallel row needs nothing here: its prompt is built from the conceptual
  * pass's `instructionLines`, which already carry the notice. The CONTRACT row
  * resolves `max_units` from the same settings and renders only the contract
- * half, so without this it would apply the unbound-dial fallback in silence â€”
+ * half, so without this it would apply the unbound-dial fallback in silence —
  * exactly the downgrade the notice exists to remove.
  */
 function renderIgnoredReviewNoticeLines(
@@ -816,7 +816,7 @@ function renderIgnoredReviewNoticeLines(
 // sites-pinned: tests/audit-workflow-pins.test.mjs
 const emitDesignReviewParallel = emissionRow<"design_review_parallel">(
   async ({ root, sourceRoot, artifactsDir }, result) => {
-    // Both passes are unsatisfied â€” dispatch the contract pass and the
+    // Both passes are unsatisfied — dispatch the contract pass and the
     // conceptual pass simultaneously. The conceptual pass is shallow (one agent)
     // or deep (N independent perspective lanes + an independent judge),
     // resolved JIT from the user-confirmed checkpoint / session config.
@@ -845,7 +845,7 @@ const emitDesignReviewParallel = emissionRow<"design_review_parallel">(
     ]);
     const perspectivesPending = conceptual.workload?.judge.ready === false;
     const dispatchPrompt = [
-      "# Design review â€” parallel dispatch",
+      "# Design review — parallel dispatch",
       "",
       ...renderLaneShortfallLines(shortfall),
       "Run the two design-review passes concurrently. Do not wait for one before starting the other.",
@@ -888,7 +888,7 @@ const emitDesignReviewParallel = emissionRow<"design_review_parallel">(
 
 const emitDesignReviewContract = emissionRow<"design_review_contract">(
   async ({ root, sourceRoot, artifactsDir }, result) => {
-    // Only the contract pass remains â€” dispatched exactly as in the parallel
+    // Only the contract pass remains — dispatched exactly as in the parallel
     // branch. This branch is reached whenever the conceptual pass is already
     // done, i.e. late in a run the host itself drove, which is precisely when
     // rendering the adversarial review into the host's own prompt would have it
@@ -903,7 +903,7 @@ const emitDesignReviewContract = emissionRow<"design_review_contract">(
     });
 
     const dispatchPrompt = [
-      "# Design review â€” contract pass",
+      "# Design review — contract pass",
       "",
       ...renderLaneShortfallLines(contract.shortfall),
       ...renderIgnoredReviewNoticeLines(conceptualSettings),
@@ -937,7 +937,7 @@ const emitDesignReviewContract = emissionRow<"design_review_contract">(
 
 const emitDesignReviewConceptual = emissionRow<"design_review_conceptual">(
   async ({ root, sourceRoot, artifactsDir }, result) => {
-    // Only the conceptual pass remains â€” shallow (one agent) or deep (N
+    // Only the conceptual pass remains — shallow (one agent) or deep (N
     // independent perspective lanes + an independent judge), resolved JIT
     // from the user-confirmed checkpoint / session config.
     const continueCommand = nextStepCommand(root, artifactsDir);
@@ -951,7 +951,7 @@ const emitDesignReviewConceptual = emissionRow<"design_review_conceptual">(
     const perspectivesPending = conceptual.workload?.judge.ready === false;
 
     const prompt = [
-      "# Design review â€” conceptual pass",
+      "# Design review — conceptual pass",
       "",
       ...renderLaneShortfallLines(conceptual.shortfall),
       conceptual.instructionLines.join("\n"),
@@ -994,7 +994,7 @@ const emitDesignReviewConceptual = emissionRow<"design_review_conceptual">(
 const emitCharterExtraction = emissionRow<"charter_extraction">(
   async ({ root, sourceRoot, artifactsDir }, result) => {
     // Phase C charter layer (conceptual, teleological): one blind, materialized
-    // LANE per charter kind (design resolution 2 â€” independence is the shape of
+    // LANE per charter kind (design resolution 2 — independence is the shape of
     // the artifacts, not a merge instruction); the tool merges the per-kind
     // submissions and gates + routes them at ingest. Only reached at a deep+
     // ceiling (shallow omits deterministically without a host turn).
@@ -1003,14 +1003,14 @@ const emitCharterExtraction = emissionRow<"charter_extraction">(
     const kinds = charterExtractionKindsForCeiling(ceiling);
     // Channel purity is a property of the INPUT (design resolution 4): each
     // lane gets a tool-materialized evidence packet holding only its channel's
-    // material. Packets are (re)written on every emission â€” they derive from
+    // material. Packets are (re)written on every emission — they derive from
     // the bundle + disk, so re-materializing is idempotent and keeps a resumed
     // lane's evidence current.
     // Promise.all retains `kinds` order. The materializer derives the packet
     // read paths from that ordered lane list, never from IO completion order.
     // A kind whose packet is unchanged since the previous register's lane was
     // written is CARRIED by the merge (`carriedCharterLane`): no lane is asked
-    // to re-author it. Its packet and coverage are still written â€” the merge
+    // to re-author it. Its packet and coverage are still written — the merge
     // checks the carried lane's citations against them.
     const laneResults = (await Promise.all(
       kinds.map(async (kind) => {
@@ -1060,14 +1060,14 @@ const emitCharterExtraction = emissionRow<"charter_extraction">(
       runId: null,
       allowedCommands: [continueCommand],
       stopCondition:
-        "Execute each pending charter lane prompt (one blind agent per kind â€” independent contexts, never self-review), write each lane's submission to its results path, then run next-step.",
+        "Execute each pending charter lane prompt (one blind agent per kind — independent contexts, never self-review), write each lane's submission to its results path, then run next-step.",
       repoRoot: root,
       artifactPaths: fanout.artifactPaths,
       prompt: [
         "# audit-code charter extraction (per-kind blind lanes)",
         "",
         ...renderLaneShortfallLines(fanout.shortfall),
-        "Each charter kind is authored by its OWN blind lane: a lane must not see another lane's prompt or output, so the later statedâ†”revealed delta is genuine disagreement rather than one author's self-consistent story. The tool merges the per-kind submissions at ingest.",
+        "Each charter kind is authored by its OWN blind lane: a lane must not see another lane's prompt or output, so the later stated↔revealed delta is genuine disagreement rather than one author's self-consistent story. The tool merges the per-kind submissions at ingest.",
         "",
         ...renderFanoutExecutionLines({
           lanes: fanout.pendingLanes.map((lane) => ({
@@ -1081,13 +1081,13 @@ const emitCharterExtraction = emissionRow<"charter_extraction">(
         "",
         ...(carriedKinds.length > 0
           ? [
-              `Carried from the previous extraction (their evidence packet is unchanged â€” no lane is asked to re-author them): ${carriedKinds.join(", ")}.`,
+              `Carried from the previous extraction (their evidence packet is unchanged — no lane is asked to re-author them): ${carriedKinds.join(", ")}.`,
               "",
             ]
           : []),
         ...(completedLanes.length > 0
           ? [
-              `Already complete (results on disk â€” do NOT redo these lanes): ${completedLanes
+              `Already complete (results on disk — do NOT redo these lanes): ${completedLanes
                 .map((lane) => lane.label)
                 .join(", ")}.`,
               "",
@@ -1113,10 +1113,10 @@ const emitCharterExtraction = emissionRow<"charter_extraction">(
 
 const emitCharterComparison = emissionRow<"charter_comparison">(
   async ({ root, sourceRoot, artifactsDir }, result) => {
-    // Steps 2â€“3 of the charter layer: the comparison reader (it authored none of
+    // Steps 2–3 of the charter layer: the comparison reader (it authored none of
     // the three lane DAGs) confirms the tool's correspondence candidates and
     // records the typed differences; the tool assembles, routes and pre-checks at
-    // ingest. Only reached at a deep+ ceiling whose lanes produced â‰¥1 node
+    // ingest. Only reached at a deep+ ceiling whose lanes produced ≥1 node
     // (charter_register.comparison_pending). The three lane DAGs are written as
     // lane assets so the reader reads each graph from its own file.
     const continueCommand = nextStepCommand(root, artifactsDir);
@@ -1260,11 +1260,11 @@ const emitCharterFidelity = emissionRow<"charter_fidelity">(
 const emitCharterClarification = emissionRow<"charter_clarification">(
   async ({ root, artifactsDir }, result) => {
     // Phase D triangulation loop: the tool has already run the deterministic loop
-    // (partition â†’ VOI-rank â†’ risk-gate â†’ split by attention) and surfaces the
+    // (partition → VOI-rank → risk-gate → split by attention) and surfaces the
     // interactive queue here. The host relays each SYMMETRIC question and writes the
     // answers back; the executor applies them + re-splits (interruptible: unanswered
     // questions leave-open). Only reached at a deep+ ceiling with attention > 0 and
-    // â‰¥1 open interactive question.
+    // ≥1 open interactive question.
     const continueCommand = nextStepCommand(root, artifactsDir);
     const answersPath = laneSubmissionPath(
       artifactsDir,
@@ -1321,7 +1321,7 @@ const emitSystemicChallenge = emissionRow<"systemic_challenge">(
       evidencePaths,
     });
     // Always-materialized (design resolution 2): the adversary prompt is a lane
-    // FILE â€” the adversary is a SEPARATE agent by lane class, on every host.
+    // FILE — the adversary is a SEPARATE agent by lane class, on every host.
     const fanout = await materializeFanoutLanes({
       artifactsDir,
       sourceRoot,
@@ -1663,14 +1663,14 @@ const emitEdgeReasoning = emissionRow<"edge_reasoning">(
     const continueCommand = nextStepCommand(root, artifactsDir);
     const basePrompt = buildEdgeReasoningPrompt(result.candidates);
     const contentHash = edgeReasoningContentHash(result.candidates);
-    // A prior malformed submission was quarantined (not silently destroyed) â€”
+    // A prior malformed submission was quarantined (not silently destroyed) —
     // name it and the shape error in the re-emitted prompt so the producer
     // fixes the shape instead of resubmitting the same honest mistake forever.
     const rejectionNotice = await renderEdgeReasoningRejectionNotice(artifactsDir);
 
     // The scratch directory the dispatch note names, CREATED here rather than
     // left as a pure `join`. A note that points at a directory which does not
-    // exist yet asks the host to create it â€” and a host that improvises a batch
+    // exist yet asks the host to create it — and a host that improvises a batch
     // list first, or a host with no `mkdir` habit, writes the file at the repo
     // root instead: the exact untracked litter the note exists to prevent (it
     // enters the next audit's intake walk, and findings cite it). Creating it at
@@ -1680,7 +1680,7 @@ const emitEdgeReasoning = emissionRow<"edge_reasoning">(
     await mkdir(scratchDirPath, { recursive: true });
 
     // Always-materialized (design resolution 2): the (potentially large)
-    // edge-list prompt lives in a lane file on every host â€” a host that can open
+    // edge-list prompt lives in a lane file on every host — a host that can open
     // a separate context fans it out, any other host reads and follows the same file itself.
     // The retired inline `edge_reasoning` step kind was this branch's other
     // arm. Routed through the same lane materializer as every other fan-out
@@ -1761,9 +1761,9 @@ export function renderIntentEquivalencePrompt(
     "# Intent-equivalence judgment (bounded)",
     "",
     "The intent checkpoint's PROSE changed since the planning artifacts derived",
-    "(structured fields are identical â€” this is wording only). Judge whether the",
+    "(structured fields are identical — this is wording only). Judge whether the",
     "two prose forms express the SAME audit intent. Judge STRICTLY: any change",
-    "in scope, emphasis, constraint, or goal â€” however small â€” is `changed`.",
+    "in scope, emphasis, constraint, or goal — however small — is `changed`.",
     "Only pure rephrasing (wording, ordering, formatting) is `equivalent`.",
     "An `equivalent` verdict keeps every planning artifact fresh; `changed`",
     "re-derives the planning cascade against the new intent.",
@@ -1771,13 +1771,13 @@ export function renderIntentEquivalencePrompt(
     "## Prior prose normal form (what planning derived against)",
     "",
     "```json",
-    pending?.prior_prose ?? "(unavailable â€” re-run next-step)",
+    pending?.prior_prose ?? "(unavailable — re-run next-step)",
     "```",
     "",
     "## Current prose normal form",
     "",
     "```json",
-    pending?.current_prose ?? "(unavailable â€” re-run next-step)",
+    pending?.current_prose ?? "(unavailable — re-run next-step)",
     "```",
     "",
     "## Verdict contract",
@@ -1801,7 +1801,7 @@ export function renderIntentEquivalencePrompt(
     "```",
     "",
     "Choose exactly one verdict: `equivalent` or `changed`. The example shows `equivalent`.",
-    "`judged_pair` must carry the two hashes shown above verbatim â€” they bind",
+    "`judged_pair` must carry the two hashes shown above verbatim — they bind",
     "the verdict to this exact pair; a checkpoint edited again mid-judgment is",
     "detected and re-judged.",
     "",
@@ -1927,8 +1927,8 @@ const emitSynthesisNarrative = emissionRow<"synthesis_narrative">(
     );
     const continueCommand = nextStepCommand(root, artifactsDir);
     // The complete findings report, named in the prompt AND granted below. The
-    // prompt renders at most 120 findings (most-severe-first); on a real audit â€”
-    // the dogfood runs produced 2,179 and 3,230 â€” the rest live only here, so a
+    // prompt renders at most 120 findings (most-severe-first); on a real audit —
+    // the dogfood runs produced 2,179 and 3,230 — the rest live only here, so a
     // reader that needs one must be able to reach it. Owner review 2026-09-17,
     // prompt 14 of docs/reviews/prompt-refinement-2026-09-13.md.
     const findingsPath = toPromptPathToken(
@@ -1939,7 +1939,7 @@ const emitSynthesisNarrative = emissionRow<"synthesis_narrative">(
       : "# Synthesis narrative\n\nNo findings report is available; write an empty themes array.";
     // Always-materialized (design resolution 2): the findings digest (up to 120
     // findings) is a lane FILE, never inlined into the step prompt. This step
-    // previously carried no access block at all â€” the lane form declares one.
+    // previously carried no access block at all — the lane form declares one.
     // The results-path section is the lane materializer's, not this emitter's.
     const fanout = await materializeFanoutLanes({
       artifactsDir,

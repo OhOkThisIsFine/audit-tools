@@ -193,7 +193,7 @@ import {
   systemicChallengeLane,
 } from "./laneSubmissions.js";
 
-// â”€â”€ Gate submission helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Gate submission helper ────────────────────────────────────────────────────
 
 /**
  * One poll attempt over a lane's bound submission path. Every gate that
@@ -208,18 +208,18 @@ export type SubmissionConsumeAttempt<T> =
   | { status: "malformed"; path: string; reason: string; issueCode?: "submission_malformed" | "submission_contract_invalid" };
 
 /**
- * Read a lane's submission from the TOOL-COMPUTED path its emission bound â€”
+ * Read a lane's submission from the TOOL-COMPUTED path its emission bound —
  * never a name a host could type. `ok` when the file exists and parses;
  * `absent` on ENOENT-family errors; `malformed` when the file exists but is not
- * JSON â€” submitted content is the CALLER's to quarantine, never an
+ * JSON — submitted content is the CALLER's to quarantine, never an
  * infrastructure failure. All other IO errors re-throw unchanged.
  *
- * With a fold transaction the submission is STAGED first â€” renamed into
+ * With a fold transaction the submission is STAGED first — renamed into
  * `submission-staging/` before anything parses it (CX-02 landing 3), so a
  * crash mid-consumption is recoverable and `path` names the STAGED file: the
  * quarantine helpers move it from there, and `markSubmissionApplied` (never a
  * direct unlink) schedules its commit-time deletion. Without a transaction the
- * read is a pure probe of the bound path â€” nothing moves.
+ * read is a pure probe of the bound path — nothing moves.
  */
 export async function tryConsumeSubmission<T>(
   artifactsDir: string,
@@ -269,7 +269,7 @@ export async function tryConsumeSubmission<T>(
   }
 }
 
-// â”€â”€ Parameters type shared across all nextStep helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Parameters type shared across all nextStep helpers ──────────────────────
 
 export type NextStepParams = {
   /** The LIVE repository root: identity only (consent, policy, handoff, re-issued commands). */
@@ -303,7 +303,7 @@ export type NextStepParams = {
    * It rides `NextStepParams` rather than the fold's `AuditNextStepCtx` because
    * the submission-polling gate handlers (`handleCriticalFlowFallbackBranch` and
    * its four siblings) reach `runAuditStepUnlocked` through the `params` they
-   * are handed, with no ctx in scope â€” so a memo kept only on the ctx left those
+   * are handed, with no ctx in scope — so a memo kept only on the ctx left those
    * dispatches probing with none, which is one extra `git` spawn per consumed
    * submission. `params` is the one channel every dispatch path already shares.
    * Undefined for a caller that is not a fold: the probes then simply re-run.
@@ -338,11 +338,11 @@ export type TerminalStepResult =
   | ResumeStepResult;
 
 /**
- * A guard's in-fold verdict that the fold must END at a terminal â€” carried out
+ * A guard's in-fold verdict that the fold must END at a terminal — carried out
  * of the engine as an emit and CONVERTED to the real terminal step by the fold
  * driver AFTER the single core commit and outside the hold. The conversion
  * cannot happen in-fold: `buildTerminalStep` can promote the final report,
- * and promotion DELETES artifactsDir â€” under the fold's own hold that would
+ * and promotion DELETES artifactsDir — under the fold's own hold that would
  * destroy the lock it holds and the tree its commit is about to write.
  */
 export interface TerminalFoldIntent {
@@ -353,7 +353,7 @@ export interface TerminalFoldIntent {
 }
 
 /**
- * The host-actionable outcome of one `next-step` deterministic fold â€” the
+ * The host-actionable outcome of one `next-step` deterministic fold — the
  * discriminated union `runDeterministicForNextStep` returns and `cmdNextStep`
  * renders (one branch per kind). Each audit `ObligationDef.execute` returns this
  * inside an `emit` outcome (or a `transition` carrying the reloaded bundle when
@@ -394,7 +394,7 @@ export type NextStepResult = (
    * Advisories an EARLIER fold iteration carried, rendered as prompt lines.
    *
    * Present only when the fold drained a non-empty carry onto a step kind that
-   * has no advisory channel of its own â€” the semantic-review step carries
+   * has no advisory channel of its own — the semantic-review step carries
    * ingestIssues/validationWarnings as DATA, and every other kind states
    * this instead. OPTIONAL and shared by every variant, so the single drain
    * point (the fold's emission boundary) can attach it to whichever step the
@@ -408,12 +408,12 @@ export type NextStepResult = (
  * number of times (e.g. a runtime_validation <-> synthesis ping-pong, or
  * filesystem-retry revision churn) before the canonical report is rendered; only
  * outrunning distinct states by THIS many revisits is a non-converging cycle. Kept
- * a single named constant â€” never inline the literal (HANDOFF approach-B mandate:
+ * a single named constant — never inline the literal (HANDOFF approach-B mandate:
  * no magic numbers).
  */
 export const FINALIZATION_CYCLE_TOLERANCE = 16;
 
-// â”€â”€ Extracted helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Extracted helpers ─────────────────────────────────────────────────────────
 
 /** Promote current deliverables, preserving captured diagnostics before cleanup.
  * Development reflection belongs to the repository's sprint closeout, not the
@@ -498,8 +498,8 @@ async function resumeStep(
 /**
  * Build the terminal step for a deterministic fold that has stopped advancing
  * (no actionable obligation, or a cycle guard fired). A rendered report is the
- * deliverable: if synthesis already produced one â€” or the state is formally
- * complete â€” present it instead of reporting the stopped fold as a bare
+ * deliverable: if synthesis already produced one — or the state is formally
+ * complete — present it instead of reporting the stopped fold as a bare
  * "blocked" failure. A completed audit must never surface as blocked just
  * because finalization kept churning (e.g. a runtime_validation <-> synthesis
  * ping-pong, or revision churn from filesystem retries) after the report was
@@ -586,16 +586,16 @@ function applyRunConsent(
 }
 
 /**
- * Item B (consent surfacing) â€” the acquisition obligation's fold branch,
+ * Item B (consent surfacing) — the acquisition obligation's fold branch,
  * mirroring the analyzer-install consent fold exactly:
  *   - nothing pending (acquisition off / this run's scoped grant covers every
- *     applicable candidate / all decided) â†’ run the deterministic acquisition
+ *     applicable candidate / all decided) → run the deterministic acquisition
  *     executor (`fallthrough`);
  *   - a decisions submission arrived on the `analyzer_consent` lane
- *     (`{ "<id>": "granted" | "granted_existing" | "declined" }`) â†’ persist the decisions into
+ *     (`{ "<id>": "granted" | "granted_existing" | "declined" }`) → persist the decisions into
  *     session config (decisions durable, tokens never), fold them into the
  *     in-flight acquisition options, and re-scan (`continue`);
- *   - otherwise â†’ emit the ONE batched operator-interactive offer step
+ *   - otherwise → emit the ONE batched operator-interactive offer step
  *     (`return`), so applicable consent-gated candidates are never silently
  *     skipped (the silent-fail-closed defect this program exists to fix).
  */
@@ -652,9 +652,9 @@ type GraphEnrichmentBranchResult =
  * Handle the `graph_enrichment_executor` submission-polling block.
  * Checks for pending analyzer install decisions and edge-reasoning results.
  * Returns an action object:
- *   - `continue`    â†’ caller should keep folding (already consumed a submission).
- *   - `return`      â†’ caller should emit the embedded result to cmdNextStep.
- *   - `fallthrough` â†’ nothing submitted; run the deterministic executor.
+ *   - `continue`    → caller should keep folding (already consumed a submission).
+ *   - `return`      → caller should emit the embedded result to cmdNextStep.
+ *   - `fallthrough` → nothing submitted; run the deterministic executor.
  */
 export async function handleGraphEnrichmentBranch(
   params: Pick<NextStepParams, "root" | "sourceRoot" | "artifactsDir" | "graphLlmEdgeReasoning" | "since">,
@@ -666,14 +666,14 @@ export async function handleGraphEnrichmentBranch(
     /**
      * The LOCK-FREE forced-apply primitive. The fold holds the artifact-tree
      * lock for its whole drain, so the injected runner (and its default) must
-     * never acquire it â€” the locking `runAuditStep` is banned from this module.
+     * never acquire it — the locking `runAuditStep` is banned from this module.
      */
     runStep?: typeof runAuditStepUnlocked;
     /**
      * Injectable so the analyzer-decisions branch is testable at all. The real
      * resolution asks the MACHINE which analyzers are installed, so a fixture
      * that needs `unresolved.length > 0` would pass or fail depending on the box
-     * it runs on â€” a suite verdict must not depend on that. Same shape as the
+     * it runs on — a suite verdict must not depend on that. Same shape as the
      * final gate's injected runner: absent on every production call, where the
      * behavior is byte-identical to calling the real resolver directly.
      */
@@ -702,7 +702,7 @@ export async function handleGraphEnrichmentBranch(
     );
     if (incoming.status === "quarantined") {
       // A non-object top-level value used to be neither merged, deleted, nor
-      // diagnosed â€” the file lingered at its bound path and the analyzer_install
+      // diagnosed — the file lingered at its bound path and the analyzer_install
       // step re-emitted silently forever. Quarantined + diagnosed instead.
       return { action: "continue", bundle };
     }
@@ -721,14 +721,14 @@ export async function handleGraphEnrichmentBranch(
     return { action: "return", result: { kind: "analyzer_install", state, bundle, unresolved } };
   }
 
-  // Phase 4B â€” optional edge-reasoning producing turn. Once analyzer installs
+  // Phase 4B — optional edge-reasoning producing turn. Once analyzer installs
   // are resolved, if the flag is on and the floor carries low-confidence
   // (< 0.65) edges, emit one bounded host turn (a separate-context lane or a single
   // host step) to produce reason rewrites, then re-run. The enrichment
   // executor applies the host-supplied rewrites in the SAME advanceAudit call
   // that merges analyzer edges and writes analyzer_capability, so graph_bundle
   // and its marker stay revision-consistent (no staleness loop). Flag off or
-  // no candidates â†’ fall through and run the executor with no rewrites.
+  // no candidates → fall through and run the executor with no rewrites.
   {
     const candidates = graphEnrichmentLowConfidenceEdges(bundle, pauseInputs);
     if (candidates.length > 0) {
@@ -788,7 +788,7 @@ export async function handleGraphEnrichmentBranch(
         }
         // Apply BEFORE the deletion commits: if runStep throws, the staged
         // submission is RESTORED for the retry instead of being lost. The
-        // executor is forced explicitly â€” the fold's engine selected this
+        // executor is forced explicitly — the fold's engine selected this
         // obligation, so the selection is graph enrichment by construction,
         // and an unforced call would re-enter a drain.
         const applied = await runStep(
@@ -832,10 +832,10 @@ type BranchActionResult =
  * polling blocks. Checks the contract and conceptual lanes independently.
  *
  * Returns:
- *   - `continue`               â†’ one or both lane submissions were consumed; keep folding.
- *   - `design_review_parallel` â†’ both passes still needed; dispatch two lanes.
- *   - `design_review_contract` â†’ only contract pass still needed.
- *   - `design_review_conceptual` â†’ only conceptual pass still needed.
+ *   - `continue`               → one or both lane submissions were consumed; keep folding.
+ *   - `design_review_parallel` → both passes still needed; dispatch two lanes.
+ *   - `design_review_contract` → only contract pass still needed.
+ *   - `design_review_conceptual` → only conceptual pass still needed.
  *
  * Exactly these two passes exist. The pre-split combined submission
  * (`design-review-findings.json`) is retired: it is neither polled here nor
@@ -848,20 +848,20 @@ function passIsStale(bundle: ArtifactBundle, pass: DesignReviewPass): boolean {
   return !snapshot || isDesignReviewStale(snapshot, bundle);
 }
 
-// â”€â”€ Submission-array quarantine (malformed-submission fix) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Submission-array quarantine (malformed-submission fix) ───────────────────
 //
 // `handleDesignReviewBranch` used to unconditionally `unlink` every
-// design-review submission and merge ONLY when `Array.isArray(value)` â€” any
+// design-review submission and merge ONLY when `Array.isArray(value)` — any
 // other top-level shape (an object-wrapped `{findings:[...]}`, a bare string,
 // two competing array properties, ...) was silently destroyed with no
 // quarantine, no message, `consumed` staying false, and the identical step
 // re-emitting forever. A host resubmitting the same honest mistake (most
 // commonly a JSON-object-mode LLM wrapping its array in a single top-level
 // key) lost its work every round with zero signal. Fixed here:
-//   1. tolerant unwrap FIRST â€” a top-level object wrapping exactly one
+//   1. tolerant unwrap FIRST — a top-level object wrapping exactly one
 //      array-valued property is unambiguous and is accepted as that array;
 //   2. only a shape that survives neither the bare-array check nor the
-//      unwrap is quarantined â€” moved to `<artifactsDir>/quarantine/`, never
+//      unwrap is quarantined — moved to `<artifactsDir>/quarantine/`, never
 //      unlinked-and-forgotten;
 //   3. the quarantine is recorded on `design_assessment.rejected_submissions`
 //      AND on the submission ledger so it survives the same-call `continue`
@@ -871,7 +871,7 @@ function passIsStale(bundle: ArtifactBundle, pass: DesignReviewPass): boolean {
 //
 // P25-f closes the remaining half: an ACCEPTED array is no longer deleted here.
 // Deleting at unwrap time meant a submission the caller then had no target to
-// merge into was gone â€” valid work destroyed with no quarantine and no record.
+// merge into was gone — valid work destroyed with no quarantine and no record.
 // The caller now unlinks after it has applied the value, exactly as the object
 // variant has always worked, so a submission is only ever destroyed once its
 // content is somewhere else.
@@ -881,7 +881,7 @@ type ConsumeArraySubmissionResult<T> =
   | { status: "ok"; value: T[]; path: string }
   | {
       status: "quarantined";
-      /** `null` when the copy to quarantine failed â€” see `QuarantineOutcome`. */
+      /** `null` when the copy to quarantine failed — see `QuarantineOutcome`. */
       quarantinePath: string | null;
       lane: string;
       reason: string;
@@ -905,7 +905,7 @@ function describeSubmissionFailure(error: ZodError | string): string {
 }
 
 /**
- * Quarantine a submission that failed zod validation â€” or failed to parse as
+ * Quarantine a submission that failed zod validation — or failed to parse as
  * JSON at all (a plain string reason): move it off its bound path (never
  * unlink-and-discard), write a stderr diagnostic naming the quarantined file +
  * the error, and record the refusal on the submission ledger so a repaired run
@@ -914,7 +914,7 @@ function describeSubmissionFailure(error: ZodError | string): string {
  * `handleIntentEquivalenceBranch` + the charter lane loop) so the "quarantine
  * loudly" property cannot drift between them. Returns the quarantine path, or
  * `null` when the copy to quarantine failed and the content is still at its
- * original path â€” see `QuarantineOutcome`.
+ * original path — see `QuarantineOutcome`.
  */
 async function quarantineMisshapedSubmission(
   artifactsDir: string,
@@ -927,8 +927,8 @@ async function quarantineMisshapedSubmission(
     /**
      * Override the classification a bare string reason otherwise implies. A
      * string used to mean "the bytes were not JSON at all"; the item-contract
-     * refusal in `consumeArraySubmission` also arrives as a string â€” it is
-     * assembled from many items' issues â€” but it is a CONTRACT failure, and a
+     * refusal in `consumeArraySubmission` also arrives as a string — it is
+     * assembled from many items' issues — but it is a CONTRACT failure, and a
      * ledger that calls it malformed sends a repair run after the wrong defect.
      */
     issueCode?: "submission_malformed" | "submission_contract_invalid";
@@ -968,7 +968,7 @@ async function quarantineMisshapedSubmission(
  * site that quarantines an array submission and appends the ledger event, which
  * is the property `withRejectedDesignReviewSubmission` below depends on: a
  * second refusal site makes one rejection read as two on a record whose whole
- * value is counting them. It is also the first boundary holding both halves â€”
+ * value is counting them. It is also the first boundary holding both halves —
  * the bytes and the contract they must meet.
  *
  * WHAT IT FIXES. The design-review doors used to disagree about the same
@@ -976,14 +976,14 @@ async function quarantineMisshapedSubmission(
  * (`loadConceptualPerspectiveFindings`) and the judge was parsed whole
  * (`ConceptualJudgeSubmissionSchema`), while the contract and shallow-conceptual
  * doors parsed nothing. So the worked example every design-review prompt renders
- * â€” which puts the enum alternation in the VALUE,
- * `"severity": "one of: critical, high, medium, low, info"` â€” was refused on one
+ * — which puts the enum alternation in the VALUE,
+ * `"severity": "one of: critical, high, medium, low, info"` — was refused on one
  * path and stamped `grounding: {status: "grounded"}` on another. That finding
  * then ranked below everything, because `SEVERITY_RANK[severity]` is `undefined`,
  * and was never picked for selective deepening: kept, unrankable, and reported
  * as grounded.
  *
- * An accepted submission is NOT deleted here (P25-f) â€” the caller unlinks after
+ * An accepted submission is NOT deleted here (P25-f) — the caller unlinks after
  * it has applied the value, so a submission is never destroyed before its
  * content has landed somewhere else.
  */
@@ -1054,17 +1054,17 @@ type ConsumeObjectSubmissionResult =
   | { status: "ok"; value: Record<string, unknown>; path: string }
   | {
       status: "quarantined";
-      /** `null` when the copy to quarantine failed â€” see `QuarantineOutcome`. */
+      /** `null` when the copy to quarantine failed — see `QuarantineOutcome`. */
       quarantinePath: string | null;
       reason: string;
     };
 
 /**
  * Read a lane submission expected to be a plain top-level object (a
- * key â†’ value map, e.g. the analyzer decisions). A non-object value â€” null,
- * an array, a bare primitive â€” is quarantined with a stderr diagnostic rather
+ * key → value map, e.g. the analyzer decisions). A non-object value — null,
+ * an array, a bare primitive — is quarantined with a stderr diagnostic rather
  * than left lingering at the bound path (where it used to make the emitting
- * step re-ask silently forever). An accepted file is NOT deleted here â€” the
+ * step re-ask silently forever). An accepted file is NOT deleted here — the
  * caller unlinks after applying, so a crash mid-apply retains the submission
  * for the retry.
  */
@@ -1181,7 +1181,7 @@ async function consumeConceptualSubmission(
   const delivery = { deliveryObservationId: stagedDeliveryObservationId(tx, incoming.path) };
   // BEFORE the schema parse, deliberately. The schema omits
   // `verification_status` from every submitted finding, so a supplied value is
-  // stripped SILENTLY by the parse below â€” and the check that names the field
+  // stripped SILENTLY by the parse below — and the check that names the field
   // lived only inside `buildConceptualReviewAdjudication`, which is reached with
   // the ALREADY-PARSED submission. It therefore never fired here, and a judge
   // could supply the field this whole vocabulary derives and be told nothing.
@@ -1260,7 +1260,7 @@ async function consumeConceptualSubmission(
     // already paid for a scan; reusing ITS map as the accepted-history view
     // would be wrong (it holds refusals, not acceptances) and re-reading per
     // perspective would scan the ledger once per lane. So the shared view is
-    // taken here, and the refusal question above keeps its own reader â€” the two
+    // taken here, and the refusal question above keeps its own reader — the two
     // ask different questions and a single scan answering both would have to
     // reimplement each.
     const perspectiveHistory = await readSubmissionIngestHistory(artifactsDir, {
@@ -1278,7 +1278,7 @@ async function consumeConceptualSubmission(
     }
     // THE observation boundary for this round's perspective lanes. The tool
     // never ingests a perspective, so nothing else will ever close its dispatch
-    // row â€” and the emission cannot, because once this submission lands the
+    // row — and the emission cannot, because once this submission lands the
     // lanes are never re-materialized (a fully delivered pass would report 0 of
     // N). Observed here, once, against the round manifest the tool wrote.
     await closeDispatchedLaneOutcomes(artifactsDir, {
@@ -1331,8 +1331,8 @@ type ConsumeEnumMapResult<T extends string> =
     };
 
 /**
- * Read a decisions submission â€” a `{ "<id>": "<one of a fixed vocabulary>" }`
- * map â€” for the two operator-facing analyzer gates.
+ * Read a decisions submission — a `{ "<id>": "<one of a fixed vocabulary>" }`
+ * map — for the two operator-facing analyzer gates.
  *
  * The value-enum filter used to be per-gate, and both copies treated a
  * submission with ZERO recognized values as a SUCCESS: nothing was applied, the
@@ -1340,8 +1340,8 @@ type ConsumeEnumMapResult<T extends string> =
  * answered in the wrong vocabulary had its answer destroyed, the run recorded
  * as clean, and the identical step re-emitted. A submission that says nothing
  * the gate understands is a refusal: it is quarantined (bytes kept), recorded
- * `rejected`, and re-asked. PARTIAL recognition still applies â€” the operator's
- * real decisions are not held hostage to one typo â€” with the ignored keys named
+ * `rejected`, and re-asked. PARTIAL recognition still applies — the operator's
+ * real decisions are not held hostage to one typo — with the ignored keys named
  * on the accepting event so the omission is on the record rather than in a
  * stderr line nobody kept.
  */
@@ -1387,12 +1387,12 @@ async function consumeEnumMapSubmission<T extends string>(
   return { status: "quarantined" };
 }
 
-// â”€â”€ Edge-reasoning rejection marker â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Edge-reasoning rejection marker ──────────────────────────────────────────
 //
 // graph_enrichment has no design_assessment-shaped bundle field to persist a
 // rejection note on, so a quarantined edge-reasoning submission is recorded in
 // a lightweight sibling marker file the re-emitted edge_reasoning step's
-// prompt reads (the graph artifacts themselves are content-hashed â€” writing a
+// prompt reads (the graph artifacts themselves are content-hashed — writing a
 // note into them would churn the staleness DAG).
 
 interface EdgeReasoningRejection {
@@ -1426,7 +1426,7 @@ async function clearEdgeReasoningRejection(artifactsDir: string): Promise<void> 
 
 /**
  * Render the host-facing notice for a pending quarantined edge-reasoning
- * submission, naming the quarantined file and the shape error â€” so the
+ * submission, naming the quarantined file and the shape error — so the
  * re-emitted edge_reasoning step tells the host its prior submission was
  * rejected and why, rather than silently asking again. Returns `undefined`
  * when there is nothing to report.
@@ -1451,7 +1451,7 @@ export async function renderEdgeReasoningRejectionNotice(
     "",
     `- lane \`${rejection.lane}\` ${describeQuarantineLocation(rejection.quarantine_path)} (${rejection.rejected_at}): ${rejection.reason}`,
     "",
-    'Expected shape: {"rewrites":[{"from":"...","to":"...","kind":"...","reason":"..."}]} â€” ' +
+    'Expected shape: {"rewrites":[{"from":"...","to":"...","kind":"...","reason":"..."}]} — ' +
       "a bare JSON array of rewrites is also accepted.",
   ].join("\n");
 }
@@ -1461,14 +1461,14 @@ export async function renderEdgeReasoningRejectionNotice(
  *
  * TWO homes, because they answer different questions and one of them can be
  * absent. `design_assessment.rejected_submissions` is what the re-emitted step
- * reads back to tell the host WHY its last submission was refused â€” so it is
+ * reads back to tell the host WHY its last submission was refused — so it is
  * written whenever there is an assessment to write it on. The submission ledger
  * is the durable record that a refusal happened at all, and it is written
  * unconditionally.
  *
  * This function used to open `if (!existing) return;`, which meant the one case
- * where a submission had no merge target â€” exactly the case where the host most
- * needs to be told something went wrong â€” recorded nothing anywhere. The
+ * where a submission had no merge target — exactly the case where the host most
+ * needs to be told something went wrong — recorded nothing anywhere. The
  * ledger closes that hole without inventing a partial `design_assessment.json`
  * for an assessment that does not exist yet: every quarantine reaches it, but
  * through the ONE site that performs the quarantine (`consumeArraySubmission`,
@@ -1492,7 +1492,7 @@ function withRejectedDesignReviewSubmission(
     reason: quarantined.reason,
     rejected_at: new Date().toISOString(),
   };
-  // PURE rebuild â€” never a mutation of the carried assessment. Both derive
+  // PURE rebuild — never a mutation of the carried assessment. Both derive
   // memos key on bundle identity, so an in-place edit would let an earlier
   // carry observe a later change (the aliasing hazard CX-02's record pins);
   // the persisted write is the fold's single core commit, not this site.
@@ -1508,7 +1508,7 @@ function withRejectedDesignReviewSubmission(
 /**
  * Render a host-facing notice for any pending quarantined design-review
  * submissions matching the given passes, naming the quarantined file and the
- * shape error â€” so a re-emitted design-review step tells the host its prior
+ * shape error — so a re-emitted design-review step tells the host its prior
  * submission was rejected and why, rather than silently asking again.
  * Returns `undefined` when there is nothing to report.
  */
@@ -1529,7 +1529,7 @@ export function renderDesignReviewRejectionNotice(
   ];
   for (const r of rejected) {
     lines.push(
-      `- **${r.pass}** â€” lane \`${r.lane}\` ${describeQuarantineLocation(r.quarantine_path)} (${r.rejected_at}): ${r.reason}`,
+      `- **${r.pass}** — lane \`${r.lane}\` ${describeQuarantineLocation(r.quarantine_path)} (${r.rejected_at}): ${r.reason}`,
     );
   }
   lines.push(
@@ -1539,7 +1539,7 @@ export function renderDesignReviewRejectionNotice(
     "",
     "EVERY finding in that array is parsed against the finding contract, so an " +
       "envelope alone is not enough. `severity` must be one of critical, high, " +
-      "medium, low, info and `confidence` one of high, medium, low â€” the literal " +
+      "medium, low, info and `confidence` one of high, medium, low — the literal " +
       "words, never the alternation that lists them. `verification_status`, " +
       "`evidence_lane` and `lead_lineage` are derived at ingest and are refused " +
       "if you supply them.",
@@ -1553,7 +1553,7 @@ export async function handleDesignReviewBranch(
   state: AuditState,
   tx: FoldTransaction,
 ): Promise<BranchActionResult> {
-  // Working copies, replaced IMMUTABLY on every change â€” never a mutation of
+  // Working copies, replaced IMMUTABLY on every change — never a mutation of
   // the carried bundle's nested objects (the aliasing hazard the CX-02 record
   // pins: both derive memos key on bundle identity, and an in-place edit lets
   // an earlier carry observe a later change). `carried()` assembles the fresh
@@ -1590,7 +1590,7 @@ export async function handleDesignReviewBranch(
    * P25-f: a valid submission with nowhere to merge it is HELD and RECORDED,
    * never consumed-and-dropped. `design_assessment` is normally present by the
    * time this branch runs (`design_assessment_current` outranks both review
-   * passes in PRIORITY) â€” but that is a reasoning argument, and the old code
+   * passes in PRIORITY) — but that is a reasoning argument, and the old code
    * relied on it: it deleted the file at unwrap time and then skipped the merge
    * on `&& existing`, destroying valid work and re-emitting the identical step
    * with zero signal to the host. Quarantining keeps the bytes and puts the
@@ -1613,8 +1613,8 @@ export async function handleDesignReviewBranch(
         `assessment exists yet to merge it into. Re-run next-step; the assessment is ` +
         `built by a higher-priority obligation.\n`,
     );
-    // The ledger append belongs to the site that performs the quarantine â€” this
-    // is the one quarantine `consumeArraySubmission` does not do â€” so a refusal
+    // The ledger append belongs to the site that performs the quarantine — this
+    // is the one quarantine `consumeArraySubmission` does not do — so a refusal
     // is recorded exactly once no matter which path refused it. With no
     // assessment on disk there is no `rejected_submissions` note to write, and
     // this event is the only durable record that the submission was received.
@@ -1631,8 +1631,8 @@ export async function handleDesignReviewBranch(
   // longer corresponds to anything the tool emits, and leaving it polled meant a
   // directory written by the pre-split release kept satisfying a pass the modern
   // tool never asked for. A resumed pre-split run now leaves BOTH modern
-  // obligations unmet and is re-asked for each pass in its current shape â€” never
-  // translated from the old lane. See the invalidation at load â€”
+  // obligations unmet and is re-asked for each pass in its current shape — never
+  // translated from the old lane. See the invalidation at load —
   // `designReviewPassState` in `orchestrator/state.ts`, which reads only the two
   // modern per-pass flags and never the retired combined one.
   const currentReviewInputRevision = designReviewInputRevision(bundle);
@@ -1680,7 +1680,7 @@ export async function handleDesignReviewBranch(
       // path certifies only that a component path exists), verification asks
       // whether the DEFECT is present at HEAD. The verification fold reads the
       // judge's per-candidate claims, so it must run against the adjudication
-      // this same submission produced â€” never a host-supplied value.
+      // this same submission produced — never a host-supplied value.
       conceptual_findings: deriveConceptualVerificationStatus(
         groundDesignFindings(conceptualResult.findings, bundle.repo_manifest),
         conceptualResult.adjudication,
@@ -1706,7 +1706,7 @@ export async function handleDesignReviewBranch(
     // upstream change re-stales the pass and the re-emit can be diff-scoped
     // rather than a blind full re-run. The snapshot VALUE rides the carried
     // bundle (so this fold's own staleness derivation sees the pass fresh) and
-    // its WRITE is staged on the transaction, committing WITH the core â€” a
+    // its WRITE is staged on the transaction, committing WITH the core — a
     // snapshot lost between fold and commit would silently mark a completed
     // pass satisfied (CX-02 landing 2).
     const reviewedAt = new Date().toISOString();
@@ -1739,7 +1739,7 @@ export async function handleDesignReviewBranch(
   }
 
   // Determine which passes still need to run. A completed pass whose snapshot has
-  // gone stale (a structural input changed in projection) is NOT done â€” it must
+  // gone stale (a structural input changed in projection) is NOT done — it must
   // re-run as a diff-based re-review. This mirrors the obligation staleness in
   // `designReviewPassState`. Checked against the CARRIED bundle so a rejection
   // note recorded above reaches the re-emitted step's renderer.
@@ -1761,11 +1761,11 @@ export async function handleDesignReviewBranch(
     return { action: "return", result: { kind: "design_review_conceptual", state, bundle: current } };
   }
 
-  // Both done â€” should not normally reach here (obligations would be satisfied).
+  // Both done — should not normally reach here (obligations would be satisfied).
   return { action: "continue", bundle: current };
 }
 
-// â”€â”€ Tier C2: consolidated "omittable host gate" engine â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Tier C2: consolidated "omittable host gate" engine ─────────────────────────
 //
 // Single-lane host gates poll and validate a bound submission before deciding
 // whether to apply it, omit deterministically, or emit a host step. The driver
@@ -1775,7 +1775,7 @@ export async function handleDesignReviewBranch(
 // packets and consuming its per-kind lanes.
 //
 // graph_enrichment and design_review do NOT fit this shape and are
-// intentionally NOT routed through `runOmittableGate` â€” forcing them in would
+// intentionally NOT routed through `runOmittableGate` — forcing them in would
 // paper over real differences rather than carry them:
 //   - graph_enrichment polls TWO independent lane submissions in sequence, each
 //     gated by its own "is a decision still owed" predicate CHECKED BEFORE
@@ -1784,14 +1784,14 @@ export async function handleDesignReviewBranch(
 //     is `persistAnalyzerSettings` + a value-validation stderr diagnostic, not
 //     a `runAuditStep` dispatch; its "nothing to do" terminal state is named
 //     `fallthrough`, not `run_omit` (same caller-side effect, kept as its own
-//     literal so `handleGraphEnrichmentBranch`'s existing action union â€” and
-//     the tests asserting `"fallthrough"` â€” stay untouched).
+//     literal so `handleGraphEnrichmentBranch`'s existing action union — and
+//     the tests asserting `"fallthrough"` — stay untouched).
 //   - design_review polls TWO lane submissions (contract and conceptual),
-//     INDEPENDENTLY of each other (both are checked and, if valid, applied â€”
+//     INDEPENDENTLY of each other (both are checked and, if valid, applied —
 //     not first-match-wins) and merged into a single write plus a
 //     per-just-applied-pass snapshot capture; its final decision picks one of
 //     THREE step kinds off TWO independent booleans, not one ceiling check
-//     against one step kind. There is no `run_omit` branch at all â€” an
+//     against one step kind. There is no `run_omit` branch at all — an
 //     unsatisfied pass always returns a host step, never an autonomous omit.
 
 /** The common action shape of omittable host-gate branches. */
@@ -1851,7 +1851,7 @@ interface OmittableGateDescriptor<TIncoming, TStepKind extends string> {
   /** The lane whose bound submission path this gate polls. */
   lane: string;
   /**
-   * Schema the consumed submission MUST satisfy before it is applied. REQUIRED â€”
+   * Schema the consumed submission MUST satisfy before it is applied. REQUIRED —
    * the compiler enumerates every gate so a new one cannot forget it. A mis-shaped
    * submission is quarantined loudly (moved to `quarantine/`, stderr diagnostic
    * naming the lane + shape error) and the gate falls through to shouldOmit/return;
@@ -1863,7 +1863,7 @@ interface OmittableGateDescriptor<TIncoming, TStepKind extends string> {
   /**
    * Apply the consumed value: the LOCK-FREE forced single-step dispatch this
    * gate's host turn feeds, run against the fold's carried bundle. Returns the
-   * advance result so the fold transitions on `updated_bundle` â€” a disk reload
+   * advance result so the fold transitions on `updated_bundle` — a disk reload
    * here would read the fold's own unwritten state and roll it back.
    */
   apply: (
@@ -1874,18 +1874,18 @@ interface OmittableGateDescriptor<TIncoming, TStepKind extends string> {
     staged: { contentHash?: string },
   ) => Promise<AdvanceAuditResult>;
   /**
-   * True when no host turn is owed this pass â€” the caller should run the
+   * True when no host turn is owed this pass — the caller should run the
    * deterministic omit executor instead of surfacing the step. Evaluated only
    * when nothing was consumed; may itself encode several sequential checks
    * (charter_clarification and systemic_challenge each fold 2-3 short-circuit
-   * checks into this one predicate â€” behavior-identical to evaluating them in
+   * checks into this one predicate — behavior-identical to evaluating them in
    * sequence, since none of them has a side effect).
    */
   shouldOmit: (bundle: ArtifactBundle) => boolean;
 }
 
 /**
- * Drive one "poll the lane â†’ apply+continue, else omit-or-return" gate â€” the
+ * Drive one "poll the lane → apply+continue, else omit-or-return" gate — the
  * single-lane lifecycle. Charter extraction, graph enrichment, and design
  * review retain their custom inner ordering and consumption policies.
  */
@@ -1926,7 +1926,7 @@ async function runOmittableGate<TIncoming, TStepKind extends string>(
       return { action: "continue", bundle: applied.updated_bundle };
     }
     // Mis-shaped submission: quarantine loudly and fall through to
-    // shouldOmit/return â€” never hand it to the executor to crash on or silently
+    // shouldOmit/return — never hand it to the executor to crash on or silently
     // treat as an empty "reviewed, found nothing" result.
     await quarantineMisshapedSubmission(
       params.artifactsDir,
@@ -1944,13 +1944,13 @@ async function runOmittableGate<TIncoming, TStepKind extends string>(
 /**
  * Handle the `synthesis_narrative_executor` submission-polling block.
  * Returns:
- *   - `continue`  â†’ a narrative submission was consumed + applied (progress
+ *   - `continue`  → a narrative submission was consumed + applied (progress
  *     made); re-scan on the reloaded bundle.
- *   - `return`    â†’ a host turn is still needed (narrative enabled, none supplied
+ *   - `return`    → a host turn is still needed (narrative enabled, none supplied
  *     yet); emit the synthesis_narrative step.
- *   - `run_omit`  â†’ narrative disabled; run the deterministic omit executor (it
+ *   - `run_omit`  → narrative disabled; run the deterministic omit executor (it
  *     writes the `status:omitted` marker, satisfying synthesis_narrative_current).
- *     This MUST make progress, never a no-op reload â€” otherwise the obligation
+ *     This MUST make progress, never a no-op reload — otherwise the obligation
  *     stays actionable and the fold spins (the guards do not cover this branch).
  */
 export async function handleSynthesisNarrativeBranch(
@@ -1983,10 +1983,10 @@ export async function handleSynthesisNarrativeBranch(
 /**
  * Handle the `intent_equivalence_executor` polling block (DD-9), using the
  * common consume-before-omit lifecycle and schema quarantine. Returns:
- *   - `continue`  â†’ a valid verdict was consumed + committed; re-scan.
- *   - `run_omit`  â†’ a deterministic arm owns the resolution (baseline stamp /
- *     gate-version-stale / structured delta) â€” run the executor, stay drainable.
- *   - `return`    â†’ a prose-only delta awaits the host judge; emit the step.
+ *   - `continue`  → a valid verdict was consumed + committed; re-scan.
+ *   - `run_omit`  → a deterministic arm owns the resolution (baseline stamp /
+ *     gate-version-stale / structured delta) — run the executor, stay drainable.
+ *   - `return`    → a prose-only delta awaits the host judge; emit the step.
  */
 export async function handleIntentEquivalenceBranch(
   params: Pick<NextStepParams, "root" | "sourceRoot" | "artifactsDir" | "scopeIndexMemo">,
@@ -2014,12 +2014,12 @@ export async function handleIntentEquivalenceBranch(
  * Handle the `critical_flow_fallback_executor` submission-polling block.
  * The obligation is only ever selected when the deterministic flow inference
  * marked itself below the confidence bar (`critical_flows.fallback_required`),
- * so â€” unlike the synthesis-narrative / charter gates â€” there is NO autonomous
+ * so — unlike the synthesis-narrative / charter gates — there is NO autonomous
  * omit: the host (always the LLM, conversation-first) is expected to author the
  * enrichment. Returns:
- *   - `continue`  â†’ a submission file was consumed + persisted; re-scan (structure
+ *   - `continue`  → a submission file was consumed + persisted; re-scan (structure
  *     then re-stales + rebuilds critical_flows off the merged flows).
- *   - `return`    â†’ no submission yet; emit the critical_flow_fallback host step.
+ *   - `return`    → no submission yet; emit the critical_flow_fallback host step.
  * `run_omit` is never returned (shouldOmit is constant-false).
  */
 export async function handleCriticalFlowFallbackBranch(
@@ -2048,20 +2048,20 @@ export async function handleCriticalFlowFallbackBranch(
 /**
  * Handle the `charter_extraction_executor` submission-polling block
  * (Phase C). Mirrors the synthesis-narrative branch:
- *   - every per-kind lane present and valid â†’ assemble+gate the merge via the
+ *   - every per-kind lane present and valid → assemble+gate the merge via the
  *     preferred executor (ingest), then `continue`;
- *   - otherwise a `shallow` ceiling â†’ `run_omit` (the deterministic executor
- *     writes an empty `status:omitted` register â€” the conversation-first default,
+ *   - otherwise a `shallow` ceiling → `run_omit` (the deterministic executor
+ *     writes an empty `status:omitted` register — the conversation-first default,
  *     no host turn);
- *   - a `deep`/`deepest` ceiling with no submission yet â†’ `return` the host step
+ *   - a `deep`/`deepest` ceiling with no submission yet → `return` the host step
  *     that renders the charter-extraction prompt.
  */
 /**
  * Materialize one charter kind's evidence packet and its coverage manifest into
  * the lane assets and return the packet's digest. The emitter calls it for every
  * kind (each lane reads its packet), and so does the merge (the executor checks
- * every lane's citations against its kind's manifest â€” a CARRIED lane's
- * included â€” and folds every kind's coverage into the register). Idempotent:
+ * every lane's citations against its kind's manifest — a CARRIED lane's
+ * included — and folds every kind's coverage into the register). Idempotent:
  * the packet derives from the bundle and the frozen snapshot.
  */
 export async function writeCharterLaneAssets(params: {
@@ -2093,14 +2093,14 @@ export async function handleCharterExtractionBranch(
   }
   const ceiling = resolveCharterCeiling(bundle.intent_checkpoint);
   // Per-kind blind lanes (design resolution 2): one goal-DAG submission file per
-  // kind, each validated at THIS chokepoint â€” schema shape + kind purity (a lane
+  // kind, each validated at THIS chokepoint — schema shape + kind purity (a lane
   // may only carry its own kind; anything else is a mis-routed submission). An
   // invalid lane is quarantined loudly and the step re-emits naming it; valid
   // lanes stay on disk untouched (K-of-N resume), and only when EVERY lane is
   // present and valid does the tool merge them into the single submission the
   // executor ingests (`assembleLaneGraph` per lane: cycles refused, levels
   // derived, scopes grounded against the repo universe with every unknown file
-  // named â€” never silently narrowed).
+  // named — never silently narrowed).
   const kinds = charterExtractionKindsForCeiling(ceiling);
   const universe = new Set(
     (bundle.repo_manifest?.files ?? []).map((file) => file.path),
@@ -2128,7 +2128,7 @@ export async function handleCharterExtractionBranch(
     const lane = charterExtractionLane(kind);
     // Staged per lane; an INCOMPLETE set is restored to its bound paths at
     // commit (un-applied), which is exactly the K-of-N resume the design
-    // wants â€” pending lanes survive on disk until every lane is present.
+    // wants — pending lanes survive on disk until every lane is present.
     const incoming = await tryConsumeSubmission<unknown>(params.artifactsDir, lane, tx, () => currentAuditReviewInputRevision(requireSourceRoot(params), bundle, lane));
     if (incoming.status === "absent") continue;
     if (incoming.status === "malformed") {
@@ -2158,7 +2158,7 @@ export async function handleCharterExtractionBranch(
     // Complete + valid: tool-side merge (stable by lane order = canonical kind
     // order), then one executor ingest; unlink lane files only after apply.
     // The post-apply unlink is the standard consumed-submission lifecycle
-    // (every gate unlinks after a successful apply) â€” K-of-N persistence
+    // (every gate unlinks after a successful apply) — K-of-N persistence
     // applies only WHILE lanes are pending. Leaving consumed lane files behind
     // would make a later staleness-triggered re-extraction read them as fresh
     // results and silently skip re-authoring.
@@ -2196,15 +2196,15 @@ export async function handleCharterExtractionBranch(
     await unlink(mergedPath).catch(() => {});
     for (const lane of laneValues.values()) {
       // Deletion + accepted events commit WITH the core write (lane.path is
-      // the STAGED file â€” a throw before the commit restores every lane).
+      // the STAGED file — a throw before the commit restores every lane).
       markSubmissionApplied(tx, lane.path);
     }
-    // Evidence packets are consumed inputs like the lane submissions â€” a stale
+    // Evidence packets are consumed inputs like the lane submissions — a stale
     // packet left behind would feed a later re-extraction yesterday's evidence.
     // That property is preserved verbatim (the emitter's read path is empty
     // afterwards); what changed is that the bytes are ARCHIVED by content hash
     // first, so "what exactly did this lane read" stays answerable instead of
-    // resting on the lane's own testimony. Never throws â€” the submission is
+    // resting on the lane's own testimony. Never throws — the submission is
     // already applied here, so a retention failure is RECORDED (an
     // `archived: false` index row that keeps the source), never a fold abort.
     await archiveCharterPackets({
@@ -2224,18 +2224,18 @@ export async function handleCharterExtractionBranch(
     }
     return { action: "continue", bundle: applied.updated_bundle };
   }
-  // Missing or quarantined lane(s): a host turn is still owed â€” the emitter
+  // Missing or quarantined lane(s): a host turn is still owed — the emitter
   // re-materializes only the missing lanes (completed lane results stay).
   return { action: "return", result: { kind: "charter_extraction", state, bundle } };
 }
 
 /**
- * Handle the `charter_comparison_executor` submission-polling block (steps 2â€“3
- * â€” the comparison reader). Mirrors the charter-extraction branch:
- *   - a pending `charter_comparison` lane submission â†’ assemble + pre-check it
+ * Handle the `charter_comparison_executor` submission-polling block (steps 2–3
+ * — the comparison reader). Mirrors the charter-extraction branch:
+ *   - a pending `charter_comparison` lane submission → assemble + pre-check it
  *     via the preferred executor (ingest), then `continue`;
- *   - otherwise, when the register is NOT `comparison_pending` â†’ `run_omit`;
- *   - a `comparison_pending` register with no submission yet â†’ `return` the host
+ *   - otherwise, when the register is NOT `comparison_pending` → `run_omit`;
+ *   - a `comparison_pending` register with no submission yet → `return` the host
  *     step that renders the comparison prompt.
  */
 export async function handleCharterComparisonBranch(
@@ -2260,7 +2260,7 @@ export async function handleCharterComparisonBranch(
 }
 
 /**
- * Handle the `charter_fidelity_executor` submission-polling block (step 4 â€” the
+ * Handle the `charter_fidelity_executor` submission-polling block (step 4 — the
  * separate fidelity lane). Same three arms as the comparison branch, keyed on
  * `fidelity_pending`.
  */
@@ -2287,17 +2287,17 @@ export async function handleCharterFidelityBranch(
 
 /**
  * Handle the `charter_clarification_executor` obligation (Phase D triangulation
- * loop). Mirrors the charter-extraction branch, but the loop is DETERMINISTIC â€” the
+ * loop). Mirrors the charter-extraction branch, but the loop is DETERMINISTIC — the
  * executor assembles asked/banked from the Phase-C `charter_register` deltas, so the
  * host turn only surfaces the VOI-ranked interactive queue for relay:
- *   - a pending `charter_clarification` lane submission (host answers) â†’ assemble via
+ *   - a pending `charter_clarification` lane submission (host answers) → assemble via
  *     the deterministic runner, then `continue`;
- *   - a `shallow` ceiling OR zero attention â†’ `run_omit` (the runner writes the
- *     register autonomously â€” every question banks as a finding, no host turn);
+ *   - a `shallow` ceiling OR zero attention → `run_omit` (the runner writes the
+ *     register autonomously — every question banks as a finding, no host turn);
  *   - a `deep`/`deepest` ceiling WITH attention > 0 that has NOT yet produced a
- *     register â†’ `run_omit` first to COMPUTE the loop (partition/rank/gate/split);
- *   - once the register exists with â‰¥1 interactive `asked` question and no answers
- *     yet â†’ `return` the host step that relays the VOI queue.
+ *     register → `run_omit` first to COMPUTE the loop (partition/rank/gate/split);
+ *   - once the register exists with ≥1 interactive `asked` question and no answers
+ *     yet → `return` the host step that relays the VOI queue.
  */
 export async function handleCharterClarificationBranch(
   params: Pick<NextStepParams, "root" | "sourceRoot" | "artifactsDir" | "scopeIndexMemo">,
@@ -2312,7 +2312,7 @@ export async function handleCharterClarificationBranch(
       schema: LANE_SUBMISSION_SCHEMAS[GATE_LANES.charter_clarification]!,
       apply: applyByPath("charter_clarification_executor", "clarificationAnswersPath"),
       // The omit predicate is single-sourced with the plan draw's classifier
-      // (obligationPolicy.ts) â€” the two draws must agree on the boundary.
+      // (obligationPolicy.ts) — the two draws must agree on the boundary.
       shouldOmit: charterClarificationOmits,
     },
     params,
@@ -2323,15 +2323,15 @@ export async function handleCharterClarificationBranch(
 }
 
 /**
- * Handle the `systemic_challenge_executor` obligation (Phase E â€” the second-order
+ * Handle the `systemic_challenge_executor` obligation (Phase E — the second-order
  * adversary decision-challenge pass). Mirrors the charter-clarification branch:
- *   - a pending `systemic_challenge` lane submission (an adversary round's findings) â†’
+ *   - a pending `systemic_challenge` lane submission (an adversary round's findings) →
  *     fold it via the deterministic runner, then `continue`;
- *   - a `shallow` ceiling â†’ `run_omit` (the runner writes an omitted register
+ *   - a `shallow` ceiling → `run_omit` (the runner writes an omitted register
  *     autonomously, no host turn);
- *   - a `deep`/`deepest` ceiling that has NOT yet produced a register â†’ `run_omit`
+ *   - a `deep`/`deepest` ceiling that has NOT yet produced a register → `run_omit`
  *     first to compute the metrics digest + open the loop;
- *   - once the register exists and has NOT converged â†’ `return` the host step that
+ *   - once the register exists and has NOT converged → `return` the host step that
  *     dispatches the next adversary round.
  * A converged register satisfies the obligation, so this branch is never reached for
  * it (the priority scan skips a satisfied obligation).
@@ -2348,7 +2348,7 @@ export async function handleSystemicChallengeBranch(
       kind: "systemic_challenge",
       lane,
       // Bound to THIS run's repository, not the bare shape: an improvement that
-      // names no real component is REFUSED here â€” the one boundary that
+      // names no real component is REFUSED here — the one boundary that
       // quarantines the submission, appends the ledger event, and hands the
       // adversary a reason it can act on. Accepting it and deleting it in the
       // fold emptied the round, and an emptied round reads as a quiet one.
@@ -2388,7 +2388,7 @@ export async function handleSystemicChallengeBranch(
  * (semantics stated in the marker-protocol note on the fold driver: under one
  * drain it counts DISPATCHES of this call, no longer outer transitions).
  *
- * The dispatch is `runSingleAdvanceStep` on the fold's CARRIED bundle â€” one
+ * The dispatch is `runSingleAdvanceStep` on the fold's CARRIED bundle — one
  * step, no lock (the fold holds the one lock), no persist (the fold commits
  * once), no reload (disk holds the fold's pre-state). Failure attribution is
  * dispatch-local: a single step's failing identity IS its selection, recorded
@@ -2449,7 +2449,7 @@ export async function executeAndRecord(
     const failedExecutor = failure?.executor ?? decision.selected_executor;
     const failedObligation = failure?.obligation ?? decision.selected_obligation;
     // The fold's commit-on-throw persists this attribution in the SINGLE core
-    // commit â€” the old second lock acquisition here would deadlock against the
+    // commit — the old second lock acquisition here would deadlock against the
     // fold's own hold (`withFileLock` is non-reentrant).
     ctx.failureRef.value = { executor: failedExecutor, obligation: failedObligation };
     const detail = errorMessage(error);
@@ -2472,7 +2472,7 @@ export async function executeAndRecord(
   }
 }
 
-// â”€â”€ Cycle guards (kept in audit's Ctx; NOT routed through advance) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Cycle guards (kept in audit's Ctx; NOT routed through advance) ─────────────
 //
 // HANDOFF approach-B: the shared `advance` engine is inherently 0-tolerance (it
 // signs `current` at the top of every loop and stops on the FIRST revisit), so it
@@ -2490,14 +2490,14 @@ export async function executeAndRecord(
  * re-dispatch the SAME executor for the SAME obligation from an artifact-state
  * signature it has ALREADY dispatched that exact (executor, obligation) pair
  * from this run, the prior dispatch left the content-state unchanged (same
- * signature) â€” so dispatching it again cannot make progress and would spin.
+ * signature) — so dispatching it again cannot make progress and would spin.
  * Stop the fold with a terminal step instead of re-dispatching.
  *
  * The dispatch IDENTITY (signature + executor + obligation), not the signature
  * alone, is the recurrence key. A recurring signature across DIFFERENT executors
  * is legitimate: no-op-but-satisfying steps (auto-fix with nothing to fix,
  * syntax-resolution with no errors) leave the artifact content unchanged while
- * still advancing the obligation chain â€” those must NOT trip the guard. Only a
+ * still advancing the obligation chain — those must NOT trip the guard. Only a
  * literal re-entry of the same executor on the same unchanged state is the
  * infinite loop this catches.
  *
@@ -2523,7 +2523,7 @@ export async function checkNoProgressBeforeDispatch(ctx: {
   const signature = computeArtifactStateSignature(ctx.bundle);
   const dispatchKey = `${signature}|${ctx.selectedExecutor ?? ""}|${ctx.selectedObligation ?? ""}`;
   // "no-metadata" is the pre-artifact bootstrap state (no artifact_metadata yet
-  // â€” e.g. before the first executor stamps any metadata). Many early
+  // — e.g. before the first executor stamps any metadata). Many early
   // deterministic steps legitimately dispatch from it before metadata exists, so
   // it is not a no-progress signal; only a real, metadata-bearing signature
   // recurring for the SAME executor means an executor already ran here without
@@ -2600,7 +2600,7 @@ export async function checkFinalizationCycle(ctx: {
       timestamp: new Date().toISOString(),
     },
   );
-  // Intent, not the built terminal â€” see checkNoProgressBeforeDispatch.
+  // Intent, not the built terminal — see checkNoProgressBeforeDispatch.
   return {
     kind: "terminal_intent",
     bundle: ctx.result.updated_bundle,
@@ -2612,13 +2612,13 @@ export async function checkFinalizationCycle(ctx: {
   };
 }
 
-// â”€â”€ advance engine binding â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── advance engine binding ────────────────────────────────────────────────────
 
 /**
  * Per-call execution dependencies threaded to every audit obligation executor.
  * Mirrors remediate-code's `RemediateCtx`: the shared engine stays agnostic;
  * audit-code picks its own `Ctx`. The refs carry the fold-local mutable state the
- * hand-rolled `for` loop kept in closures â€” the analyzer settings a decisions
+ * hand-rolled `for` loop kept in closures — the analyzer settings a decisions
  * file can update mid-fold, the last progress summary surfaced in the terminal
  * block, and the cycle-guard bookkeeping (transition counter + the no-progress /
  * finalization-cycle sets the two guards mutate).
@@ -2636,16 +2636,16 @@ interface AuditNextStepCtx {
   analyzersRef: { value: Record<string, AnalyzerSetting> | undefined };
   lastSummaryRef: { value: string };
   /**
-   * Liveness for the fold's own drain â€” the interval beat naming the obligation
+   * Liveness for the fold's own drain — the interval beat naming the obligation
    * currently executing (started by `runDeterministicForNextStep` around the
    * whole hold). The fold drives the shared engine directly rather than through
    * `advanceAudit`, so it does not inherit that call's heartbeat and would
    * otherwise emit nothing at all for the duration of a long re-extraction
-   * cascade â€” the live 2026-07-17 dogfood case.
+   * cascade — the live 2026-07-17 dogfood case.
    */
   heartbeat?: AdvanceHeartbeat;
   /**
-   * 0-based ordinal of DETERMINISTIC DISPATCHES this fold call has made â€” the
+   * 0-based ordinal of DETERMINISTIC DISPATCHES this fold call has made — the
    * guards' `index` and the marker protocol's `iteration` source. Under the
    * one drain (CX-02, constraint-1 re-answer) the guards observe PER DISPATCH:
    * a policy body's transition mints no new artifact state, so it neither
@@ -2662,7 +2662,7 @@ interface AuditNextStepCtx {
   /** The fold's pending side effects, committed once at the boundary. */
   tx: FoldTransaction;
   /**
-   * The last carried bundle â€” what the commit-on-throw persists. Maintained by
+   * The last carried bundle — what the commit-on-throw persists. Maintained by
    * `trackFoldBundle` on every outcome, because a throw unwinds the engine
    * before it can return its state.
    */
@@ -2686,7 +2686,7 @@ type AuditObligationDef = ObligationDef<
 type AuditOutcome = ObligationOutcome<AuditEngineState, AuditFoldStep>;
 
 /**
- * A deterministic-executor `emit` of a blocked step â€” the `!progress_made`
+ * A deterministic-executor `emit` of a blocked step — the `!progress_made`
  * dead-end the hand loop returned directly from `executeAndRecord`.
  */
 function blockedFromResult(result: AdvanceAuditResult): AuditOutcome {
@@ -2713,7 +2713,7 @@ function blockedFromResult(result: AdvanceAuditResult): AuditOutcome {
  * staging and `transition` on the reloaded bundle so the fold continues.
  *
  * The two guards stay HERE (not in `advance.opts.stateSignature`) so the
- * no-metadata-skip and the FINALIZATION_CYCLE_TOLERANCE window are preserved â€”
+ * no-metadata-skip and the FINALIZATION_CYCLE_TOLERANCE window are preserved —
  * see the cycle-guard section comment.
  */
 async function runDeterministicExecutor(
@@ -2766,7 +2766,7 @@ async function runDeterministicExecutor(
     return { kind: "emit", step: cycle, state: result.updated_bundle };
   }
 
-  // One counted, signed dispatch â€” the guards' unit (CX-02 constraint 1).
+  // One counted, signed dispatch — the guards' unit (CX-02 constraint 1).
   ctx.dispatchOrdinalRef.value += 1;
   // The IN-MEMORY carry: the dispatch's own updated bundle, fresh identity by
   // construction. A disk reload here would read the fold's pre-state and
@@ -2939,18 +2939,18 @@ export function buildAuditObligations(
   // identity so it cannot outlive a transition.
   const cache = new WeakMap<ArtifactBundle, AuditState>();
 
-  // The 13 BESPOKE per-obligation host-boundary policy bodies â€” the content
+  // The 13 BESPOKE per-obligation host-boundary policy bodies — the content
   // the one registry carries beyond its PRIORITY-derived skeleton. Their
   // branch predicates are single-sourced with the plan draw's classifier
   // (`obligationPolicy.ts`), so the two draws agree on WHERE the boundary is;
   // what only this draw may do is CONSUME (stage/apply/quarantine) and EMIT.
   //
-  // Every `emit` carries `state:` â€” the engine persists the outcome's state at
+  // Every `emit` carries `state:` — the engine persists the outcome's state at
   // the fold's single commit, so an emit that advanced the bundle and omitted
   // it would silently roll its own work back. Every `transition` carries the
   // handler's returned bundle (an in-memory carry, never a disk reload).
   const bespoke: Readonly<Record<string, AuditObligationDef["execute"]>> = {
-    // External analyzers: the Item B consent fold runs FIRST â€” applicable
+    // External analyzers: the Item B consent fold runs FIRST — applicable
     // consent-gated candidates with no recorded decision surface ONE batched
     // operator offer (or consume the arrived decisions file), and only then
     // does the deterministic acquisition executor run.
@@ -3003,7 +3003,7 @@ export function buildAuditObligations(
     },
     // Critical-flow fallback: when deterministic flow inference fell below the
     // confidence bar, apply the host submission against the carried bundle or
-    // emit the host step. No autonomous omit â€” the host is always available to
+    // emit the host step. No autonomous omit — the host is always available to
     // author the enrichment.
     critical_flow_fallback_current: omittableObligation(handleCriticalFlowFallbackBranch),
     // Graph enrichment: poll the analyzer-decision / edge-reasoning lane
@@ -3039,7 +3039,7 @@ export function buildAuditObligations(
     // Charter extraction (Phase C): consume the lane submissions (ingest+gate),
     // omit at a shallow ceiling, or emit the host charter-extraction step.
     charter_extraction_current: omittableObligation(handleCharterExtractionBranch),
-    // Charter comparison (steps 2â€“3): consume the comparison submission, settle
+    // Charter comparison (steps 2–3): consume the comparison submission, settle
     // deterministically when the register is not comparison_pending, or emit the
     // comparison reader's host step.
     charter_comparison_current: omittableObligation(handleCharterComparisonBranch),
@@ -3056,7 +3056,7 @@ export function buildAuditObligations(
     // Systemic challenge (Phase E decision-challenge).
     systemic_challenge_current: runSystemicChallengeObligation,
     // The audit-task dispatch obligation maps to the host-delegation
-    // semantic_review_executor (no deterministic runner) â†’ host review.
+    // semantic_review_executor (no deterministic runner) → host review.
     audit_tasks_completed: (bundle, ctx) => runHostDelegationObligation(bundle, ctx),
     // Synthesis narrative: consume the narrative lane; emit the host step when
     // narrative is enabled and not yet supplied, otherwise the deterministic
@@ -3064,14 +3064,14 @@ export function buildAuditObligations(
     synthesis_narrative_current: omittableObligation(handleSynthesisNarrativeBranch),
   };
 
-  // The registry's membership and order DERIVE from PRIORITY â€” never a second
+  // The registry's membership and order DERIVE from PRIORITY — never a second
   // hand-enumerated list, so an id cannot be in the scan and absent from the
-  // registry (this derivation dissolved the fold-arrayâ‡„PRIORITY sync tests).
+  // registry (this derivation dissolved the fold-array⇄PRIORITY sync tests).
   // `deriveAuditState` never emits it, so its derive is always satisfied.
   for (const id of Object.keys(bespoke)) {
     if (!PRIORITY.includes(id)) {
       throw new Error(
-        `buildAuditObligations: bespoke policy body for "${id}" names an id absent from PRIORITY â€” the registry derives from PRIORITY, so this body could never run`,
+        `buildAuditObligations: bespoke policy body for "${id}" names an id absent from PRIORITY — the registry derives from PRIORITY, so this body could never run`,
       );
     }
   }
@@ -3160,10 +3160,10 @@ async function prepareQuestionDispatch(bundle: ArtifactBundle, ctx: AuditNextSte
 
 /**
  * Wrap each obligation so the fold's CURRENT carried bundle is always
- * observable on the ctx â€” the commit-on-throw path persists it, and a throw
+ * observable on the ctx — the commit-on-throw path persists it, and a throw
  * unwinds the engine before it can return its state. Single point of truth so
  * a new obligation cannot forget to track. (The dispatch ordinal the guards
- * read is counted at the dispatch site, `runDeterministicExecutor` â€” a policy
+ * read is counted at the dispatch site, `runDeterministicExecutor` — a policy
  * transition mints no new artifact state, so it does not count.)
  */
 function trackFoldBundle(obligations: AuditObligationDef[]): AuditObligationDef[] {
@@ -3213,7 +3213,7 @@ function foldHeartbeatRecord(obligation: string, durationMs: number): void {
   );
 }
 
-// â”€â”€ Coordinator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Coordinator ───────────────────────────────────────────────────────────────
 
 /**
  * Drive the deterministic fold for one `next-step` call.
@@ -3227,7 +3227,7 @@ function foldHeartbeatRecord(obligation: string, durationMs: number): void {
  *
  * Cycle detection stays in audit's `Ctx` (the pre-dispatch no-progress guard +
  * the FINALIZATION_CYCLE_TOLERANCE finalization-cycle guard, both invoked from
- * inside `runDeterministicExecutor`), NOT in `advance.opts.stateSignature` â€” the
+ * inside `runDeterministicExecutor`), NOT in `advance.opts.stateSignature` — the
  * shared engine is inherently 0-tolerance and cannot express the tolerance window
  * or the no-metadata-skip (HANDOFF approach B). `advance`'s `maxTransitions` is
  * left as its pure runaway backstop. A `step === null` result (no actionable
@@ -3265,8 +3265,8 @@ async function runDeterministicFold(
   heartbeat: AdvanceHeartbeat,
 ): Promise<NextStepResult> {
   // THE fold's one git-index probe cache (`ScopeIndexMemo`). It is created here
-  // and held on `params` â€” the object every dispatch path already shares, the
-  // gate handlers included â€” so one `next-step` call spawns `git` once rather
+  // and held on `params` — the object every dispatch path already shares, the
+  // gate handlers included — so one `next-step` call spawns `git` once rather
   // than once per obligation execution.
   params.scopeIndexMemo = {};
   const analyzersRef: { value: Record<string, AnalyzerSetting> | undefined } = {
@@ -3289,7 +3289,7 @@ async function runDeterministicFold(
 
   // ONE hold, ONE core commit (CX-02 constraint 3): the whole drain runs under
   // a single artifact-tree lock, carries its bundle in memory, and lands ONE
-  // authoritative core write at the boundary â€” on EVERY exit, the throw path
+  // authoritative core write at the boundary — on EVERY exit, the throw path
   // included (a persist only on success would drop the failure attribution the
   // recovery path reads). Non-core writes (markers, handoff, quarantine, the
   // durable analyzer stores) stay mid-fold by design: the delivered property
@@ -3302,7 +3302,7 @@ async function runDeterministicFold(
     params.artifactsDir,
     foldLogger,
     async (assertOwnership) => {
-      // CX-02 hold measurement: time the IN-HOLD span (acquireâ†’release, this
+      // CX-02 hold measurement: time the IN-HOLD span (acquire→release, this
       // callback), and record the engine's own charged-execution count. The
       // `finally` below runs on the throw path too, still under the hold.
       const holdStartMs = Date.now();
@@ -3468,12 +3468,12 @@ async function runDeterministicFold(
     outcome.state,
   );
 
-  // THE emission boundary â€” the one place every emitted step kind passes
+  // THE emission boundary — the one place every emitted step kind passes
   // through. Draining the carry here, rather than at the semantic-review
   // obligation that produces most of it, is what makes "stated on exactly one
   // emitted step, WHICHEVER step that is" true for every kind. A terminal
   // intent is deliberately excluded: it is not a step, and the terminal
-  // conversion below promotes â€” the carry has nowhere left to be stated, and
+  // conversion below promotes — the carry has nowhere left to be stated, and
   // the run is over.
   if (outcome.step && outcome.step.kind !== "terminal_intent") {
     return outcome.step;
@@ -3492,14 +3492,14 @@ async function runDeterministicFold(
 
   if (outcome.stopped === "budget") {
     // The pacing cap (MAX_DRAIN_STEPS charged executions), spent gracefully:
-    // the run is paused resumably â€” the committed state resumes on the next
+    // the run is paused resumably — the committed state resumes on the next
     // call. Never non-convergence; never routed through the stalled branch.
     const bundle = outcome.state;
     const state =
       bundle.audit_state ?? deriveAuditState(bundle, { emitStaleness: false });
     const reason =
       `Pacing cap: this call spent its ${MAX_DRAIN_STEPS}-execution budget and paused. ` +
-      "Nothing is wrong â€” the fold's work is committed; re-run next-step to resume.";
+      "Nothing is wrong — the fold's work is committed; re-run next-step to resume.";
     return resumeStep(params, bundle, state, reason);
   }
 
@@ -3507,12 +3507,12 @@ async function runDeterministicFold(
   // `describeStoppedFold` reports the number in force with nothing restated
   // here. Budget stops were handled above; what reaches this branch is genuine
   // non-convergence (the derived transition backstop, which the execution
-  // budget makes unreachable in practice â€” a backstop firing IS the anomaly).
+  // budget makes unreachable in practice — a backstop firing IS the anomaly).
   const stalled = describeStoppedFold(outcome);
   if (stalled) {
     const bundle = await withArtifactTreeHold(params.artifactsDir, undefined, () => loadArtifactBundle(params.artifactsDir, {}));
     const decision = decideNextStep(bundle);
-    const reason = `The deterministic fold ${stalled.cause} â€” an obligation is re-selecting without clearing its own ` +
+    const reason = `The deterministic fold ${stalled.cause} — an obligation is re-selecting without clearing its own ` +
       `actionable state (${stalled.spinning}). ` +
       "The run is paused. Inspect its current question workload and recorded errors, then re-run next-step.";
     await writeHandoffOnly({

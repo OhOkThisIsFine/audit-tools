@@ -173,7 +173,7 @@ type ArtifactPayloadMap = {
  * `agent_reflections` is the parsed view of the worker-APPENDED
  * `agent-feedback.jsonl` (opt-in meta-audit feedback). Workers own that file;
  * the orchestrator only ever reads it, so it is deliberately NOT an
- * ARTIFACT_DEFINITIONS entry â€” writeCoreArtifacts must never rewrite it (a
+ * ARTIFACT_DEFINITIONS entry — writeCoreArtifacts must never rewrite it (a
  * round-trip would drop lines a worker appended after load, and prune would
  * delete a file the orchestrator does not own).
  */
@@ -195,8 +195,8 @@ export type ArtifactBundle = Partial<ArtifactPayloadMap> & {
   agent_reflections?: AgentReflection[];
   /**
    * The design-review pass snapshots (B2 parity port), keyed by pass. Loaded
-   * specially â€” they live under
-   * `design-review-snapshots/` rather than as standard pruned artifacts â€” so the
+   * specially — they live under
+   * `design-review-snapshots/` rather than as standard pruned artifacts — so the
    * synchronous `deriveAuditState` can key each pass's staleness on the semantic
    * projection of the structural inputs it reviewed. Absent until first review.
    */
@@ -204,7 +204,7 @@ export type ArtifactBundle = Partial<ArtifactPayloadMap> & {
   /**
    * Per-file graph-edge cache (C2 incremental graph-build). Loaded specially like
    * a single JSON file at the artifacts root, not an
-   * `ARTIFACT_DEFINITIONS` entry â€” because it is an internal, self-describing
+   * `ARTIFACT_DEFINITIONS` entry — because it is an internal, self-describing
    * incremental-reuse cache, not a deliverable or a staleness-DAG node. The
    * structure executor reads it as the prior cache and returns a refreshed one.
    */
@@ -221,8 +221,8 @@ export type ArtifactBundle = Partial<ArtifactPayloadMap> & {
    */
   submission_ledger?: readonly SubmissionLedgerEvent[];
   /**
-   * Lines the ledger reader could NOT read â€” torn writes and foreign
-   * contract versions â€” with their line numbers and classified reasons.
+   * Lines the ledger reader could NOT read — torn writes and foreign
+   * contract versions — with their line numbers and classified reasons.
    *
    * A SEPARATE FIELD, not the `dropped` property riding on the reader's return
    * value. That property is non-enumerable by design (so an unadapted consumer's
@@ -440,7 +440,7 @@ export async function loadArtifactBundle(
   // state): the v2 taxonomy rename (design resolution 4) means a v1/unstamped
   // register read under v2 semantics silently misroutes every persisted
   // `inferred` value, and the content-keyed staleness DAG cannot see a
-  // code-taxonomy change â€” so a stale register degrades to ABSENT and the
+  // code-taxonomy change — so a stale register degrades to ABSENT and the
   // extraction obligation rebuilds it (its upstream inputs all still exist).
   const charterRegister = discardOnSchemaVersionMismatch(
     bundle.charter_register,
@@ -467,8 +467,8 @@ export async function loadArtifactBundle(
   // where nothing was ever submitted through a gate) reads as nothing to say.
   const ledger = await readSubmissionLedger(root);
   // BOTH halves, read off the value BEFORE anything transforms it. Gating on
-  // `ledger.length > 0` alone meant a ledger whose every line was torn â€” events
-  // empty, dropped non-empty â€” set no field at all, so the drop signal died on
+  // `ledger.length > 0` alone meant a ledger whose every line was torn — events
+  // empty, dropped non-empty — set no field at all, so the drop signal died on
   // precisely the worst case: the run whose record is least trustworthy looked
   // identical to the run that never drifted.
   const droppedLines = ledger.dropped;
@@ -727,8 +727,8 @@ export async function retiredRunEvidenceIsArchived(artifactsDir: string): Promis
 
 
 /**
- * Archive the run's append-only diagnostics one level up â€” agent feedback,
- * friction records and the submission ledger â€” and name every member that did
+ * Archive the run's append-only diagnostics one level up — agent feedback,
+ * friction records and the submission ledger — and name every member that did
  * not archive. Promotion runs it; so does the next run's rollover
  * (`rollOverFinishedRun`), because a host may append to these after promotion
  * and the rollover deletes them.
@@ -745,7 +745,7 @@ export async function archiveRunDiagnostics(params: {
   const copy = options.verifyOnly ? verifyArchiveCopy : options.copy ?? cp;
   const warn = options.warn ?? ((message: string) => process.stderr.write(`${message}\n`));
   // agent-feedback.jsonl is worker-owned, append-only, and lives inside
-  // artifactsDir â€” so the rollover destroys it. It had no archive step at all
+  // artifactsDir — so the rollover destroys it. It had no archive step at all
   // while the friction records and the ledger beside it both had one
   // (DAT-4802dc9e).
   try {
@@ -775,11 +775,11 @@ export async function archiveRunDiagnostics(params: {
   //
   // AN UNLISTABLE DIR IS A SHORTFALL, not an empty one. The listing used to
   // return `[]` for every readdir failure alike, and the archive that walks the
-  // same helper degraded the same way â€” so both sides read zero, the comparison
+  // same helper degraded the same way — so both sides read zero, the comparison
   // below was satisfied, and the delete destroyed a directory full of records
   // with nothing gating it. It now throws on anything but ENOENT: an absent dir
   // really has nothing to lose, any other errno means records may exist and
-  // were NOT archived, so the rollover is refused â€” the same answer an
+  // were NOT archived, so the rollover is refused — the same answer an
   // unarchivable FILE already gets (the CP-NODE-3 residual: "an unlistable
   // directory refuses the delete, same as an unarchivable file").
   let frictionNames: string[] = [];
@@ -807,8 +807,8 @@ export async function archiveRunDiagnostics(params: {
     );
   }
   // The submission ledger rides the same seam. It is the only durable statement
-  // that a run drifted and was repaired â€” a rejection, a re-emit, a hand
-  // recovery â€” so letting the rollover take it would mean the distinction
+  // that a run drifted and was repaired — a rejection, a re-emit, a hand
+  // recovery — so letting the rollover take it would mean the distinction
   // between a clean run and a repaired one survives only in a transcript.
   // Best-effort: a run that never drifted has no ledger to archive.
   const ledgerSource = submissionLedgerPath(params.artifactsDir);
@@ -819,7 +819,7 @@ export async function archiveRunDiagnostics(params: {
   // Read the drops BEFORE the copy and off the reader's own return value: the
   // `dropped` property is non-enumerable, so it would not survive being passed
   // through anything that clones or serializes. The ARCHIVE itself stays a byte
-  // copy â€” never a re-serialization of the parsed events â€” so the archived file
+  // copy — never a re-serialization of the parsed events — so the archived file
   // keeps the torn lines the reader could not use. Surfacing the drops is how the
   // RESULT stops claiming a cleaner record than the bytes contain.
   const ledgerDropped = (await readSubmissionLedger(params.artifactsDir)).dropped;
@@ -829,7 +829,7 @@ export async function archiveRunDiagnostics(params: {
   } catch (error) {
     // A missing ledger is the ordinary case (nothing was ever submitted through
     // a gate) and says nothing. Any OTHER failure means the one durable record
-    // that this run drifted is about to be destroyed by the rollover â€” so it is
+    // that this run drifted is about to be destroyed by the rollover — so it is
     // announced, exactly as the friction-archive seam announces its own copy
     // failures. Still best-effort: bookkeeping must not fail a completed audit.
     if (!isFileMissingError(error)) {
@@ -878,7 +878,7 @@ export async function promoteFinalAuditReport(params: {
   /**
    * Artifacts that could NOT be archived. Non-empty means `archived` is false,
    * so a caller reading { promoted: true, archived: true } can trust that
-   * nothing will be lost â€” which is exactly what it could not do while a
+   * nothing will be lost — which is exactly what it could not do while a
    * findings-copy failure was a `warn()` with no effect on the returned shape
    * (INV 3 / DAT-4802dc9e-2, -3).
    */
@@ -958,11 +958,11 @@ export async function promoteFinalAuditReport(params: {
   // THE ROLLOVER IS CONDITIONED ON VERIFIED COPIES (INV 1). Anything that failed
   // to archive still exists only inside artifactsDir, so rolling it over
   // destroys the sole copy. Keeping the run is always recoverable; the delete
-  // is not â€” REL-4802dc9e.
+  // is not — REL-4802dc9e.
   if (lost.length > 0) {
     const warning =
       `audit-code: promoted final report to ${destination}, but could NOT archive ` +
-      `${lost.join("; ")} â€” the next audit will not roll ${params.artifactsDir} over ` +
+      `${lost.join("; ")} — the next audit will not roll ${params.artifactsDir} over ` +
       "while it holds the only copy. Recover those files, then run `audit-code cleanup --force`.";
     warn(warning);
     return { promoted: true, archived: false, warning, unarchived: lost, ...dropped };
@@ -971,7 +971,7 @@ export async function promoteFinalAuditReport(params: {
 }
 
 /**
- * Has the completion transition NOTHING left to do for this working dir â€” is
+ * Has the completion transition NOTHING left to do for this working dir — is
  * every artifact `promoteFinalAuditReport` archives already one level up,
  * byte-identical? This is the stale-dir rule's question
  * (`cleanupStaleArtifactsDir`), and it is answered by promotion's OWN archive
@@ -982,7 +982,7 @@ export async function promoteFinalAuditReport(params: {
  * member promotion archives is a member this walk checks; the two cannot drift.
  *
  * Identity, not existence: a destination that is missing, or that differs from
- * its in-place source, is work left â€” so a PREVIOUS audit's promoted report
+ * its in-place source, is work left — so a PREVIOUS audit's promoted report
  * never qualifies THIS run (the dogfood 2026-07-30 false-green), and a dir with
  * no in-place render has no identity to prove and is never "already promoted".
  * A missing in-place member of the tolerant set (findings, feedback, ledger,

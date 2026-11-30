@@ -207,14 +207,14 @@ them to hide disagreements.
 A completed audit keeps `.audit-tools/audit/`: the next `next-step` rolls it
 over, keeping the derived work (so only what changed is reviewed again) and the
 session intent file below, and deleting everything that belonged to the finished
-run â€” the analyzer policy file below included, so each audit asks its analyzer
+run — the analyzer policy file below included, so each audit asks its analyzer
 questions again.
 
 `audit-code cleanup` removes `.audit-tools/audit/` only when nothing in the
 directory is still owed to the host: the persisted run is `not_started`, or it
 is `complete` and every artifact promotion archives is already one level up.
 Active or blocked runs are refused, and so is a complete run whose report is not
-fully promoted â€” that directory holds the only copy. All three refusals are
+fully promoted — that directory holds the only copy. All three refusals are
 waived by `--force`. A directory with no `audit_state.json`
 marker is refused whether or not `--force` is supplied: `--force` waives the
 evidence about a run's STATUS, never the evidence about its IDENTITY, and the
