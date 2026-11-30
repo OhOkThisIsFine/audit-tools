@@ -10,6 +10,30 @@ import { promisify } from "node:util";
 const checkout = resolve(process.env.AUDIT_TOOLS_TRIAL_CHECKOUT ?? process.cwd());
 const load = file => import(pathToFileURL(join(checkout,"dist",file)).href);
 
+test("a valid host scope revision reaches intent equivalence instead of repeating confirmation", async () => {
+  const { deriveAuditState } = await load("audit/orchestrator/state.js");
+  const { normalizeCheckpointForms, computeGateVersion } = await load("audit/orchestrator/intentCheckpointGate.js");
+  const { runIntentEquivalenceResolve } = await load("audit/orchestrator/intentEquivalenceExecutor.js");
+  const { METADATA_SCHEMA_VERSION } = await load("audit/types/artifactMetadata.js");
+  const { hashArtifactValue } = await load("shared/artifactFreshness.js");
+  const original = { schema_version:"intent-checkpoint/v1", confirmed_by:"host",
+    confirmed_at:"2026-11-30T19:00:00Z", scope_summary:"All source", intent_summary:"Full audit",
+    design_review:{ answered_at:"2026-11-30T19:00:00Z", conceptual_depth:"deep" } };
+  const { structured, prose } = normalizeCheckpointForms(original);
+  const artifact_metadata = { metadata_schema_version:METADATA_SCHEMA_VERSION, artifacts:{
+    "intent_checkpoint.json":{ revision:1, content_hash:hashArtifactValue("intent_checkpoint.json",original), dependency_revisions:{} },
+  }, intent_baseline:{ revision:1, normalized_structured:structured, normalized_prose:prose, gate_version:computeGateVersion() } };
+  const revised = { ...original, disposition_overrides:[{ path:"tests/fixture", status:"binary", reason:"Compiled test input" }] };
+  const bundle = { intent_checkpoint:revised, artifact_metadata };
+  const obligations = value => Object.fromEntries(deriveAuditState(value,{emitStaleness:false}).obligations.map(item=>[item.id,item.state]));
+  assert.equal(obligations(bundle).intent_checkpoint_current,"satisfied");
+  assert.equal(obligations(bundle).intent_equivalence_current,"missing");
+  const revision = runIntentEquivalenceResolve(bundle);
+  assert.equal(revision.updated.artifact_metadata.intent_baseline.revision,2);
+  assert.equal(obligations(revision.updated).intent_equivalence_current,"satisfied");
+  assert.equal(obligations({...bundle,intent_checkpoint:{...revised,disposition_overrides:[{path:"tests/fixture",status:"invalid",reason:"bad"}]}}).intent_checkpoint_current,"missing");
+});
+
 test("planning graph revalidates the bound sibling and never uses its warm publication as fallback", async t => {
   const directory = await mkdtemp(join(await realpath(tmpdir()), "audit-graph-sibling-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
