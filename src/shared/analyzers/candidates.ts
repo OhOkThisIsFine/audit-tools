@@ -291,7 +291,12 @@ const semgrepCandidate: ExternalAnalyzerCandidate = {
   // CONSENT-GATED: pulls rule sets from network and is heavier; only runs with a consent token.
   defaultRun: false,
   detect: (root) => detectPythonEcosystem(root) || detectNodeEcosystem(root),
-  buildArgv: (prefix, root, context) => [...prefix, "--json", "--quiet", "--metrics=off", "--disable-version-check", "--config", context?.localRules ?? "p/default", root],
+  // Semgrep's ignore file can omit whole test trees even on a frozen audit
+  // snapshot. Keep Git ignores enabled to stay out of ignored dependencies.
+  buildArgv: (prefix, root, context) => [
+    ...prefix, "--json", "--quiet", "--metrics=off", "--disable-version-check",
+    "--x-ignore-semgrepignore-files", "--config", context?.localRules ?? "p/default", root,
+  ],
   diagnosticSnippets: false,
   parse: parseSemgrep,
 };
@@ -886,24 +891,34 @@ const osvScannerCandidate: ExternalAnalyzerCandidate = {
   },
   assessScanCompletion: ({ exitCode, version, root, inputPaths, findingPaths, stderr }) => {
     // Tagged v2.4.0 output.md: exit 1 means packages with findings. Its default JSON
-    // reports finding sources, not an inventory of all lockfiles actually covered.
-    // The partial report still supplies leads, but an absent input cannot be certified.
+    // reports only finding sources. Prove coverage of every requested input
+    // from the extractor diagnostics, including inputs with no findings.
     const inputs = new Set(inputPaths?.map(normalizeRepoRelPath));
     const findingSources = new Set(findingPaths);
-    const absoluteInputs = new Set(inputPaths?.map(path => normalizeRepoRelPath(resolve(root, path))));
+    const absoluteInputs = new Map([...inputs].map(path => [normalizeRepoRelPath(resolve(root, path)), path]));
+    const extracted = new Set<string>();
+    let extractCalls: number | undefined;
     const diagnostic = stderr.trim().split(/\r?\n/u).some(line => {
       if (!line || /^Starting filesystem walk for root: (?:[A-Za-z]:[\\/]|\/)$/u.test(line)) return false;
       const end = /^End status: \d+ dirs visited, \d+ inodes visited, (\d+) Extract calls, [\d.hmsnµ]+ elapsed, [\d.hmsnµ]+ wall time$/u.exec(line);
-      if (end) return exitCode === 1 && Number(end[1]) === 0;
+      if (end) {
+        if (extractCalls !== undefined) return true;
+        extractCalls = Number(end[1]);
+        return false;
+      }
       if (exitCode === 0 && inputs.size === 0 && line === "No package sources found") return false;
       const extraction = /^Scanned (.+) file and found (\d+) packages$/u.exec(line);
       if (!extraction || (exitCode === 1 && Number(extraction[2]) === 0)) return true;
       const path = normalizeRepoRelPath(extraction[1]);
-      return !inputs.has(path) && !absoluteInputs.has(path);
+      const input = inputs.has(path) ? path : absoluteInputs.get(path);
+      if (!input || extracted.has(input)) return true;
+      extracted.add(input);
+      return false;
     });
     if (exitCode === 0 && (diagnostic || findingSources.size > 0)) return "incomplete";
     if (exitCode === 1 && version === OSV_SCANNER_VERSION && !diagnostic && inputs.size > 0 &&
-        findingSources.size === inputs.size && [...findingSources].every(path => inputs.has(path))) {
+        extractCalls === inputs.size && extracted.size === inputs.size &&
+        findingSources.size > 0 && [...findingSources].every(path => extracted.has(path))) {
       return "complete-findings";
     }
     return undefined;

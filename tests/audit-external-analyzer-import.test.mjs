@@ -145,6 +145,23 @@ test("only a complete pinned OSV findings exit clears calibration without a comp
   expectPartial(await scan({}, [input], { ...candidate, spec: "2.5.0" }), 1);
   await writeFile(join(root, "yarn.lock"), "");
   expectPartial(await scan({}, [input, "yarn.lock"]), 1);
-  const both = await scan({ stdout: output([source, { ...source, source: { ...source.source, path: "yarn.lock" } }]) }, [input, "yarn.lock"]);
+  const bothProgress = progress.replace("1 inodes visited, 1 Extract calls", "2 inodes visited, 2 Extract calls")
+    .replace("End status:", "Scanned " + join(root, "yarn.lock") + " file and found 2 packages\nEnd status:");
+  const both = await scan({ stderr: bothProgress, stdout: output([source, { ...source, source: { ...source.source, path: "yarn.lock" } }]) }, [input, "yarn.lock"]);
   assert.equal(both.status.findings_exit_is_complete, true);
+  const oneFinding = await scan({ stderr: bothProgress }, [input, "yarn.lock"]);
+  assert.equal(oneFinding.status.findings_exit_is_complete, true);
+  assert.equal(oneFinding.status.exit_code, 1);
+  assert.equal(oneFinding.results.results.length, 1);
+  expectPartial(await scan({ stderr: bothProgress.replace("2 Extract calls", "1 Extract calls") }, [input, "yarn.lock"]), 1);
+  expectPartial(await scan({ stderr: bothProgress.replace(join(root, "yarn.lock"), lockfile) }, [input, "yarn.lock"]), 1);
+  expectPartial(await scan({ stderr: bothProgress + "\nOSV query transport failed" }, [input, "yarn.lock"]), 1);
+});
+
+test("Semgrep scans the frozen tree without its built-in exclusions but keeps Git scope", () => {
+  const candidate = EXTERNAL_ANALYZER_CANDIDATES.find(({ id }) => id === "semgrep");
+  const argv = candidate.buildArgv(["semgrep"], "/audit/frozen", { localRules: "/audit/rules" });
+  assert.ok(argv.includes("--x-ignore-semgrepignore-files"));
+  assert.ok(!argv.includes("--no-git-ignore"));
+  assert.deepEqual(argv.slice(-3), ["--config", "/audit/rules", "/audit/frozen"]);
 });
