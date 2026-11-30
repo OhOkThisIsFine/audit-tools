@@ -98,8 +98,8 @@ export async function preparePurposeAuditStep(opts: {
     return bundle.graph_bundle !== undefined;
   }).map(name => join(artifactsDir, name));
 
-  function lane(role: Role, input: unknown, label: string, body: string, schema: z.ZodType, context: FanoutLaneSpec["generatedContext"] = [], key = "", withEvidence = false): FanoutLaneSpec {
-    const promptText = purposeRoleGuidance[role] + "\n\n" + body + schemaInstructions(schema);
+  function lane(role: Role, input: unknown, label: string, body: string, schema: z.ZodType | string, context: FanoutLaneSpec["generatedContext"] = [], key = "", withEvidence = false): FanoutLaneSpec {
+    const promptText = purposeRoleGuidance[role] + "\n\n" + body + (typeof schema === "string" ? "\n\n" + schema : schemaInstructions(schema));
     const revision = purposeDigest({ base, role, input, key, promptText, context });
     return {
       id: "purpose_" + role + "_" + revision.slice(0, 24),
@@ -281,8 +281,14 @@ export async function preparePurposeAuditStep(opts: {
       followupKey: purposeDigest(requests),
     });
     const spec = lane("lens_challenger", { lens, requests }, "Targeted follow-up: " + lens.id,
-      "Answer only attached requests. For issued purpose tasks return a purpose_traces receipt: checked needs compact [node ID, path, start line, end line] anchors at every node and one concise outcome, otherwise use that outcome field to explain the unresolved gap. Cite only admitted source in inspected. If you discover a concrete previously unreported defect within requested regions, include the optional native submission, with literal part_id assessment and a matching answer outcome. Otherwise omit submission.",
-      PurposeSupportResultSchema, [
+      "Answer only attached requests. Report only actual inspection in inspected, as repo-relative path and inclusive 1-based start_line/end_line. Use exact issued task IDs once in purpose_traces; checked needs [node ID, path, start line, end line] anchors for every mapped node within actual inspected source. Use unresolved and explain any missing evidence in outcome; omit purpose_traces if no tasks were issued.",
+      [
+        "Use this compact result inside the bound review envelope:",
+        '{"narrative":"What the inspection established","inspected":[{"path":"relative/file","start_line":1,"end_line":1}],"unresolved":[]}',
+        'Optional trace entry: {"id":"issued-task-id","status":"unresolved","evidence":[],"outcome":"Explain the unresolved gap"}. Use real source paths, ranges and IDs; do not copy example values.',
+        "Only for a concrete new defect, add the optional native submission using the exact schema in followup-result-schema.json. Copy the question_id, revision_id and assignment_id from followups.json; the sole part_id is assessment, with both outcomes set to findings. Link each defect to a source-confirmed observation for assessment and cite only exact inspected ranges, with at least one finding citation in the issued regions. Put all native inspected_sources within the outer inspected ranges. Use only issued evidence IDs, or empty arrays if none. Otherwise omit submission.",
+      ].join("\n"), [
+        packet("followup-result-schema.json", "Canonical result schema (open if submitting a new defect or needing exact field definitions)", z.toJSONSchema(PurposeSupportResultSchema)),
         packet("followups.json", "Reader requests and remaining coverage", { requests, purpose_tasks: tasks, assignment: binding.assignment }),
         packet("prior-claims.json", "Already reported claims: don't re-nominate them", acceptedLeads[i]!.answer.findings.map(
           ({ finding_id, claim, consequence }) => ({ finding_id, claim, consequence }))),

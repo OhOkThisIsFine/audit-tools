@@ -130,6 +130,13 @@ test("purpose phases resume independently and preserve source coverage through s
       source_refs: [second], evidence_ids: [], observation_ids: ["display"], verification: [] };
     const alias = { ...discrepancy, finding_id: "formatted-type", claim: "The formatting conversion changes the return type" };
     const distinct = { ...discrepancy, finding_id: "format-value", claim: "Summary also fails a distinct format contract" };
+    const followupPrompt = await readFile(gap.artifactPaths[laneKey(gap, "lens_challenger")], "utf8");
+    const followupSchemaPath = gap.access.read_paths.find(path => path.endsWith("followup-result-schema.json"));
+    const followupSchema = await readFile(followupSchemaPath, "utf8");
+    assert.ok(Buffer.byteLength(followupPrompt) < 8_000, "must not inline the full result schema");
+    assert.match(followupPrompt, /sole part_id is assessment/);
+    assert.ok(followupPrompt.includes(hashContent(followupSchema)));
+    assert.deepEqual(JSON.parse(followupSchema).required, ["narrative", "inspected", "unresolved"]);
     const followupPacket = gap.access.read_paths.find(path => path.endsWith("followups.json"));
     assert.ok(followupPacket);
     const queued = JSON.parse(await readFile(followupPacket, "utf8"));
