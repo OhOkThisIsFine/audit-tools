@@ -4,6 +4,7 @@ import { ReviewSubmissionSchema, type ReviewSourceRef } from "../../shared/types
 import type { ReviewFindingHold } from "../../shared/types/questionReviewReport.js";
 import { measurePurposeCoverage, type SourceInventory, type SourceRegion } from "./purposeCoverage.js";
 import { acceptPurposeSubmission, type PurposeReportBinding } from "./purposeReport.js";
+import { PurposeTraceSchema } from "./purposeFlowCoverage.js";
 
 const nonblank = z.string().trim().min(1);
 const region = z.strictObject({
@@ -11,6 +12,7 @@ const region = z.strictObject({
 });
 export const PurposeSupportResultSchema = z.strictObject({
   narrative: nonblank, inspected: z.array(region), unresolved: z.array(nonblank),
+  purpose_traces: z.array(PurposeTraceSchema).optional(),
   submission: ReviewSubmissionSchema.optional(),
 });
 export const PurposeSupportVerificationSchema = z.strictObject({

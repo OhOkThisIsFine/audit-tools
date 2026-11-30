@@ -16,7 +16,9 @@ const all = { ...first, end_line: 2 };
 const map = { goal: "Show a customer a balance", nodes: [
   { id: "input", purpose: "Receive an item", kind: "start", regions: [first] },
   { id: "output", purpose: 'Show a "balance" [end]', kind: "outcome", regions: [second] },
-], edges: [{ from: "input", to: "output", when: "an item exists" }] };
+  { id: "support", purpose: "Standalone release support", kind: "step", regions: [], uncertainty: "No frozen caller anchored yet." },
+], edges: [{ from: "input", to: "output", when: "an item exists" }],
+critical_traces: [{ flow_id: "customer-balance", paths: [["input", "output"]] }] };
 const lens = { id: "behavior", purpose: "Check the balance matches its source", distinct_contribution: "Traces the display handoff",
   nodes: ["input", "output"], primary_regions: [all], inspect_regions: [], prompt: "Trace the displayed amount from the input." };
 const plan = { lenses: [lens] };
@@ -43,6 +45,8 @@ test("purpose phases resume independently and preserve source coverage through s
     const bundle = {
       repo_manifest: { files: [{ path: "ledger.js", hash: hashContent(source) }] },
       file_disposition: { files: [{ path: "ledger.js", status: "included" }] },
+      critical_flows: { flows: [{ id: "customer-balance", name: "Customer balance",
+        entrypoints: ["ledger.js"], paths: ["ledger.js"], concerns: [] }] },
     };
     const next = () => preparePurposeAuditStep({ root, sourceRoot: root, artifactsDir, bundle });
     const mapper = await next();
@@ -81,6 +85,13 @@ test("purpose phases resume independently and preserve source coverage through s
       && /current issued assignment/.test(error.message));
     const prompt = await submit(dispatched, "lead", { narrative: "Checked total, not display.", submission, support_requests: [] });
     assert.ok(prompt.includes(lens.prompt));
+    await submit(dispatched, "lead", { narrative: "Checked only the input.", submission, support_requests: [],
+      purpose_traces: [{ id: "flow:customer-balance", status: "checked", outcome: "Amount read",
+        evidence: [{ node: "input", ...first, establishes: "Read source amount" }] }] });
+    await assert.rejects(next, /Checked purpose trace needs evidence for every node/);
+    await submit(dispatched, "lead", { narrative: "Checked only the input.", submission, support_requests: [],
+      purpose_traces: [{ id: "flow:customer-balance", status: "unresolved", outcome: "Display not yet traced.",
+        evidence: [{ node: "input", ...first, establishes: "Read source amount" }] }] });
     const nextChallenge = await next();
     assert.equal(laneKey(nextChallenge, "lead"), undefined);
     const challengeKey = laneKey(nextChallenge, "lens_challenger");
@@ -93,9 +104,14 @@ test("purpose phases resume independently and preserve source coverage through s
     await submit(nextChallenge, "peer", { comparison: "No relevant peer evidence in this synthetic test." });
     const gap = await next();
     assert.equal(gap.progress.summary, "inspect named remaining gaps");
-    const requests = [{ question: "Inspect the unreviewed part of this lens's primary scope.",
+    const requests = [
+      { question: "Complete or explicitly leave unresolved flow:customer-balance: Customer balance",
+        why: "No lead submitted a complete trace of this flow.", regions: [first, second] },
+      { question: "Complete or explicitly leave unresolved module:support: Standalone release support",
+        why: "No lead submitted a complete trace of this module.", regions: [] },
+      { question: "Inspect the unreviewed part of this lens's primary scope.",
       why: "The lead and challenge did not report inspecting these code regions.", regions: [second] }];
-    const followup = makePurposeReportBinding({ snapshotId, lens: { ...lens, primary_regions: [second] },
+    const followup = makePurposeReportBinding({ snapshotId, lens: { ...lens, primary_regions: requests.flatMap(request => request.regions) },
       sources: { "ledger.js": source }, followupKey: purposeDigest(requests) });
     const { assignment_id: followupAssignment, ...followupIdentity } = {
       ...claimIdentity, question_id: followup.question.question_id, revision_id: followup.question.revision_id,
@@ -108,7 +124,12 @@ test("purpose phases resume independently and preserve source coverage through s
       source_refs: [second], evidence_ids: [], observation_ids: ["display"], verification: [] };
     const alias = { ...discrepancy, finding_id: "formatted-type", claim: "The formatting conversion changes the return type" };
     const distinct = { ...discrepancy, finding_id: "format-value", claim: "Summary also fails a distinct format contract" };
-    await submit(gap, "lens_challenger", { narrative: "Checked the display return type.", inspected: [second], unresolved: [],
+    await submit(gap, "lens_challenger", { narrative: "Checked the display return type.", inspected: [all], unresolved: [],
+      purpose_traces: [
+        { id: "flow:customer-balance", status: "checked", outcome: "The item amount is converted to the displayed string.",
+          evidence: [{ node: "input", ...first, establishes: "Read amount" }, { node: "output", ...second, establishes: "Format amount" }] },
+        { id: "module:support", status: "unresolved", outcome: "No evidence of a release path in scope.", evidence: [] },
+      ],
       submission: { ...followupIdentity, assignment_id: followupAssignment, submission_id: "followup-answer",
         inspected_sources: [second], evidence_ids: [], limitations: [], answer: {
           outcome: "findings", findings: [discrepancy, alias, distinct], observations: [{ ...followupIdentity, observation_id: "display",
@@ -152,6 +173,9 @@ test("purpose phases resume independently and preserve source coverage through s
     const final = await next();
     assert.equal(final.status, "complete");
     const prose = await readFile(final.artifactPaths.report, "utf8");
+    assert.match(prose, /Critical flow coverage: 1\/1 checked/);
+    assert.match(prose, /Off-flow purpose coverage: 0\/1 checked/);
+    assert.match(prose, /No evidence of a release path in scope/);
     assert.match(prose, /2\/2 inspected lines/);
     assert.match(prose, /One formatting conversion.*same defect/);
     const report = JSON.parse(await readFile(final.artifactPaths.findings, "utf8"));

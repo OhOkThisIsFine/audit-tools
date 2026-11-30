@@ -25,6 +25,8 @@ import {
   validatePurposeSynthesisCheck, renderPurposeSynthesis, type SynthesisCheckReceipt,
 } from "../orchestrator/purposeSynthesis.js";
 import { measurePurposeCoverage, type SourceInventory } from "../orchestrator/purposeCoverage.js";
+import { nearestPurposeLens, purposeObligations, purposeTraceCoverage, PurposeTraceSchema,
+  validatePurposeTraces, type PurposeObligation } from "../orchestrator/purposeFlowCoverage.js";
 import { materializeFanoutLanes, type FanoutLaneSpec } from "./fanoutLanes.js";
 import { AUDIT_GATE_SUBMISSION_SCOPE, laneSubmissionPath } from "./laneSubmissions.js";
 import { readAuditReviewSubmission, ReviewUnavailableError } from "./reviewSubmission.js";
@@ -45,6 +47,7 @@ const SupportSchema = z.strictObject({ question: nonblank, why: nonblank, region
 const LeadSchema = z.strictObject({
   narrative: nonblank,
   support_requests: z.array(SupportSchema),
+  purpose_traces: z.array(PurposeTraceSchema).optional(),
   submission: z.unknown(),
 });
 const ChallengerSchema = z.strictObject({
@@ -80,9 +83,10 @@ export async function preparePurposeAuditStep(opts: {
     inventory.push({ path, fingerprint: hashContent(bytes), lines: rendered.length ? rendered.split("\n").length - Number(rendered.endsWith("\n")) : 0, bytes: Buffer.byteLength(rendered) });
   }
   const snapshot = purposeDigest(inventory);
+  const critical = bundle.critical_flows?.flows ?? [];
   const base = purposeDigest({
     snapshot, scope, intent: bundle.intent_checkpoint,
-    evidence: bundle.external_analyzer_results, acquisition: bundle.external_analyzer_acquisition, graph: bundle.graph_bundle,
+    evidence: bundle.external_analyzer_results, acquisition: bundle.external_analyzer_acquisition, graph: bundle.graph_bundle, critical,
   });
   const index = packet("purpose-inventory.json", "Frozen review inventory, source coordinates, and confirmed audit intent", {
     snapshot, files: inventory, scope, intent: bundle.intent_checkpoint,
@@ -145,17 +149,19 @@ export async function preparePurposeAuditStep(opts: {
   }
 
   const mapper = lane("mapper", null, "Purpose mapper",
-    "Use the frozen inventory as the scope authority. Regions are inclusive, 1-based line ranges with repo-relative paths. Gaps in the map will remain in scope.", PurposeMapSchema, [index], "", true);
-  const map = await read(mapper, PurposeMapSchema);
+    "Use the frozen inventory as scope authority. Regions are inclusive, 1-based repo-relative line ranges. In critical_traces, reuse every supplied critical flow ID. For each, give ordered paths along actual chart edges from a start to an observable outcome, including material alternate or early exits. Add an independently justified critical flow only with additional_reason. If an existing flow cannot be linked, use empty paths and explain the missing link in uncertainty. Do not force routine supporting modules into critical flows.", PurposeMapSchema,
+    [index, packet("critical-flows.json", "Already identified critical flows", critical)], "", true);
+  const map = await read(mapper, PurposeMapSchema, result => { inspectPurposeMap(result, sources); purposeObligations(result, critical); });
   if (!map) return emit("map business purpose", [mapper]);
   const mapping = inspectPurposeMap(map, sources);
+  const obligations = purposeObligations(map, critical);
   const purposeDir = join(artifactsDir, "purpose-review");
   await writeTextFile(join(purposeDir, "purpose-map.mmd"), purposeMermaid(map));
   await writeJsonFile(join(purposeDir, "purpose-map.json"), map);
   const mapAsset = packet("purpose-map.json", "Purpose map and unmapped regions (still in scope)", { map, unmapped: mapping.uncovered });
 
   const designer = lane("lens_designer", map, "Lens designer",
-    "Examples only: correctness, reliability, security posture, performance, operability, testing, maintainability. Honor explicitly requested lenses and scope. primary_regions give exclusive ownership; inspect_regions add cross-boundary evidence and can overlap. Author the exact semantic prompt for each lead.", PurposePlanSchema, [index, mapAsset], "", true);
+    "Examples only: correctness, reliability, security posture, performance, operability, testing, maintainability. Honor explicitly requested lenses and scope. primary_regions give exclusive ownership; inspect_regions add cross-boundary evidence and can overlap. Author the exact prompt for each lead, but do not preassign critical flows. Leads choose their own relevant end-to-end traces. Code off those flows still needs review.", PurposePlanSchema, [index, mapAsset], "", true);
   let plan = await read(designer, PurposePlanSchema);
   if (!plan) return emit("design lenses and write exact prompts", [designer]);
 
@@ -169,7 +175,7 @@ export async function preparePurposeAuditStep(opts: {
     seen.add(sizing.plan_digest);
     const proposal = packet("lens-plan.json", "Exact authored prompts, coverage and workload", { plan, ...sizing });
     const challenger = lane("plan_challenger", plan, "Independent lens-plan challenger",
-      "Read the exact authored prompts in the plan. Return the supplied plan_digest. A plan with any unowned or multiply-owned primary region cannot be accepted.", PurposePlanChallengeSchema, [index, mapAsset, proposal], "", true);
+      "Read the exact authored prompts. Review only material gaps; do not require advance ownership of critical flows. Return the supplied plan_digest. Accept uses issues: []; revise must list unresolved blocking objections. A plan with any unowned or multiply-owned primary region cannot be accepted.", PurposePlanChallengeSchema, [index, mapAsset, proposal], "", true);
     const verdict = await read(challenger, PurposePlanChallengeSchema);
     if (!verdict) return emit("challenge lens selection, prompts and coverage", [challenger]);
     if (verdict.plan_digest !== sizing.plan_digest) throw new Error("Lens-plan verdict refers to different prompt bytes.");
@@ -185,13 +191,15 @@ export async function preparePurposeAuditStep(opts: {
   }
 
   const bindings = plan.lenses.map(lens => makePurposeReportBinding({ snapshotId: snapshot, lens, sources }));
+  const flowPacket = packet("purpose-coverage.json", "Shared flow paths and off-flow purpose nodes", obligations);
   const leads = plan.lenses.map((lens, index) => {
     const slice = { goal: map.goal, nodes: map.nodes.filter(node => lens.nodes.includes(node.id)),
       edges: map.edges.filter(edge => lens.nodes.includes(edge.from) || lens.nodes.includes(edge.to)) };
     return lane("lead", lens, "Lens lead: " + lens.id,
-      "Apply the approved assignment below verbatim. List fully inspected regions separately from support requests.\n\n# Approved assignment\n\n" + lens.prompt,
+      "Apply the lens assignment. Choose which shared critical flows matter to this lens and trace them end to end, including material alternative paths. Different lenses may ask different questions about the same flow. Review relevant off-flow nodes without inventing a critical flow: check purpose and reachability; flag a missing consequential path, or explain what remains unknown. In purpose_traces use exact task and node IDs. A checked trace needs inspected source anchors at every node and an explanation of the actual outcome (for a standalone node, what relies on it). Report partial work as unresolved. Record all cited lines in inspected_sources. List fully inspected regions separately from support requests.\n\n# Approved assignment\n\n" + lens.prompt,
       LeadSchema, [
         packet("lens-scope.json", "Lens assignment and purpose map slice", { ...lens, prompt: undefined, map: slice }),
+        flowPacket,
         packet("finding-contract.json", "Native finding schema and binding. Use assessment as the part ID. Copy issued schema_version, snapshot_id, question_id, revision_id and assignment_id. Use stable unique submission IDs; confirmed claims require source-confirmed observations with precise frozen code refs.", {
           question: bindings[index]!.question, assignment_id: bindings[index]!.assignment.assignment_id,
           submission_schema: purposeSubmissionJsonSchema(),
@@ -207,6 +215,9 @@ export async function preparePurposeAuditStep(opts: {
       const outcome = acceptPurposeSubmission(bindings[i]!, lead.submission, acceptedAt);
       if (outcome.kind !== "accepted") throw new Error("Lens " + plan.lenses[i]!.id + ": native answer was not accepted.");
       acceptedLeads[i] = outcome.record.submission;
+      validatePurposeTraces(obligations, lead.purpose_traces ?? [], outcome.record.submission.inspected_sources.map(source => ({
+        path: source.path, start_line: source.start_line!, end_line: source.end_line!,
+      })));
     }))), read(peer, PeerSchema),
   ]);
   const challenges = plan.lenses.flatMap((lens, index) => {
@@ -238,8 +249,24 @@ export async function preparePurposeAuditStep(opts: {
     })),
   }, { owner: "challenge:" + lens.id, regions: challengesRead[i]!.inspected }]);
   const preliminary = measurePurposeCoverage(sources, claimed);
+  const leadTraces = plan.lenses.map((lens, i) => ({ reviewer: lens.id, traces: leadResults[i]!.purpose_traces ?? [] }));
+  const missing = purposeTraceCoverage(obligations, leadTraces).filter(row => !row.checked_by.length);
+  const gapTasks = new Map<number, PurposeObligation[]>();
+  for (const gap of missing) {
+    const task = obligations.find(item => item.id === gap.id)!;
+    const i = nearestPurposeLens(task, plan.lenses);
+    const tasks = gapTasks.get(i) ?? [];
+    tasks.push(task);
+    gapTasks.set(i, tasks);
+  }
   const support = plan.lenses.flatMap((lens, i) => {
     const requests = [...leadResults[i]!.support_requests, ...challengesRead[i]!.followups];
+    const tasks = gapTasks.get(i) ?? [];
+    for (const task of tasks) requests.push({
+      question: "Complete or explicitly leave unresolved " + task.id + ": " + task.title,
+      why: "No lead submitted a complete trace of this " + task.kind + ".",
+      regions: task.nodes.flatMap(node => node.regions),
+    });
     const missed = lens.primary_regions.flatMap(owned => preliminary.uncovered.filter(region =>
       region.path === owned.path && region.start_line <= owned.end_line && region.end_line >= owned.start_line
     ).map(region => ({ path: owned.path, start_line: Math.max(owned.start_line, region.start_line),
@@ -254,16 +281,17 @@ export async function preparePurposeAuditStep(opts: {
       followupKey: purposeDigest(requests),
     });
     const spec = lane("lens_challenger", { lens, requests }, "Targeted follow-up: " + lens.id,
-      "Answer only the attached specific follow-up questions and coverage gaps. Report inspected regions and anything still unresolved. Do not retry the entire review. If you discover a concrete, previously unreported defect within the requests, put it in the optional native submission so another reviewer can verify it. Otherwise omit submission. Cite exact inspected source and use the supplied binding and assessment part.",
+      "Answer only attached requests. For issued purpose tasks return a purpose_traces receipt: checked needs source anchors at every node, otherwise explain the gap as unresolved. Cite only admitted source in inspected. If you discover a concrete previously unreported defect within requested regions, include the optional native submission, with literal part_id assessment and a matching answer outcome. Otherwise omit submission.",
       PurposeSupportResultSchema, [
-        packet("followups.json", "Reader requests and remaining coverage", { requests, assignment: binding.assignment }),
+        packet("followups.json", "Reader requests and remaining coverage", { requests, purpose_tasks: tasks, assignment: binding.assignment }),
         packet("prior-claims.json", "Already reported claims: don't re-nominate them", acceptedLeads[i]!.answer.findings.map(
           ({ finding_id, claim, consequence }) => ({ finding_id, claim, consequence }))),
       ], "followup:" + lens.id, true);
-    return [{ binding, spec }];
+    return [{ binding, spec, tasks }];
   });
-  const supportResults = await Promise.all(support.map(({ spec, binding }) => read(spec, PurposeSupportResultSchema, result => {
+  const supportResults = await Promise.all(support.map(({ spec, binding, tasks }) => read(spec, PurposeSupportResultSchema, result => {
     acceptPurposeSupport(binding, result, sources, acceptedAt);
+    validatePurposeTraces(tasks, result.purpose_traces ?? [], result.inspected);
   })));
   const outstanding = support.flatMap(({ spec }, i) => supportResults[i] ? [] : [spec]);
   if (outstanding.length) return emit("inspect named remaining gaps", outstanding);
@@ -289,7 +317,10 @@ export async function preparePurposeAuditStep(opts: {
   const inspected = measurePurposeCoverage(sources, [...claimed, ...supportResults.map((result, i) => ({
     owner: "followup:" + i, regions: result!.inspected,
   })), ...supportVerification.map((result, i) => ({ owner: "followup-verifier:" + i, regions: result!.inspected }))]);
-  const results = { leads: leadResults, challenges: challengesRead, followups: supportResults,
+  const traceCoverage = purposeTraceCoverage(obligations, [...leadTraces, ...support.map(({ binding }, i) => ({
+    reviewer: "follow-up:" + binding.lensId, traces: supportResults[i]!.purpose_traces ?? [],
+  }))]);
+  const results = { leads: leadResults, challenges: challengesRead, followups: supportResults, purpose_trace_coverage: traceCoverage,
     followup_verification: supportCandidates.map(({ binding, submission }, i) => ({
       lens_id: binding.lensId, submission_id: submission.submission_id, result: supportVerification[i],
     })),
@@ -343,7 +374,7 @@ export async function preparePurposeAuditStep(opts: {
       ...lane("synthesis", { snapshot, results: purposeDigest(results), priorDecisions, receipts }, "Independent audit synthesis",
         "Return one decision record, not a report draft. Read the compact index first. Open the original bound reviews and frozen code on demand. Use exact (answer_id, finding_id) references. Include each issued dispute exactly once or request a specific independent check before deciding. Leave unrelated claims alone; no need to list them again. The report is rendered from accepted decisions.",
         PurposeSynthesisSchema, [
-          packet("synthesis-index.json", "Claims, disputes, coverage, and original evidence paths", { ...compact.index, issuedDisputes }),
+          packet("synthesis-index.json", "Claims, disputes, coverage, and original evidence paths", { ...compact.index, issuedDisputes, purpose_trace_coverage: traceCoverage }),
           ...(receipts.length ? [packet("synthesis-checks.json", "Prior proposal and exact independent checks", { previous: priorDecisions.at(-1), receipts })] : []),
         ]),
       optionalContextPaths: [...compact.optionalContextPaths, ...checksPaths],
@@ -374,9 +405,17 @@ export async function preparePurposeAuditStep(opts: {
   const { findings, inspection: finalInspection } = projected;
   const report = auditReportPath(artifactsDir);
   const findingsPath = auditFindingsPath(artifactsDir);
+  const traceLines = (kind: "flow" | "module", label: string) => {
+    const items = traceCoverage.filter(row => row.kind === kind);
+    const gaps = items.filter(row => !row.checked_by.length);
+    return [label + ": " + (items.length - gaps.length) + "/" + items.length + " checked.",
+      ...gaps.map(row => "- Unresolved " + row.id + ": " + (row.unresolved.map(item => item.reason).join("; ") || "No complete source trace submitted.")), ""];
+  };
   const markdown = ["# Purpose audit", "",
     "Source coverage: " + finalInspection.covered_lines + "/" + finalInspection.total_lines + " inspected lines (" +
       finalInspection.covered_bytes + "/" + finalInspection.total_bytes + " normalized UTF-8 bytes).", "",
+    ...traceLines("flow", "Critical flow coverage"),
+    ...traceLines("module", "Off-flow purpose coverage"),
     renderPurposeSynthesis(final, findings, peerResult!.comparison, receipts),
   ].join("\n");
   const promoted = promotedAuditReportPath(artifactsDir);

@@ -22,6 +22,12 @@ export const PurposeMapSchema = z.strictObject({
     uncertainty: prose.optional(),
   })).min(2),
   edges: z.array(z.strictObject({ from: id, to: id, when: prose })).min(1),
+  critical_traces: z.array(z.strictObject({
+    flow_id: prose,
+    paths: z.array(z.array(id).min(2)),
+    additional_reason: prose.optional(),
+    uncertainty: prose.optional(),
+  })).optional(),
 });
 export type PurposeMap = z.infer<typeof PurposeMapSchema>;
 
