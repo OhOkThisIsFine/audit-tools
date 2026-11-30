@@ -59,6 +59,27 @@ There are no provider, model, routing, quota, context-window, worker-command, or
 headless-launch settings in audit-tools. Parallelism and concrete execution
 choices belong to the host runtime.
 
+## Purpose-led deep review
+
+A new deep audit uses the same evidence preparation and stop-or-continue
+checkpoint as other audits. One independent mapper traces the project's
+business purposes and their source regions. The tool renders the structured
+map as Mermaid. Unmapped source stays in the frozen inventory.
+
+A lens designer chooses or invents useful perspectives and authors their exact
+lead prompts. An independent reviewer challenges those prompts before dispatch.
+Primary review ownership must cover the frozen code by region without overlap;
+additional evidence reads may overlap. Authored prompt bytes and unique source
+bytes per lead inform sizing, not admission cutoffs. Each lead is followed by
+a fresh challenger, and a peer comparison runs alongside lead reviews.
+Targeted follow-ups can inspect remaining regions or specific open questions.
+
+The orchestrator routes bound artifacts and does not act as a reviewer.
+Final coverage distinguishes the plan from the union of reported inspected
+regions. The report gives those numbers alongside unresolved questions rather
+than treating complete assignment as proof of inspection. Existing
+question-based remediation consumes the native structured findings.
+
 ## Custom ordinary review lenses
 
 At scope confirmation, tell the host which question to investigate, where to
@@ -186,14 +207,14 @@ them to hide disagreements.
 A completed audit keeps `.audit-tools/audit/`: the next `next-step` rolls it
 over, keeping the derived work (so only what changed is reviewed again) and the
 session intent file below, and deleting everything that belonged to the finished
-run — the analyzer policy file below included, so each audit asks its analyzer
+run â€” the analyzer policy file below included, so each audit asks its analyzer
 questions again.
 
 `audit-code cleanup` removes `.audit-tools/audit/` only when nothing in the
 directory is still owed to the host: the persisted run is `not_started`, or it
 is `complete` and every artifact promotion archives is already one level up.
 Active or blocked runs are refused, and so is a complete run whose report is not
-fully promoted — that directory holds the only copy. All three refusals are
+fully promoted â€” that directory holds the only copy. All three refusals are
 waived by `--force`. A directory with no `audit_state.json`
 marker is refused whether or not `--force` is supplied: `--force` waives the
 evidence about a run's STATUS, never the evidence about its IDENTITY, and the
