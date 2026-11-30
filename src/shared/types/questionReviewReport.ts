@@ -34,6 +34,10 @@ export const ReviewFindingConsolidationSchema = z.strictObject({
   sources: z.array(z.strictObject({ answer_id: id, finding_id: id })).min(2),
 });
 export type ReviewFindingConsolidation = z.infer<typeof ReviewFindingConsolidationSchema>;
+const FindingHoldSchema = z.strictObject({
+  answer_id: id, finding_id: id, disposition: z.enum(["rejected", "unresolved"]), reason: id,
+});
+export type ReviewFindingHold = z.infer<typeof FindingHoldSchema>;
 
 export const QuestionReviewReportSchema = z.strictObject({
   schema_version: z.literal(REVIEW_QUESTION_CONTRACT_VERSION),
@@ -79,6 +83,7 @@ export const QuestionReviewReportSchema = z.strictObject({
     actionable: z.boolean(),
   })),
   consolidations: z.array(ReviewFindingConsolidationSchema),
+  finding_holds: z.array(FindingHoldSchema).optional(),
   accepted: z.array(ReviewAcceptedAnswerSchema),
   adjudications: z.array(ReviewAdjudicationSchema),
   reopens: z.array(ReviewReopenEventSchema).optional(),
@@ -167,6 +172,10 @@ export const QuestionAuditFindingsReportSchema = z.intersection(
   const byId = new Map(findings.map((finding) => [finding.canonical_finding_id, finding]));
   const actionable = findings.filter((finding) => finding.actionable);
   const { accepted, questions, consolidations } = report.question_review;
+  const holds = report.question_review.finding_holds ?? [];
+  const held = new Set(holds.map(hold => questionClaimKey(hold.answer_id, hold.finding_id)));
+  const historicalKeys = new Set(accepted.flatMap(({ submission }) =>
+    submission.answer.findings.map(claim => questionClaimKey(submission.submission_id, claim.finding_id))));
   const evidence = new Map(report.question_review.evidence.map(item => [item.evidence_id, item]));
   const questionsById = new Map(questions.map(question => [question.question_id, question]));
   const acceptedClaims = new Set(accepted.flatMap(({ submission }) =>
@@ -179,6 +188,7 @@ export const QuestionAuditFindingsReportSchema = z.intersection(
         question.conflicts.length || !question.accepted_answer_ids.includes(submission.submission_id)) return [];
     const findingCounts = countBy(submission.answer.findings, claim => claim.finding_id);
     return submission.answer.findings.flatMap(claim =>
+      !held.has(questionClaimKey(submission.submission_id, claim.finding_id)) &&
       claim.kind === "confirmed_defect" && claim.question_id === submission.question_id &&
       claim.revision_id === submission.revision_id && claim.source_refs.length > 0 &&
       findingCounts[claim.finding_id] === 1 &&
@@ -204,6 +214,12 @@ export const QuestionAuditFindingsReportSchema = z.intersection(
   const issue = (message: string) => ctx.addIssue({
     code: z.ZodIssueCode.custom, path: ["question_review", "findings"], message,
   });
+  if (held.size !== holds.length || [...held].some(key => !historicalKeys.has(key))) {
+    issue("finding holds must name distinct accepted claims");
+  }
+  if (holds.some(hold => hold.disposition === "unresolved") && report.question_review.completion === "complete") {
+    issue("unresolved finding holds require incomplete review status");
+  }
   const dispositions = report.question_review.signal_dispositions;
   if (dispositions && (new Set(dispositions.map(row => row.signal_id)).size !== dispositions.length ||
       dispositions.some(row => row.question_id !== undefined && !questionsById.has(row.question_id)))) {

@@ -1,6 +1,6 @@
 // sites-pinned: tests/audit/next-step-helpers.test.ts, tests/audit/charter-emit-order.test.ts, tests/audit/executor-registry-sync.test.ts, tests/audit/pipeline-integration.test.ts, tests/audit/audit-frontier.test.ts, tests/audit/priority-chain-invariants.test.ts
 import { systemicChallengeEnded } from "../types/systemicChallenge.js";
-import { resolveDesignReviewBinding } from "../../shared/types/intentCheckpoint.js";
+import { IntentCheckpointSchema, resolveDesignReviewBinding } from "../../shared/types/intentCheckpoint.js";
 import { AUDIT_REPORT_FILENAME } from "../io/artifacts.js";
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type {
@@ -12,7 +12,7 @@ import type {
 import { computeStaleArtifacts } from "./staleness.js";
 import { deriveIntentEquivalenceStatus } from "./intentEquivalenceExecutor.js";
 import { questionLensSelectionIssue } from "./lensSelection.js";
-// sites-pinned: tests/audit/runtime-validation-source.test.ts
+// sites-pinned: tests/review-evidence.test.mjs
 import {
   unresolvedConstraintClauses,
 } from "./intentInterpreter.js";
@@ -233,13 +233,12 @@ export function deriveAuditState(
   // the blocking `confirm_intent` step re-fires — the directive is never
   // silently dropped at planning time (the single shared interpreter is the
   // encodability authority; see intentInterpreter.unresolvedConstraintClauses).
-  const intentCheckpointBase = staleOrSatisfied(
-    staleArtifacts,
-    ["intent_checkpoint.json"],
-    has(bundle.intent_checkpoint),
-  );
+  // The checkpoint is a host input, not a generated artifact. A valid overwrite
+  // is the input to the equivalence gate below; requiring its old content hash
+  // here would keep asking for the confirmation that was just supplied.
+  const intentCheckpointBase = IntentCheckpointSchema.safeParse(bundle.intent_checkpoint).success;
   const unresolvedClauses =
-    intentCheckpointBase === "satisfied"
+    intentCheckpointBase
       ? unresolvedConstraintClauses(bundle.intent_checkpoint)
       : [];
   const reviewBinding = resolveDesignReviewBinding(bundle.intent_checkpoint);
@@ -248,7 +247,7 @@ export function deriveAuditState(
   obligations.push(
     obligation(
       "intent_checkpoint_current",
-      unresolvedClauses.length > 0 || needsReviewConfirmation ? "missing" : intentCheckpointBase,
+      !intentCheckpointBase || unresolvedClauses.length > 0 || needsReviewConfirmation ? "missing" : "satisfied",
       unresolvedClauses.length > 0
         ? `${unresolvedClauses.length} free_form_intent clause(s) could not be encoded as planning signals and need a host answer in constraint_clauses before planning proceeds.`
         : lensIssue ?? (reviewBinding.kind === "unbound" ? `Confirm design-review choices again: ${reviewBinding.reason}` : undefined),
@@ -261,7 +260,7 @@ export function deriveAuditState(
   // derives `stale` (changed-resolve arm), and structured/prose deltas derive
   // `missing` with the arm named so the drain's reason line says why.
   const equivalenceStatus =
-    intentCheckpointBase === "satisfied" && unresolvedClauses.length === 0 && !needsReviewConfirmation
+    intentCheckpointBase && unresolvedClauses.length === 0 && !needsReviewConfirmation
       ? deriveIntentEquivalenceStatus(bundle)
       : ({ kind: "satisfied" } as const);
   obligations.push(

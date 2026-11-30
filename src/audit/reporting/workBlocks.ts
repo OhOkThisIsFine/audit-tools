@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/work-blocks.test.ts
+// sites-pinned: tests/purpose-report.test.mjs
 import type { Finding, UnitManifest } from "../types.js";
 import type {
   CriticalFlowManifest,
@@ -27,10 +27,52 @@ export type { WorkBlock } from "audit-tools/shared";
 
 export interface WorkBlockPartitionInput {
   findings: Finding[];
+  sharedCauseFindingIds?: readonly (readonly string[])[];
   unitManifest?: UnitManifest;
   graphBundle?: GraphBundle;
   criticalFlows?: CriticalFlowManifest;
   sizeIndex?: Readonly<Record<string, number>>;
+}
+
+function joinSharedCauseComponents(
+  components: string[][],
+  groups: readonly (readonly string[])[],
+): string[][] {
+  if (!groups.length) return components;
+  const componentByFinding = new Map(components.flatMap((ids, i) => ids.map(id => [id, i] as const)));
+  const parents = components.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parents[i] !== i) {
+      parents[i] = parents[parents[i]!]!;
+      i = parents[i]!;
+    }
+    return i;
+  };
+  const grouped = new Set<string>();
+  for (const ids of groups) {
+    if (ids.length < 2) throw new Error("A shared-cause group requires at least two distinct findings.");
+    const members = ids.map(id => {
+      const component = componentByFinding.get(id);
+      if (component === undefined || grouped.has(id)) {
+        throw new Error("Unknown, duplicate, or overlapping shared-cause finding: " + id);
+      }
+      grouped.add(id);
+      return component;
+    });
+    for (const member of members.slice(1)) {
+      const first = find(members[0]!);
+      const next = find(member);
+      parents[Math.max(first, next)] = Math.min(first, next);
+    }
+  }
+  const joined = new Map<number, string[]>();
+  for (const [i, ids] of components.entries()) {
+    const leader = find(i);
+    const current = joined.get(leader);
+    if (current) current.push(...ids);
+    else joined.set(leader, [...ids]);
+  }
+  return [...joined.values()].map(uniqueSorted);
 }
 
 export interface WorkBlockPartition {
@@ -203,6 +245,9 @@ export function buildWorkBlockPartition(
     },
     FINDINGS_DRAW_COHERENCE_POLICY,
   );
+  // A reviewed common cause can cross the default file/lens boundary without
+  // changing which canonical findings belong to the report.
+  coherenceTrace.components = joinSharedCauseComponents(coherenceTrace.components, params.sharedCauseFindingIds ?? []);
   const findingById = new Map(
     params.findings.map((finding) => [finding.id, finding]),
   );

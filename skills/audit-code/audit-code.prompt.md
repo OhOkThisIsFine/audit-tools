@@ -36,7 +36,12 @@ The command prints a JSON step record. Read the prompt file at its
 `prompt_path`, then follow only that prompt. Do not inspect workload, result,
 schema, or state files unless the current prompt directs you to them.
 
-When the prompt emits bound questions, answer the issued assignments in separate
+For a purpose review step, pass the named prompt files and result destinations to
+fresh independent agents without reading or rewriting their prompt contents.
+Report a genuine lack of independent review capacity rather than performing the
+review yourself.
+
+When another step emits bound questions, answer the issued assignments in separate
 contexts when the host can, else yourself, as the prompt directs. Follow the
 current prompt's submission instructions (the bound submit command or tool, or a
 result path when explicitly given). Do not substitute an old per-file result or

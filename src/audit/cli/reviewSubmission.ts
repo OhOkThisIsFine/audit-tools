@@ -1,10 +1,11 @@
+// sites-pinned: tests/purpose-workflow.test.mjs
 import type { ArtifactBundle } from "../io/artifacts.js";
 import { designReviewInputRevision } from "../orchestrator/designReviewProjection.js";
 import { charterExtractionInputRevision } from "../orchestrator/charterPackets.js";
 import { charterFidelityInputRevision } from "../orchestrator/charterFidelityPacket.js";
 import { charterComparisonInputRevision } from "./charterComparisonPrompt.js";
 import { systemicReviewInputRevision } from "../orchestrator/systemicChallengeExecutor.js";
-// sites-pinned: tests/audit/review-submission.test.ts
+// sites-pinned: tests/purpose-workflow.test.mjs
 import { readAuditReviewBinding } from "./auditReviewBindings.js";
 import { z } from "zod";
 import { readJsonFile } from "../../shared/io/json.js";
@@ -17,7 +18,7 @@ export type CurrentReviewInputRevision = string | (() => string | Promise<string
 
 /** These are semantic reviews whose author must not also be their reviewer. */
 export function auditLaneReviewRequirement(lane: string): ReviewRequirement {
-  return lane === GATE_LANES.design_review_contract || lane === GATE_LANES.design_review_conceptual || lane === GATE_LANES.charter_comparison || lane === GATE_LANES.charter_fidelity || charterKindForLane(lane) !== undefined || lane.startsWith(CONCEPTUAL_PERSPECTIVE_LANE_PREFIX) || lane.startsWith(SYSTEMIC_CHALLENGE_LANE_PREFIX)
+  return lane.startsWith("purpose_") || lane === GATE_LANES.design_review_contract || lane === GATE_LANES.design_review_conceptual || lane === GATE_LANES.charter_comparison || lane === GATE_LANES.charter_fidelity || charterKindForLane(lane) !== undefined || lane.startsWith(CONCEPTUAL_PERSPECTIVE_LANE_PREFIX) || lane.startsWith(SYSTEMIC_CHALLENGE_LANE_PREFIX)
     ? "independent" : "ordinary";
 }
 

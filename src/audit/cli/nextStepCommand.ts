@@ -1,3 +1,4 @@
+import { preparePurposeAuditStep } from "./purposeAuditStep.js";
 import { analyzerCalibrationRequest, currentAnalyzerCalibration, readAnalyzerCoverageGaps } from "../orchestrator/analyzerCalibration.js";
 import { hashContent } from "../../shared/hash.js";
 import { charterComparisonInputRevision } from "./charterComparisonPrompt.js";
@@ -470,6 +471,16 @@ async function cmdNextStepBody(
   const conflict = degradedDepthConflict(preflight.scope, result.bundle.intent_checkpoint);
   if (conflict) {
     await NEXT_STEP_EMISSION.emitPlan(blockedStepPlan(operatorHandoffBlock(root, artifactsDir, conflict)));
+    return;
+  }
+
+  if (result.kind === "charter_extraction" && !result.bundle.charter_register) {
+    const sinceFlag = getFlag(argv, "--since");
+    const activeSince = sinceFlag === undefined ? undefined : await lookupRunSince(artifactsDir, sinceFlag);
+    await NEXT_STEP_EMISSION.emitPlan(currentStepPlan(await preparePurposeAuditStep({
+      root, sourceRoot: result.sourceRoot, artifactsDir, bundle: result.bundle,
+      ...(activeSince === undefined ? {} : { since: activeSince }),
+    })));
     return;
   }
 

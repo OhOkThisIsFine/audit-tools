@@ -419,7 +419,7 @@ export const FINALIZATION_CYCLE_TOLERANCE = 16;
  * Development reflection belongs to the repository's sprint closeout, not the
  * target repository's audit completion contract.
  */
-async function promoteCompletedReport(
+export async function promoteCompletedReport(
   root: string, artifactsDir: string, assertTreeOwnership: AssertLockOwnership,
 ): Promise<string> {
   const inPlacePath = auditReportPath(artifactsDir);

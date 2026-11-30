@@ -1017,6 +1017,18 @@ export async function hasWorkingQuestionReportMarker(artifactsDir: string): Prom
 
 // null denotes a legacy run without any question markers; undefined means a v2 mismatch.
 export async function expectedQuestionMarkdown(artifactsDir: string): Promise<string | null | undefined> {
+  const purpose = await readOptionalJsonFile<{ version: number; markdown_hash: string; findings_hash: string; snapshot: string }>(
+    join(artifactsDir, "purpose-completion.json"));
+  if (purpose !== undefined) {
+    const [markdown, findings] = await Promise.all([
+      readOptionalTextFile(auditReportPath(artifactsDir)),
+      readOptionalReportBytes(auditFindingsPath(artifactsDir)),
+    ]);
+    if (!markdown || !findings || purpose.version !== 1 ||
+        hashContent(markdown) !== purpose.markdown_hash || hashContent(findings) !== purpose.findings_hash) return undefined;
+    const parsed = QuestionAuditFindingsReportSchema.safeParse(JSON.parse(findings.toString("utf8")));
+    return parsed.success && parsed.data.question_review.snapshot_id === purpose.snapshot ? markdown : undefined;
+  }
   const unparsed = await readOptionalJsonFile<unknown>(join(artifactsDir, ARTIFACT_DEFINITIONS.review_plan.fileName));
   if (unparsed === undefined) {
     const questionRun = await readQuestionReviewRunId(artifactsDir, { includeEnded: true }) ||

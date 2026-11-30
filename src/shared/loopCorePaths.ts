@@ -75,6 +75,7 @@ export const LOOP_CORE_PATTERNS: readonly string[] = [
   "src/audit/cli/laneValidators.ts",
   "src/audit/cli/nextStepCommand.ts",
   "src/audit/cli/nextStepHelpers.ts",
+  "src/audit/cli/purposeAuditStep.ts",
   "src/audit/cli/prompts.ts",
   "src/audit/cli/questionReviewCycle.ts",
   "src/audit/cli/questionWorkloadBindings.ts",

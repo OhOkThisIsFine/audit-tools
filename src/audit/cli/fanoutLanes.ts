@@ -102,6 +102,8 @@ export interface FanoutLaneSpec {
   riskScore: number;
   /** Complete artifact/packet files read in addition to the prompt. */
   contextPaths?: readonly string[];
+  /** Readable, fingerprint-bound evidence the reviewer fetches only as needed. */
+  optionalContextPaths?: readonly string[];
   /**
    * Files the TOOL generates for this lane. Each is written read-only under
    * `<lane-assets>/context/<sha256 of its text>/<filename>`, so a changed text
@@ -355,8 +357,12 @@ export async function materializeFanoutLanes(params: {
       }
       generatedContextPaths.push(path);
     }
+    const requiredContextPaths = new Set([...(spec.contextPaths ?? []), ...generatedContextPaths]);
+    if (spec.optionalContextPaths?.length && requirement === "ordinary") {
+      throw new Error(`Lane '${spec.id}' carries optional evidence but no review binding to bind it into.`);
+    }
     const contextInputs = await Promise.all(
-      uniqueSorted([...(spec.contextPaths ?? []), ...generatedContextPaths]).map(describeInput),
+      uniqueSorted([...requiredContextPaths, ...(spec.optionalContextPaths ?? [])]).map(describeInput),
     );
     const inputBindingText = requirement === "ordinary" || contextInputs.length === 0 ? "" : `\n\n## Bound input fingerprints\n${contextInputs.map(input => `${input.path}: ${input.sha256}`).join("\n")}`;
     const revisionText = spec.semanticInputRevision === undefined ? "" : `\n\nReview input revision: ${spec.semanticInputRevision}`;
@@ -385,7 +391,8 @@ export async function materializeFanoutLanes(params: {
     if (requirement !== "ordinary" || !resultExists || !(await fileExists(promptPath))) {
       await writeTextFile(promptPath, promptText);
     }
-    const contextBytes = contextInputs.reduce((sum, input) => sum + input.bytes, 0);
+    const contextBytes = contextInputs.reduce((sum, input) =>
+      sum + (requiredContextPaths.has(input.path) ? input.bytes : 0), 0);
     lanes.push({
       id: spec.id,
       label: spec.label,
@@ -453,7 +460,7 @@ export async function materializeFanoutLanes(params: {
     artifactPaths,
     // Grant the frozen root only if a pending lane reads source. Packet-only lanes
     // receive just their prompt and materialized evidence.
-    readPaths: [...new Set([...pendingLanes.map((lane) => lane.promptPath), ...params.lanes.flatMap(spec => spec.contextPaths ?? []), ...lanes.flatMap(lane => lane.generatedContextPaths), ...(pendingLanes.some(lane => usesFrozenSource(lane.id)) ? [params.sourceRoot] : [])])],
+    readPaths: [...new Set([...pendingLanes.map((lane) => lane.promptPath), ...params.lanes.flatMap(spec => [...(spec.contextPaths ?? []), ...(spec.optionalContextPaths ?? [])]), ...lanes.flatMap(lane => lane.generatedContextPaths), ...(pendingLanes.some(lane => usesFrozenSource(lane.id)) ? [params.sourceRoot] : [])])],
     writePaths: pendingLanes.map((lane) => lane.resultPath),
     shortfall,
   };

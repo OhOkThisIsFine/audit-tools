@@ -1,4 +1,5 @@
 // sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: tests/audit-smoke.test.mjs
 import { z } from "zod";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,6 +26,7 @@ export const StepKindSchema = z.enum([
   "design_review_contract",
   "design_review_conceptual",
   "charter_extraction",
+  "purpose_review",
   "charter_comparison",
   "charter_fidelity",
   "charter_clarification",

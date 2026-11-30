@@ -1,0 +1,132 @@
+// sites-pinned: tests/purpose-coverage.test.mjs, tests/purpose-workflow.test.mjs
+import { z } from "zod";
+import { hashContent } from "../../shared/hash.js";
+import { stableStringify } from "../../shared/stableStringify.js";
+import { measurePurposeCoverage, type SourceInventory } from "./purposeCoverage.js";
+
+const id = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/);
+const prose = z.string().trim().min(1);
+const region = z.strictObject({
+  path: z.string().min(1),
+  start_line: z.number().int().positive(),
+  end_line: z.number().int().positive(),
+});
+
+export const PurposeMapSchema = z.strictObject({
+  goal: prose,
+  nodes: z.array(z.strictObject({
+    id,
+    kind: z.enum(["start", "step", "decision", "outcome"]),
+    purpose: prose,
+    regions: z.array(region),
+    uncertainty: prose.optional(),
+  })).min(2),
+  edges: z.array(z.strictObject({ from: id, to: id, when: prose })).min(1),
+});
+export type PurposeMap = z.infer<typeof PurposeMapSchema>;
+
+export const PurposePlanSchema = z.strictObject({
+  lenses: z.array(z.strictObject({
+    id,
+    purpose: prose,
+    distinct_contribution: prose,
+    nodes: z.array(id),
+    primary_regions: z.array(region),
+    inspect_regions: z.array(region),
+    // The exact semantic text reviewed by the plan challenger.
+    prompt: z.string().min(1).refine(value => value.trim().length > 0, "Prompt must not be blank"),
+  })).min(1),
+});
+export type PurposePlan = z.infer<typeof PurposePlanSchema>;
+
+export const PurposePlanChallengeSchema = z.strictObject({
+  plan_digest: z.string().regex(/^[0-9a-f]{64}$/),
+  verdict: z.enum(["accept", "revise"]),
+  issues: z.array(prose),
+}).refine(value => (value.verdict === "accept") === (value.issues.length === 0),
+  "Acceptance must have no unresolved objections; revision must name them.");
+
+export function purposeDigest(value: unknown): string {
+  return hashContent(stableStringify(value));
+}
+
+function distinct(ids: readonly string[], subject: string): Set<string> {
+  const set = new Set(ids);
+  if (set.size !== ids.length) throw new Error("Duplicate " + subject);
+  return set;
+}
+
+export function inspectPurposeMap(map: PurposeMap, sources: SourceInventory) {
+  const ids = distinct(map.nodes.map(node => node.id), "purpose node ID");
+  const starts = map.nodes.filter(node => node.kind === "start");
+  const outcomes = map.nodes.filter(node => node.kind === "outcome");
+  if (!starts.length || !outcomes.length) throw new Error("A purpose map needs a start and an outcome.");
+  for (const edge of map.edges) {
+    if (!ids.has(edge.from) || !ids.has(edge.to)) throw new Error("Purpose edge refers to an unknown node.");
+  }
+  const flood = (seeds: string[], reverse: boolean) => {
+    const seen = new Set(seeds);
+    const queue = [...seeds];
+    const edges = new Map<string, string[]>();
+    for (const edge of map.edges) {
+      const [from, to] = reverse ? [edge.to, edge.from] : [edge.from, edge.to];
+      const next = edges.get(from) ?? [];
+      next.push(to);
+      edges.set(from, next);
+    }
+    for (const current of queue) for (const next of edges.get(current) ?? []) {
+      if (!seen.has(next)) { seen.add(next); queue.push(next); }
+    }
+    return seen;
+  };
+  const reachable = flood(starts.map(node => node.id), false);
+  const leadsToOutcome = flood(outcomes.map(node => node.id), true);
+  if (!outcomes.some(node => reachable.has(node.id))) throw new Error("No modeled start reaches an outcome.");
+  for (const node of map.nodes) {
+    if (!(reachable.has(node.id) && leadsToOutcome.has(node.id)) && !node.uncertainty) {
+      throw new Error("Purpose node " + node.id + " needs a path from a start to an outcome, or explicit uncertainty.");
+    }
+  }
+  // Overlap is fine in the semantic map; a different invariant applies to primary review ownership.
+  return measurePurposeCoverage(sources, [{ owner: "map", regions: map.nodes.flatMap(node => node.regions) }]);
+}
+
+export function purposeMermaid(map: PurposeMap): string {
+  // Escapes for Mermaid quoted labels, not HTML. Use generated IDs so a
+  // semantic id cannot become a Mermaid keyword or inject diagram directives.
+  const label = (value: string) => value.replace(/[&#"<>|\x00-\x1f]/gu, char => "#" + char.charCodeAt(0) + ";");
+  const ids = new Map(map.nodes.map((node, index) => [node.id, "n" + index]));
+  return ["flowchart LR",
+    ...map.nodes.map(node => {
+      const name = ids.get(node.id);
+      const description = '"' + label(node.purpose) + '"';
+      if (node.kind === "decision") return "  " + name + "{" + description + "}";
+      if (node.kind === "start" || node.kind === "outcome") return "  " + name + "([" + description + "])";
+      return "  " + name + "[" + description + "]";
+    }),
+    ...map.edges.map(edge => "  " + ids.get(edge.from) + ' -->|"' + label(edge.when) + '"| ' + ids.get(edge.to)),
+    "",
+  ].join("\n");
+}
+
+export function inspectPurposePlan(plan: PurposePlan, map: PurposeMap, sources: SourceInventory) {
+  distinct(plan.lenses.map(lens => lens.id), "lens ID");
+  const nodes = new Set(map.nodes.map(node => node.id));
+  for (const lens of plan.lenses) {
+    for (const node of lens.nodes) if (!nodes.has(node)) throw new Error("Lens " + lens.id + " references unknown node " + node);
+  }
+  const ownership = measurePurposeCoverage(sources, plan.lenses.map(lens => ({
+    owner: lens.id, regions: lens.primary_regions,
+  })));
+  const expected = measurePurposeCoverage(sources, plan.lenses.map(lens => ({
+    owner: lens.id, regions: [...lens.primary_regions, ...lens.inspect_regions],
+  })));
+  return {
+    plan_digest: purposeDigest(plan),
+    ownership,
+    leads: plan.lenses.map(lens => ({
+      id: lens.id, authored_prompt_bytes: Buffer.byteLength(lens.prompt),
+      expected_source_bytes: expected.owner_bytes[lens.id] ?? 0,
+    })),
+  };
+}

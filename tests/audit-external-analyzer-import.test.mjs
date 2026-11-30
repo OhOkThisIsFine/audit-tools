@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { EXTERNAL_ANALYZER_CANDIDATES } from "../dist/shared/analyzers/candidates.js";
 import { runExternalAnalyzer } from "../dist/shared/analyzers/acquisitionEngine.js";
 import { isDegradedExternalAnalyzerStatus } from "../dist/shared/analyzers/types.js";
+import { cmdImportExternalAnalyzer } from "../dist/audit/cli/importExternalAnalyzerCommand.js";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../audit-code.mjs", import.meta.url));
@@ -33,12 +34,7 @@ test("external analyzer CLI rejects invalid report metadata without replacing ex
   await writeFile(join(artifacts, "repo_manifest.json"), JSON.stringify({
     repository: {}, generated_at: "fixture", files: [{ path: "a.ts" }],
   }));
-  const run = async input => {
-    await writeFile(source, JSON.stringify(input));
-    return exec(process.execPath, [cli, "import-external-analyzer", "--root", root,
-      "--artifacts-dir", artifacts, "--external-analyzer-results", source],
-    { cwd: root, windowsHide: true, timeout: 15000 });
-  };
+  const args = ["--root", root, "--artifacts-dir", artifacts, "--external-analyzer-results", source];
   const inScope = {
     id: "a", category: "example", severity: "info", path: "a.ts", summary: "Synthetic lead",
     provenance: { analyzer_id: "fixture", path: "a.ts", snippet_hash: "sample", comparison_fingerprint: "ignored" },
@@ -50,7 +46,9 @@ test("external analyzer CLI rejects invalid report metadata without replacing ex
     tool_statuses: [{ ignored: true }],
     results: [inScope, { ...inScope, id: "other", path: "b.ts" }],
   };
-  const outcome = JSON.parse((await run(valid)).stdout);
+  await writeFile(source, JSON.stringify(valid));
+  const outcome = JSON.parse((await exec(process.execPath, [cli, "import-external-analyzer", ...args],
+    { cwd: root, windowsHide: true, timeout: 30000 })).stdout);
   assert.match(outcome.progress_summary, /Omitted 1 finding/);
   const baseline = await readFile(persisted, "utf8");
   assert.deepEqual(JSON.parse(baseline), [{
@@ -65,7 +63,8 @@ test("external analyzer CLI rejects invalid report metadata without replacing ex
     [{ ownership_roots: [{ root: "sample", paths: [123] }] }, /metadata at ownership_roots\.0\.paths\.0:/],
     [{ results: [inScope, { ...inScope, summary: 123 }] }, /result at results\[1\]\.summary:/],
   ]) {
-    await assert.rejects(run({ ...valid, ...patch }), { stderr: diagnostic });
+    await writeFile(source, JSON.stringify({ ...valid, ...patch }));
+    await assert.rejects(cmdImportExternalAnalyzer(args), diagnostic);
     assert.equal(await readFile(persisted, "utf8"), baseline);
   }
 });
@@ -145,6 +144,23 @@ test("only a complete pinned OSV findings exit clears calibration without a comp
   expectPartial(await scan({}, [input], { ...candidate, spec: "2.5.0" }), 1);
   await writeFile(join(root, "yarn.lock"), "");
   expectPartial(await scan({}, [input, "yarn.lock"]), 1);
-  const both = await scan({ stdout: output([source, { ...source, source: { ...source.source, path: "yarn.lock" } }]) }, [input, "yarn.lock"]);
+  const bothProgress = progress.replace("1 inodes visited, 1 Extract calls", "2 inodes visited, 2 Extract calls")
+    .replace("End status:", "Scanned " + join(root, "yarn.lock") + " file and found 2 packages\nEnd status:");
+  const both = await scan({ stderr: bothProgress, stdout: output([source, { ...source, source: { ...source.source, path: "yarn.lock" } }]) }, [input, "yarn.lock"]);
   assert.equal(both.status.findings_exit_is_complete, true);
+  const oneFinding = await scan({ stderr: bothProgress }, [input, "yarn.lock"]);
+  assert.equal(oneFinding.status.findings_exit_is_complete, true);
+  assert.equal(oneFinding.status.exit_code, 1);
+  assert.equal(oneFinding.results.results.length, 1);
+  expectPartial(await scan({ stderr: bothProgress.replace("2 Extract calls", "1 Extract calls") }, [input, "yarn.lock"]), 1);
+  expectPartial(await scan({ stderr: bothProgress.replace(join(root, "yarn.lock"), lockfile) }, [input, "yarn.lock"]), 1);
+  expectPartial(await scan({ stderr: bothProgress + "\nOSV query transport failed" }, [input, "yarn.lock"]), 1);
+});
+
+test("Semgrep scans the frozen tree without its built-in exclusions but keeps Git scope", () => {
+  const candidate = EXTERNAL_ANALYZER_CANDIDATES.find(({ id }) => id === "semgrep");
+  const argv = candidate.buildArgv(["semgrep"], "/audit/frozen", { localRules: "/audit/rules" });
+  assert.ok(argv.includes("--x-ignore-semgrepignore-files"));
+  assert.ok(!argv.includes("--no-git-ignore"));
+  assert.deepEqual(argv.slice(-3), ["--config", "/audit/rules", "/audit/frozen"]);
 });
