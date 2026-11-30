@@ -1,10 +1,11 @@
+// sites-pinned: tests/purpose-workflow.test.mjs
 import type { ArtifactBundle } from "../io/artifacts.js";
 import { designReviewInputRevision } from "../orchestrator/designReviewProjection.js";
 import { charterExtractionInputRevision } from "../orchestrator/charterPackets.js";
 import { charterFidelityInputRevision } from "../orchestrator/charterFidelityPacket.js";
 import { charterComparisonInputRevision } from "./charterComparisonPrompt.js";
 import { systemicReviewInputRevision } from "../orchestrator/systemicChallengeExecutor.js";
-// sites-pinned: tests/audit/review-submission.test.ts
+// sites-pinned: tests/purpose-workflow.test.mjs
 import { readAuditReviewBinding } from "./auditReviewBindings.js";
 import { z } from "zod";
 import { readJsonFile } from "../../shared/io/json.js";

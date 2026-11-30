@@ -1,3 +1,4 @@
+// sites-pinned: tests/purpose-workflow.test.mjs
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -105,12 +106,12 @@ export async function preparePurposeAuditStep(opts: {
       fileCount: paths.length, ...SEMANTIC_REVIEW_DEMAND,
     };
   }
-  const read = async <T>(spec: FanoutLaneSpec, schema: z.ZodType<T>, validate?: (result: T) => void): Promise<T | undefined> => {
+  const read = async <T>(spec: FanoutLaneSpec, schema: z.ZodType<T>, validate?: (result: T) => void | Promise<void>): Promise<T | undefined> => {
     const path = laneSubmissionPath(artifactsDir, spec.id);
     try {
       if (await readOptionalJsonFile(path) === undefined) return undefined;
       const result = schema.parse(await readAuditReviewSubmission(path, artifactsDir, spec.id, spec.semanticInputRevision));
-      validate?.(result);
+      await validate?.(result);
       return result;
     } catch (error) {
       if (error instanceof ReviewUnavailableError) throw error;
@@ -183,7 +184,6 @@ export async function preparePurposeAuditStep(opts: {
     plan = revised;
   }
 
-  const planAsset = packet("accepted-lens-plan.json", "Accepted scope, lenses, and exact authored prompts", { plan, ...sizing });
   const bindings = plan.lenses.map(lens => makePurposeReportBinding({ snapshotId: snapshot, lens, sources }));
   const leads = plan.lenses.map((lens, index) => {
     const slice = { goal: map.goal, nodes: map.nodes.filter(node => lens.nodes.includes(node.id)),
@@ -200,16 +200,15 @@ export async function preparePurposeAuditStep(opts: {
   });
   const peer = lane("peer", map, "Independent peer comparison",
     "Return a cited comparison with specific costs, benefits, and limits. This work runs alongside lens review and does not substitute for source coverage.", PeerSchema, [mapAsset]);
-  const [leadResults, peerResult] = await Promise.all([
-    Promise.all(leads.map(spec => read(spec, LeadSchema))), read(peer, PeerSchema),
-  ]);
   const acceptedAt = new Date().toISOString();
-  const acceptedLeads = leadResults.map((lead, i) => {
-    if (!lead) return undefined;
-    const outcome = acceptPurposeSubmission(bindings[i]!, lead.submission, acceptedAt);
-    if (outcome.kind !== "accepted") throw new Error("Lens " + plan.lenses[i]!.id + ": native answer was not accepted.");
-    return outcome.record.submission;
-  });
+  const acceptedLeads: Array<ReturnType<typeof acceptPurposeSubmission>["record"]["submission"] | undefined> = [];
+  const [leadResults, peerResult] = await Promise.all([
+    Promise.all(leads.map((spec, i) => read(spec, LeadSchema, lead => {
+      const outcome = acceptPurposeSubmission(bindings[i]!, lead.submission, acceptedAt);
+      if (outcome.kind !== "accepted") throw new Error("Lens " + plan.lenses[i]!.id + ": native answer was not accepted.");
+      acceptedLeads[i] = outcome.record.submission;
+    }))), read(peer, PeerSchema),
+  ]);
   const challenges = plan.lenses.flatMap((lens, index) => {
     const lead = leadResults[index];
     const claimIds = acceptedLeads[index]?.answer.findings.map(finding => finding.finding_id);
@@ -321,9 +320,24 @@ export async function preparePurposeAuditStep(opts: {
   const checksPaths: string[] = [];
   const synthesisRevisions: string[] = [];
   let final: z.infer<typeof PurposeSynthesisSchema>;
-  let projection: ReturnType<typeof validatePurposeSynthesis>;
-  const validate = (decision: z.infer<typeof PurposeSynthesisSchema>) =>
-    validatePurposeSynthesis({ decision, submissions, issuedDisputes, followupHolds: followupHolds.flat(), receipts, sources });
+  let projected: { findings: ReturnType<typeof buildPurposeReport>; inspection: typeof inspected } | undefined;
+  const validate = async (decision: z.infer<typeof PurposeSynthesisSchema>) => {
+    const projection = validatePurposeSynthesis({ decision, submissions, issuedDisputes,
+      followupHolds: followupHolds.flat(), receipts, sources });
+    if (decision.checks.length) return;
+    const checked = receipts.flatMap(receipt => receipt.answer.inspected);
+    const inspection = measurePurposeCoverage(sources, [...claimed,
+      ...extraInspections.map((result, i) => ({ owner: "support:" + i, regions: result!.inspected })),
+      { owner: "synthesis-checks", regions: checked }]);
+    const findings = buildPurposeReport({
+      bindings: [...bindings, ...supportCandidates.map(item => item.binding)], submissions, ...projection,
+      auditRead: await readAuditReadState(sourceRoot, null, { excludePaths: await readRunSnapshotLinks(artifactsDir) }),
+      analyzerCoverageGaps: await readAnalyzerCoverageGaps(artifactsDir, bundle),
+      coverageGapPaths: inspection.uncovered.map(region => region.path),
+      otherInspectionRegions: [...extraInspections.flatMap(result => result!.inspected), ...checked], acceptedAt,
+    });
+    projected = { findings, inspection };
+  };
   for (;;) {
     const synthesis: FanoutLaneSpec = {
       ...lane("synthesis", { snapshot, results: purposeDigest(results), priorDecisions, receipts }, "Independent audit synthesis",
@@ -339,7 +353,6 @@ export async function preparePurposeAuditStep(opts: {
     synthesisRevisions.push(synthesis.semanticInputRevision!);
     if (!decision.checks.length) {
       final = decision;
-      projection = validate(decision);
       break;
     }
     const specs = decision.checks.map(request => ({
@@ -357,21 +370,10 @@ export async function preparePurposeAuditStep(opts: {
     checksPaths.push(...specs.map(({ spec }) => submissionPath(spec)));
     priorDecisions.push(decision);
   }
-  const synthesisInspection = receipts.flatMap(receipt => receipt.answer.inspected);
-  const finalInspection = measurePurposeCoverage(sources, [...claimed,
-    ...extraInspections.map((result, i) => ({ owner: "support:" + i, regions: result!.inspected })),
-    { owner: "synthesis-checks", regions: synthesisInspection }]);
+  if (!projected) throw new Error("Missing accepted purpose synthesis projection.");
+  const { findings, inspection: finalInspection } = projected;
   const report = auditReportPath(artifactsDir);
   const findingsPath = auditFindingsPath(artifactsDir);
-  const findings = buildPurposeReport({
-    bindings: [...bindings, ...supportCandidates.map(item => item.binding)],
-    submissions, ...projection,
-    auditRead: await readAuditReadState(sourceRoot, null, { excludePaths: await readRunSnapshotLinks(artifactsDir) }),
-    analyzerCoverageGaps: await readAnalyzerCoverageGaps(artifactsDir, bundle),
-    coverageGapPaths: finalInspection.uncovered.map(region => region.path),
-    otherInspectionRegions: [...extraInspections.flatMap(result => result!.inspected), ...synthesisInspection],
-    acceptedAt,
-  });
   const markdown = ["# Purpose audit", "",
     "Source coverage: " + finalInspection.covered_lines + "/" + finalInspection.total_lines + " inspected lines (" +
       finalInspection.covered_bytes + "/" + finalInspection.total_bytes + " normalized UTF-8 bytes).", "",

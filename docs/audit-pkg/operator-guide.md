@@ -75,10 +75,14 @@ a fresh challenger, and a peer comparison runs alongside lead reviews.
 Targeted follow-ups can inspect remaining regions or specific open questions.
 
 The orchestrator routes bound artifacts and does not act as a reviewer.
-Final coverage distinguishes the plan from the union of reported inspected
-regions. The report gives those numbers alongside unresolved questions rather
-than treating complete assignment as proof of inspection. Existing
-question-based remediation consumes the native structured findings.
+Final coverage distinguishes the plan from actual reported inspection. A
+follow-up can nominate a new source-backed finding, but it becomes actionable
+only after independent verification. Synthesis receives a compact index and
+can open the bound original evidence or request a targeted independent check.
+It merges duplicate reports, groups distinct defects that share a cause for
+repair, and can link related claims without changing their disposition. The
+same accepted synthesis decisions drive the prose and structured remediation
+handoff; original claims, evidence, and check receipts remain auditable.
 
 ## Custom ordinary review lenses
 

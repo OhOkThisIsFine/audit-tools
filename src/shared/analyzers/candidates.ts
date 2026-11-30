@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/analyzer-candidates.test.ts, tests/shared/analyzer-pipx-contract.test.ts
+// sites-pinned: tests/audit-external-analyzer-import.test.mjs
 import { parseGitleaksVersion, parseOsvScannerVersion, parseHadolintVersion, parseActionlintVersion } from "./binaryVersions.js";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { normalizeRepoRelPath } from "../paths.js";

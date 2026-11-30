@@ -1,3 +1,4 @@
+// sites-pinned: tests/purpose-workflow.test.mjs
 // Semantic responsibilities only. The workflow supplies bound inputs and outputs.
 export const purposeRoleGuidance = {
   mapper: [
@@ -48,6 +49,7 @@ export const purposeRoleGuidance = {
     "Investigate across lenses, inspect frozen code, and reconcile small differences. Cite each original claim plus code that bridges them; explain what differs and why it does or does not change the decision.",
     "Compare assigned and actually inspected code and behavior. No finding is not proof of review; absence of review is not proof of a defect.",
     "Request follow-up only for specific missing evidence or uncovered behavior that could change a decision. When it cannot be settled, report the limitation rather than treating it as resolved.",
+    "Phrase a requested check as the positive proposition that would support your proposed disposition. Do not use refuted or inconclusive evidence to confirm it.",
   ].join("\n"),
 
   synthesis_check: [

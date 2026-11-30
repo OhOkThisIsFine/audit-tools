@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/question-report.test.ts, tests/audit/question-review-acceptance.test.ts
+// sites-pinned: tests/purpose-report.test.mjs, tests/purpose-followup.test.mjs
 import { compareCodeUnits, stableStringify, uniqueSorted } from "audit-tools/shared";
 import type { AuditRead } from "../../shared/types/finding.js";
 import {

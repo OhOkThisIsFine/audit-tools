@@ -1,3 +1,4 @@
+// sites-pinned: tests/purpose-workflow.test.mjs
 import { z } from "zod";
 import { questionClaimKey, type QuestionAuditFindingsReport, type ReviewFindingHold } from "../../shared/types/questionReviewReport.js";
 import type { ReviewSubmission } from "../../shared/types/reviewQuestion.js";
@@ -69,7 +70,7 @@ export function validatePurposeSynthesis(input: {
     }
     return keys;
   };
-  function validateEvidence(refs: readonly ClaimRef[], citations: readonly z.infer<typeof evidence>[], checkIds: string[], decisive: boolean) {
+  function validateEvidence(refs: readonly ClaimRef[], citations: readonly z.infer<typeof evidence>[], checkIds: string[], decisive: boolean, needsEstablished = false) {
     const keys = members(refs);
     const spans = citations.map(e => e.source);
     measurePurposeCoverage(sources, [{ owner: "synthesis-evidence", regions: spans }]);
@@ -77,6 +78,7 @@ export function validatePurposeSynthesis(input: {
       const receipt = receipts.get(id);
       if (!receipt || !receipt.request.members.some(ref => keys.includes(key(ref))) ||
           (decisive && (receipt.answer.outcome === "inconclusive" ||
+            (needsEstablished && receipt.answer.outcome !== "established") ||
             !receipt.answer.evidence.some(e => spans.some(span => contains(span, e.source)))))) {
         throw new Error("Synthesis cites an unissued, unrelated, or insufficient check: " + id);
       }
@@ -91,7 +93,7 @@ export function validatePurposeSynthesis(input: {
   for (const dispute of decision.disputes) {
     const k = key(dispute.claim);
     if (!issued.delete(k)) throw new Error("Synthesis resolution does not name an issued dispute: " + JSON.stringify(dispute.claim));
-    validateEvidence([dispute.claim], dispute.evidence, dispute.check_ids, dispute.disposition !== "unresolved");
+    validateEvidence([dispute.claim], dispute.evidence, dispute.check_ids, dispute.disposition !== "unresolved", dispute.disposition === "confirmed");
     if (dispute.disposition !== "confirmed") holds.push({ ...dispute.claim, disposition: dispute.disposition, reason: dispute.rationale });
   }
   const pending = new Set<string>();
@@ -110,7 +112,7 @@ export function validatePurposeSynthesis(input: {
   const sharedCauseGroups = [];
   for (const relation of decision.relationships) {
     const decisive = relation.kind === "same_defect" || relation.kind === "shared_cause";
-    const keys = validateEvidence(relation.members, relation.evidence, relation.check_ids, decisive);
+    const keys = validateEvidence(relation.members, relation.evidence, relation.check_ids, decisive, decisive);
     const group = JSON.stringify(keys.slice().sort());
     if (relationKeys.has(group)) throw new Error("The same findings cannot have multiple synthesis relationships.");
     relationKeys.add(group);

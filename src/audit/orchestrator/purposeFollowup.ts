@@ -1,3 +1,4 @@
+// sites-pinned: tests/purpose-followup.test.mjs, tests/purpose-workflow.test.mjs
 import { z } from "zod";
 import { ReviewSubmissionSchema, type ReviewSourceRef } from "../../shared/types/reviewQuestion.js";
 import type { ReviewFindingHold } from "../../shared/types/questionReviewReport.js";

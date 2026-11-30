@@ -1,3 +1,4 @@
+// sites-pinned: tests/purpose-workflow.test.mjs
 import type { ReviewSubmission } from "../../shared/types/reviewQuestion.js";
 import type { PurposeCoverage, SourceRegion } from "./purposeCoverage.js";
 

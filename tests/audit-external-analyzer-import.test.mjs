@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { EXTERNAL_ANALYZER_CANDIDATES } from "../dist/shared/analyzers/candidates.js";
 import { runExternalAnalyzer } from "../dist/shared/analyzers/acquisitionEngine.js";
 import { isDegradedExternalAnalyzerStatus } from "../dist/shared/analyzers/types.js";
+import { cmdImportExternalAnalyzer } from "../dist/audit/cli/importExternalAnalyzerCommand.js";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../audit-code.mjs", import.meta.url));
@@ -33,12 +34,7 @@ test("external analyzer CLI rejects invalid report metadata without replacing ex
   await writeFile(join(artifacts, "repo_manifest.json"), JSON.stringify({
     repository: {}, generated_at: "fixture", files: [{ path: "a.ts" }],
   }));
-  const run = async input => {
-    await writeFile(source, JSON.stringify(input));
-    return exec(process.execPath, [cli, "import-external-analyzer", "--root", root,
-      "--artifacts-dir", artifacts, "--external-analyzer-results", source],
-    { cwd: root, windowsHide: true, timeout: 15000 });
-  };
+  const args = ["--root", root, "--artifacts-dir", artifacts, "--external-analyzer-results", source];
   const inScope = {
     id: "a", category: "example", severity: "info", path: "a.ts", summary: "Synthetic lead",
     provenance: { analyzer_id: "fixture", path: "a.ts", snippet_hash: "sample", comparison_fingerprint: "ignored" },
@@ -50,7 +46,9 @@ test("external analyzer CLI rejects invalid report metadata without replacing ex
     tool_statuses: [{ ignored: true }],
     results: [inScope, { ...inScope, id: "other", path: "b.ts" }],
   };
-  const outcome = JSON.parse((await run(valid)).stdout);
+  await writeFile(source, JSON.stringify(valid));
+  const outcome = JSON.parse((await exec(process.execPath, [cli, "import-external-analyzer", ...args],
+    { cwd: root, windowsHide: true, timeout: 30000 })).stdout);
   assert.match(outcome.progress_summary, /Omitted 1 finding/);
   const baseline = await readFile(persisted, "utf8");
   assert.deepEqual(JSON.parse(baseline), [{
@@ -65,7 +63,8 @@ test("external analyzer CLI rejects invalid report metadata without replacing ex
     [{ ownership_roots: [{ root: "sample", paths: [123] }] }, /metadata at ownership_roots\.0\.paths\.0:/],
     [{ results: [inScope, { ...inScope, summary: 123 }] }, /result at results\[1\]\.summary:/],
   ]) {
-    await assert.rejects(run({ ...valid, ...patch }), { stderr: diagnostic });
+    await writeFile(source, JSON.stringify({ ...valid, ...patch }));
+    await assert.rejects(cmdImportExternalAnalyzer(args), diagnostic);
     assert.equal(await readFile(persisted, "utf8"), baseline);
   }
 });

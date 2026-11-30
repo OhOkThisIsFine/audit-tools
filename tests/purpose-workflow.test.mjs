@@ -75,6 +75,10 @@ test("purpose phases resume independently and preserve source coverage through s
         findings: [], parts: [{ part_id: "assessment", outcome: "clean", observation_ids: ["one"] }],
       },
     };
+    const leadKey = laneKey(dispatched, "lead");
+    await submit(dispatched, "lead", { narrative: "Stale assignment.", submission: { ...submission, assignment_id: "stale" }, support_requests: [] });
+    await assert.rejects(next, error => error.message.includes(dispatched.artifactPaths[leadKey.replace(/_prompt$/, "_results")])
+      && /current issued assignment/.test(error.message));
     const prompt = await submit(dispatched, "lead", { narrative: "Checked total, not display.", submission, support_requests: [] });
     assert.ok(prompt.includes(lens.prompt));
     const nextChallenge = await next();
@@ -103,17 +107,18 @@ test("purpose phases resume independently and preserve source coverage through s
       consequence: "numeric callers receive a string", next_step: "preserve the numeric return",
       source_refs: [second], evidence_ids: [], observation_ids: ["display"], verification: [] };
     const alias = { ...discrepancy, finding_id: "formatted-type", claim: "The formatting conversion changes the return type" };
+    const distinct = { ...discrepancy, finding_id: "format-value", claim: "Summary also fails a distinct format contract" };
     await submit(gap, "lens_challenger", { narrative: "Checked the display return type.", inspected: [second], unresolved: [],
       submission: { ...followupIdentity, assignment_id: followupAssignment, submission_id: "followup-answer",
         inspected_sources: [second], evidence_ids: [], limitations: [], answer: {
-          outcome: "findings", findings: [discrepancy, alias], observations: [{ ...followupIdentity, observation_id: "display",
+          outcome: "findings", findings: [discrepancy, alias, distinct], observations: [{ ...followupIdentity, observation_id: "display",
             part_id: "assessment", kind: "source_confirmed", statement: "summary explicitly converts the amount to a string",
             source_refs: [second], evidence_refs: [] }],
           parts: [{ part_id: "assessment", outcome: "findings", observation_ids: ["display"] }],
         } } });
     const verification = await next();
     assert.equal(verification.progress.summary, "verify discoveries from targeted follow-up");
-    await submit(verification, "lens_challenger", { inspected: [second], decisions: [discrepancy, alias].map(({ finding_id }) => ({
+    await submit(verification, "lens_challenger", { inspected: [second], decisions: [discrepancy, alias, distinct].map(({ finding_id }) => ({
       claim_id: finding_id, disposition: "confirmed", reason: "The conversion determines the public return type.", source_refs: [second],
     })) });
     const synthesis = await next();
@@ -127,6 +132,12 @@ test("purpose phases resume independently and preserve source coverage through s
     const proposal = { kind: "same_defect", members, title: "One formatting conversion",
       rationale: "Both claims refer to the same return value.", differences: "The two descriptions emphasize different callers.",
       evidence: [{ source: second, establishes: "Both claims trace to the same conversion." }], check_ids: [] };
+    const distinctRef = { answer_id: "followup-answer", finding_id: distinct.finding_id };
+    await submit(synthesis, "synthesis", { ...empty, relationships: [proposal, ...members.map(member => ({
+      ...proposal, kind: "shared_cause", members: [member, distinctRef],
+    }))] });
+    await assert.rejects(next, error => error.message.includes(synthesis.artifactPaths[synthesisKey.replace(/_prompt$/, "_results")])
+      && /overlap/i.test(error.message));
     await submit(synthesis, "synthesis", { ...empty, relationships: [{ ...proposal, evidence: [{ ...proposal.evidence[0], source: first }] }] });
     await assert.rejects(next, /exact frozen code addressing each original claim/);
     const request = { members, regions: [second], question: "Do the two reports refer to the same conversion?" };
@@ -145,8 +156,9 @@ test("purpose phases resume independently and preserve source coverage through s
     assert.match(prose, /One formatting conversion.*same defect/);
     const report = JSON.parse(await readFile(final.artifactPaths.findings, "utf8"));
     assert.equal(report.question_review.completion, "complete");
-    assert.equal(report.findings.length, 1);
-    assert.deepEqual(new Set(report.findings[0].question_review_sources), new Set([alias, discrepancy]));
+    assert.equal(report.findings.length, 2);
+    const merged = report.findings.find(finding => finding.question_review_sources.length === 2);
+    assert.deepEqual(new Set(merged.question_review_sources), new Set([alias, discrepancy]));
     const archive = JSON.parse(await readFile(final.artifactPaths.purpose_archive, "utf8"));
     assert.equal(archive.synthesis.receipts.length, 1);
     assert.match(await readFile(final.artifactPaths.map, "utf8"), /#34;balance#34;/);

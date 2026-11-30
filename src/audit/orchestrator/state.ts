@@ -12,7 +12,7 @@ import type {
 import { computeStaleArtifacts } from "./staleness.js";
 import { deriveIntentEquivalenceStatus } from "./intentEquivalenceExecutor.js";
 import { questionLensSelectionIssue } from "./lensSelection.js";
-// sites-pinned: tests/audit/runtime-validation-source.test.ts
+// sites-pinned: tests/review-evidence.test.mjs
 import {
   unresolvedConstraintClauses,
 } from "./intentInterpreter.js";

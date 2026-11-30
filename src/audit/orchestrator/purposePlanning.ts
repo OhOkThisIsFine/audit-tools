@@ -1,3 +1,4 @@
+// sites-pinned: tests/purpose-coverage.test.mjs, tests/purpose-workflow.test.mjs
 import { z } from "zod";
 import { hashContent } from "../../shared/hash.js";
 import { stableStringify } from "../../shared/stableStringify.js";

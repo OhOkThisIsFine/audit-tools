@@ -1,4 +1,5 @@
 // sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: tests/audit-smoke.test.mjs
 import { z } from "zod";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

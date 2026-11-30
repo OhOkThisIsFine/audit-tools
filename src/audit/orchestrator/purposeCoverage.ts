@@ -1,3 +1,4 @@
+// sites-pinned: tests/purpose-coverage.test.mjs
 import { compareCodeUnits } from "../../shared/compareCodeUnits.js";
 
 /** Inclusive, one-based source coordinates in the frozen snapshot. */

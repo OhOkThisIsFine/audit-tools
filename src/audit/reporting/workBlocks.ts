@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/work-blocks.test.ts
+// sites-pinned: tests/purpose-report.test.mjs
 import type { Finding, UnitManifest } from "../types.js";
 import type {
   CriticalFlowManifest,
