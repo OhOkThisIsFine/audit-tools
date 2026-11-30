@@ -25,8 +25,8 @@ const lens = { id: "behavior", purpose: "Check the balance matches its source", 
 const plan = { lenses: [lens] };
 
 const laneKey = (step, role) => Object.keys(step.artifactPaths).find(key => key.startsWith("purpose_" + role + "_") && key.endsWith("_prompt"));
-async function submit(step, role, result) {
-  const key = laneKey(step, role);
+async function submit(step, role, result, issuedKey) {
+  const key = issuedKey ?? laneKey(step, role);
   assert.ok(key, "expected " + role + " prompt");
   const text = await readFile(step.artifactPaths[key], "utf8");
   const digest = text.match(/"prompt_sha256": "([a-f0-9]{64})"/)?.[1];
@@ -106,7 +106,27 @@ test("purpose phases resume independently and preserve source coverage through s
     });
     await assert.rejects(next, error => error.message.includes(nextChallenge.artifactPaths[challengeKey.replace(/_prompt$/, "_results")])
       && /Unknown disputed claim.*Allowed IDs: \(none\)/.test(error.message));
-    await submit(nextChallenge, "lens_challenger", { narrative: "Display is unchecked.", inspected: [], followups: [], disputed_claims: [] });
+    const challengePacket = nextChallenge.access.read_paths.find(path => path.endsWith("finding-contract.json"));
+    const challengeAssignment = JSON.parse(await readFile(challengePacket, "utf8")).assignment;
+    const { assignment_id: challengeAssignmentId, schema_version: challengeSchema, snapshot_id: challengeSnapshot,
+      question_id: challengeQuestion, revision_id: challengeRevision } = challengeAssignment;
+    const challengeIdentity = { schema_version: challengeSchema, snapshot_id: challengeSnapshot,
+      question_id: challengeQuestion, revision_id: challengeRevision };
+    const challengeClaim = { schema_version: challengeSchema, question_id: challengeQuestion, revision_id: challengeRevision,
+      finding_id: "unsafely-read-missing-item", kind: "confirmed_defect", severity: "medium", confidence: "high",
+      claim: "total reads amount before checking whether an item exists", consequence: "Missing item throws",
+      next_step: "Handle missing input", source_refs: [first], evidence_ids: [], observation_ids: ["absent-item"], verification: [] };
+    const challenging = { narrative: "A missing item throws; display is unchecked.", inspected: [first], followups: [], disputed_claims: [],
+      submission: { ...challengeIdentity, assignment_id: challengeAssignmentId, submission_id: "challenger-answer",
+        inspected_sources: [first], evidence_ids: [], limitations: [], answer: {
+          outcome: "findings", findings: [challengeClaim], observations: [{ ...challengeIdentity, observation_id: "absent-item",
+            part_id: "assessment", kind: "source_confirmed", statement: "total immediately reads item.amount",
+            source_refs: [first], evidence_refs: [] }],
+          parts: [{ part_id: "assessment", outcome: "findings", observation_ids: ["absent-item"] }],
+        } } };
+    await submit(nextChallenge, "lens_challenger", { ...challenging, inspected: [] });
+    await assert.rejects(next, /candidate findings and inspection included/);
+    await submit(nextChallenge, "lens_challenger", challenging);
     await submit(nextChallenge, "peer", { comparison: "No relevant peer evidence in this synthetic test." });
     const gap = await next();
     assert.equal(gap.progress.summary, "inspect named remaining gaps");
@@ -158,9 +178,22 @@ test("purpose phases resume independently and preserve source coverage through s
         } } });
     const verification = await next();
     assert.equal(verification.progress.summary, "verify discoveries from targeted follow-up");
+    const verifyKeys = Object.keys(verification.artifactPaths).filter(key => key.startsWith("purpose_lens_challenger_") && key.endsWith("_prompt"));
+    assert.equal(verifyKeys.length, 2);
+    const verifyKeyFor = async (findingId) => {
+      for (const key of verifyKeys) {
+        const prompt = await readFile(verification.artifactPaths[key], "utf8");
+        const packet = verification.access.read_paths.find(p => p.endsWith("followup-claims.json") && prompt.includes(p.replaceAll("\\", "/")));
+        if (packet && JSON.parse(await readFile(packet, "utf8")).some(claim => claim.finding_id === findingId)) return key;
+      }
+      assert.fail("No verifier issued for " + findingId);
+    };
+    await submit(verification, "lens_challenger", { inspected: [first], decisions: [{
+      claim_id: challengeClaim.finding_id, disposition: "confirmed", reason: "Nothing guards the property read.", source_refs: [first],
+    }] }, await verifyKeyFor(challengeClaim.finding_id));
     await submit(verification, "lens_challenger", { inspected: [second], decisions: [discrepancy, alias, distinct].map(({ finding_id }) => ({
       claim_id: finding_id, disposition: "confirmed", reason: "The conversion determines the public return type.", source_refs: [second],
-    })) });
+    })) }, await verifyKeyFor(discrepancy.finding_id));
     const synthesis = await next();
     const synthesisKey = laneKey(synthesis, "synthesis");
     const empty = { relationships: [], disputes: [], checks: [], unresolved: [] };
@@ -200,7 +233,8 @@ test("purpose phases resume independently and preserve source coverage through s
     assert.match(prose, /One formatting conversion.*same defect/);
     const report = JSON.parse(await readFile(final.artifactPaths.findings, "utf8"));
     assert.equal(report.question_review.completion, "complete");
-    assert.equal(report.findings.length, 2);
+    assert.equal(report.findings.length, 3);
+    assert.ok(report.findings.some(finding => finding.question_review_sources.some(claim => claim.finding_id === challengeClaim.finding_id)));
     const merged = report.findings.find(finding => finding.question_review_sources.length === 2);
     assert.deepEqual(new Set(merged.question_review_sources), new Set([alias, discrepancy]));
     const archive = JSON.parse(await readFile(final.artifactPaths.purpose_archive, "utf8"));

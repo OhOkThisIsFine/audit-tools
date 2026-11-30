@@ -52,7 +52,7 @@ const LeadSchema = z.strictObject({
 });
 const ChallengerSchema = z.strictObject({
   narrative: nonblank, inspected: z.array(ref), followups: z.array(SupportSchema),
-  disputed_claims: z.array(exactId),
+  disputed_claims: z.array(exactId), submission: z.unknown().optional(),
 });
 const PeerSchema = z.strictObject({ comparison: nonblank });
 const json = (data: unknown) => JSON.stringify(data, null, 2);
@@ -223,11 +223,20 @@ export async function preparePurposeAuditStep(opts: {
   const challenges = plan.lenses.flatMap((lens, index) => {
     const lead = leadResults[index];
     const claimIds = acceptedLeads[index]?.answer.findings.map(finding => finding.finding_id);
-    return lead && claimIds ? [{ lens, claimIds, lane: lane("lens_challenger", { lens, lead }, "Independent lens challenge: " + lens.id,
-      "Review the lead response using the approved prompt and frozen evidence. Inspect material paths yourself, check support requests, and preserve unresolved disputes. In disputed_claims use only exact IDs from disputed_claim_ids_allowed, once each. Put explanations and other concerns in narrative or followups.",
-      ChallengerSchema, [packet("lead-review.json", "Approved prompt, lead output, and exact disputable IDs", { lens, lead, disputed_claim_ids_allowed: claimIds })], lens.id, true) }] : [];
+    if (!lead || !claimIds) return [];
+    const binding = makePurposeReportBinding({ snapshotId: snapshot, sources, followupKey: "challenge",
+      lens: { ...lens, primary_regions: [...lens.primary_regions, ...lens.inspect_regions], inspect_regions: [] } });
+    return [{ lens, claimIds, binding, lane: lane("lens_challenger", { lens, lead }, "Independent lens challenge: " + lens.id,
+      "Review the lead response using the approved prompt and frozen evidence. Inspect material paths yourself, check support requests, and preserve unresolved disputes. In disputed_claims use only exact IDs from disputed_claim_ids_allowed, once each. Put questions and uncertain concerns in narrative or followups. If you found a distinct source-confirmed defect within your assigned regions, include it as an optional native submission using the attached binding and assessment part. Record its cited source in inspected. It will be independently verified. Do not duplicate lead claims or include prose-only suspicions in the submission.",
+      ChallengerSchema, [
+        packet("lead-review.json", "Approved prompt, lead output, and exact disputable IDs", { lens, lead, disputed_claim_ids_allowed: claimIds }),
+        packet("finding-contract.json", "Optional native finding submission schema and binding", { question: binding.question,
+          assignment: binding.assignment, submission_schema: purposeSubmissionJsonSchema() }),
+      ], lens.id, true) }];
   });
-  const challengesRead = await Promise.all(challenges.map(({ lane: spec, lens, claimIds }) => read(spec, ChallengerSchema, result => {
+  const challengeSubmissions: Array<ReturnType<typeof acceptPurposeSupport>> = [];
+  const challengesRead = await Promise.all(challenges.map(({ lane: spec, lens, claimIds, binding }, i) => read(spec, ChallengerSchema, result => {
+    challengeSubmissions[i] = acceptPurposeSupport(binding, result, sources, acceptedAt);
     if (new Set(result.disputed_claims).size !== result.disputed_claims.length) {
       throw new Error("Duplicate disputed claim IDs for " + lens.id + ".");
     }
@@ -290,7 +299,10 @@ export async function preparePurposeAuditStep(opts: {
       ].join("\n"), [
         packet("followup-result-schema.json", "Canonical result schema (open if submitting a new defect or needing exact field definitions)", z.toJSONSchema(PurposeSupportResultSchema)),
         packet("followups.json", "Reader requests and remaining coverage", { requests, purpose_tasks: tasks, assignment: binding.assignment }),
-        packet("prior-claims.json", "Already reported claims: don't re-nominate them", acceptedLeads[i]!.answer.findings.map(
+        packet("prior-claims.json", "Already reported claims: don't re-nominate them", [
+          ...acceptedLeads[i]!.answer.findings,
+          ...(challengeSubmissions[challenges.findIndex(item => item.lens.id === lens.id)]?.answer.findings ?? []),
+        ].map(
           ({ finding_id, claim, consequence }) => ({ finding_id, claim, consequence }))),
       ], "followup:" + lens.id, true);
     return [{ binding, spec, tasks }];
@@ -301,16 +313,20 @@ export async function preparePurposeAuditStep(opts: {
   })));
   const outstanding = support.flatMap(({ spec }, i) => supportResults[i] ? [] : [spec]);
   if (outstanding.length) return emit("inspect named remaining gaps", outstanding);
-  const supportCandidates = support.flatMap(({ binding }, i) => {
-    const submission = supportResults[i]!.submission;
-    if (!submission) return [];
+  const candidateReviews = [
+    ...support.flatMap(({ binding }, i) => supportResults[i]!.submission
+      ? [{ binding, submission: supportResults[i]!.submission!, origin: "followup" as const }] : []),
+    ...challenges.flatMap(({ binding }, i) => challengeSubmissions[i]
+      ? [{ binding, submission: challengeSubmissions[i]!, origin: "challenge" as const }] : []),
+  ];
+  const supportCandidates = candidateReviews.map(({ binding, submission, origin }) => {
     const claims = submission.answer.findings.map(({ finding_id, claim, consequence, source_refs }) =>
       ({ finding_id, claim, consequence, source_refs }));
     const spec = lane("lens_challenger", submission, "Verify follow-up defects: " + binding.lensId,
-      "Independently verify only these follow-up claims against the frozen source. Inspect the relevant code and look for plausible alternatives. Return exactly one decision per issued claim_id (the candidate's finding_id), naming independently inspected source for each confirmation or rejection. If the evidence is insufficient, mark unresolved. Do not look for new findings or repeat the lens.",
+      "Independently verify only these follow-up claims against the frozen source. Inspect the relevant code and look for plausible alternatives. Return exactly one decision per issued claim_id (the candidate's finding_id). For each confirmation or rejection at least one original citation must be fully covered by your independently inspected decision citations. If the evidence is insufficient, mark unresolved. Do not look for new findings or repeat the lens.",
       PurposeSupportVerificationSchema, [packet("followup-claims.json", "Claims requiring independent verification", claims)],
       "verify:" + binding.question.question_id);
-    return [{ binding, submission, spec }];
+    return { binding, submission, spec, origin };
   });
   const followupHolds: ReviewFindingHold[][] = [];
   const supportVerification = await Promise.all(supportCandidates.map(({ spec, submission }, i) =>
@@ -327,8 +343,8 @@ export async function preparePurposeAuditStep(opts: {
     reviewer: "follow-up:" + binding.lensId, traces: supportResults[i]!.purpose_traces ?? [],
   }))]);
   const results = { leads: leadResults, challenges: challengesRead, followups: supportResults, purpose_trace_coverage: traceCoverage,
-    followup_verification: supportCandidates.map(({ binding, submission }, i) => ({
-      lens_id: binding.lensId, submission_id: submission.submission_id, result: supportVerification[i],
+    followup_verification: supportCandidates.map(({ binding, submission, origin }, i) => ({
+      lens_id: binding.lensId, submission_id: submission.submission_id, origin, result: supportVerification[i],
     })),
     peer: peerResult, inspection: inspected };
   const submissionPath = (spec: FanoutLaneSpec) => laneSubmissionPath(artifactsDir, spec.id);
@@ -336,7 +352,8 @@ export async function preparePurposeAuditStep(opts: {
     peer: { comparison: peerResult!.comparison, path: submissionPath(peer) },
     lenses: plan.lenses.map((lens, i) => {
       const followupIndex = support.findIndex(item => item.binding.lensId === lens.id);
-      const verificationIndex = supportCandidates.findIndex(item => item.binding.lensId === lens.id);
+      const verificationIndex = supportCandidates.findIndex(item => item.binding.lensId === lens.id && item.origin === "followup");
+      const challengedCandidate = supportCandidates.findIndex(item => item.binding.lensId === lens.id && item.origin === "challenge");
       const response = supportResults[followupIndex];
       return {
         id: lens.id, purpose: lens.purpose, distinct_contribution: lens.distinct_contribution,
@@ -346,6 +363,9 @@ export async function preparePurposeAuditStep(opts: {
           ...(response.submission ? { submission: response.submission } : {}) } } : {}),
         ...(verificationIndex >= 0 ? { verification: { path: submissionPath(supportCandidates[verificationIndex]!.spec),
           decisions: supportVerification[verificationIndex]!.decisions } } : {}),
+        ...(challengedCandidate >= 0 ? { challengeCandidate: { submission: supportCandidates[challengedCandidate]!.submission,
+          verification: { path: submissionPath(supportCandidates[challengedCandidate]!.spec),
+            decisions: supportVerification[challengedCandidate]!.decisions } } } : {}),
       };
     }),
   });
@@ -378,7 +398,7 @@ export async function preparePurposeAuditStep(opts: {
   for (;;) {
     const synthesis: FanoutLaneSpec = {
       ...lane("synthesis", { snapshot, results: purposeDigest(results), priorDecisions, receipts }, "Independent audit synthesis",
-        "Return one decision record, not a report draft. Read the compact index first. Open the original bound reviews and frozen code on demand. Use exact (answer_id, finding_id) references. Include each issued dispute exactly once or request a specific independent check before deciding. Leave unrelated claims alone; no need to list them again. The report is rendered from accepted decisions.",
+        "Return one decision record, not a report draft. Read the compact index first. Open the original bound reviews and frozen code on demand. Use exact (answer_id, finding_id) references. Include each issued dispute exactly once or request a specific independent check before deciding. Confirmed claims carry forward automatically unless explicitly held or merged with source provenance; do not re-list unrelated claims or discard distinct defects just because they share a cause. The report is rendered from accepted decisions.",
         PurposeSynthesisSchema, [
           packet("synthesis-index.json", "Claims, disputes, coverage, and original evidence paths", { ...compact.index, issuedDisputes, purpose_trace_coverage: traceCoverage }),
           ...(receipts.length ? [packet("synthesis-checks.json", "Prior proposal and exact independent checks", { previous: priorDecisions.at(-1), receipts })] : []),

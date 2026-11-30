@@ -4,7 +4,7 @@ import { hashContent } from "../../shared/hash.js";
 import { uniqueSorted } from "../../shared/compareCodeUnits.js";
 import type { AuditRead } from "../../shared/types/finding.js";
 import {
-  QuestionAuditFindingsReportSchema, type ReviewFindingConsolidation, type ReviewFindingHold,
+  QuestionAuditFindingsReportSchema, questionClaimKey, type ReviewFindingConsolidation, type ReviewFindingHold,
 } from "../../shared/types/questionReviewReport.js";
 import {
   BuiltInReviewLensSchema, REVIEW_QUESTION_CONTRACT_VERSION, ReviewLensSchema, ReviewPlanSchema,
@@ -244,5 +244,21 @@ export function buildPurposeReport(input: {
     },
     ...(input.analyzerCoverageGaps === undefined ? {} : { analyzerCoverageGaps: input.analyzerCoverageGaps }),
   });
+  // The canonical projection must account for every active confirmed claim.
+  // A consolidation may change the row count, but never erase a member's source identity.
+  const sourceKey = ({ question_id, revision_id, finding_id }: { question_id: string; revision_id: string; finding_id: string }) =>
+    JSON.stringify([question_id, revision_id, finding_id]);
+  const retained = new Set(report.findings.flatMap(finding => (finding.question_review_sources ?? []).map(sourceKey)));
+  const held = new Set((input.findingHolds ?? []).map(hold => questionClaimKey(hold.answer_id, hold.finding_id)));
+  for (const { submission } of accepted) {
+    if (unresolved.has(byId.get(submission.question_id)!.lensId)) continue;
+    for (const finding of submission.answer.findings) {
+      if (finding.kind === "confirmed_defect" && !retained.has(sourceKey(finding)) &&
+        !held.has(questionClaimKey(submission.submission_id, finding.finding_id))) {
+        throw new Error("Confirmed purpose claim lost from final projection without a disposition: " +
+          JSON.stringify({ answer_id: submission.submission_id, finding_id: finding.finding_id }));
+      }
+    }
+  }
   return QuestionAuditFindingsReportSchema.parse(report);
 }

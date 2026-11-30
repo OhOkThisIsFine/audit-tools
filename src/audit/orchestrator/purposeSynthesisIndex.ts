@@ -2,6 +2,16 @@
 import type { ReviewSubmission } from "../../shared/types/reviewQuestion.js";
 import type { PurposeCoverage, SourceRegion } from "./purposeCoverage.js";
 
+interface SynthesisVerification {
+  path: string;
+  decisions: readonly {
+    claim_id: string;
+    disposition: string;
+    reason: string;
+    source_refs: readonly SourceRegion[];
+  }[];
+}
+
 interface SynthesisLens {
   id: string;
   purpose: string;
@@ -10,15 +20,8 @@ interface SynthesisLens {
   leadPath: string;
   challenge: { path: string; disputed_claims: readonly string[] };
   followup?: { path: string; unresolved: readonly string[]; submission?: ReviewSubmission };
-  verification?: {
-    path: string;
-    decisions: readonly {
-      claim_id: string;
-      disposition: string;
-      reason: string;
-      source_refs: readonly SourceRegion[];
-    }[];
-  };
+  verification?: SynthesisVerification;
+  challengeCandidate?: { submission: ReviewSubmission; verification: SynthesisVerification };
 }
 
 function indexSubmission(submission: ReviewSubmission) {
@@ -47,7 +50,7 @@ export function buildPurposeSynthesisIndex(input: {
   coverage: Pick<PurposeCoverage, "total_lines" | "covered_lines" | "total_bytes" | "covered_bytes" | "uncovered">;
 }) {
   const { total_lines, covered_lines, total_bytes, covered_bytes, uncovered } = input.coverage;
-  const lenses = input.lenses.map(({ id, purpose, distinct_contribution, submission, leadPath, challenge, followup, verification }) => ({
+  const lenses = input.lenses.map(({ id, purpose, distinct_contribution, submission, leadPath, challenge, followup, verification, challengeCandidate }) => ({
     id,
     purpose,
     distinct_contribution,
@@ -62,12 +65,16 @@ export function buildPurposeSynthesisIndex(input: {
       },
     }),
     ...(verification === undefined ? {} : { verification }),
+    ...(challengeCandidate === undefined ? {} : {
+      challenge_candidate: { ...indexSubmission(challengeCandidate.submission), verification: challengeCandidate.verification },
+    }),
   }));
   const optionalContextPaths = [...new Set([
     ...input.lenses.flatMap(lens => [
       lens.leadPath, lens.challenge.path,
       ...(lens.followup ? [lens.followup.path] : []),
       ...(lens.verification ? [lens.verification.path] : []),
+      ...(lens.challengeCandidate ? [lens.challengeCandidate.verification.path] : []),
     ]),
     input.peer.path,
   ])];

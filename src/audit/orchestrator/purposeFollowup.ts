@@ -37,11 +37,11 @@ function isInspected(ref: ReviewSourceRef, inspection: readonly SourceRegion[]):
 }
 
 export function acceptPurposeSupport(
-  binding: PurposeReportBinding, result: z.infer<typeof PurposeSupportResultSchema>,
+  binding: PurposeReportBinding, result: { inspected: readonly SourceRegion[]; submission?: unknown },
   sources: SourceInventory, acceptedAt: string,
 ) {
   measurePurposeCoverage(sources, [{ owner: binding.lensId, regions: result.inspected }]);
-  if (!result.submission) return undefined;
+  if (result.submission === undefined) return undefined;
   const { record } = acceptPurposeSubmission(binding, result.submission, acceptedAt);
   const { submission } = record;
   const inspected = submission.inspected_sources;
