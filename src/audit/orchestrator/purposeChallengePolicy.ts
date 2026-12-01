@@ -58,9 +58,24 @@ export function decidePurposeLensChallenge(mode: PurposeChallengeMode, lenses: r
   }
   if (result.support.some(request => spansOwners(request.regions))) reasons.add("cross-owner-support-request");
   for (const trace of result.traces) {
-    const task = trace.status === "unresolved" && trace.evidence.length
+    const task = trace.status === "unresolved"
       ? obligations.find(item => item.id === trace.id && item.kind === "flow") : undefined;
-    if (task && spansOwners(trace.evidence.map(([, path, start_line, end_line]) => ({ path, start_line, end_line })))) {
+    if (!task) continue;
+    const regionsById = new Map(task.nodes.map(node => [node.id, node.regions] as const));
+    const toRegion = ([, path, start_line, end_line]: [string | number, string, number, number]) =>
+      ({ path, start_line, end_line });
+    const partialHandoff = task.paths.some((path, pathIndex) => {
+      const receipts = trace.path_receipts?.find(([index]) => index === pathIndex)?.[2] ?? [];
+      const checkedEdges = new Set(receipts.map(([edge]) => edge));
+      if (checkedEdges.size === path.length - 1) return false;
+      if (spansOwners([
+        ...trace.evidence.filter(([node]) => path.includes(node)).map(toRegion),
+        ...receipts.map(toRegion),
+      ])) return true;
+      return receipts.length > 0 && path.slice(1).some((to, edgeIndex) =>
+        spansOwners([...(regionsById.get(path[edgeIndex]!) ?? []), ...(regionsById.get(to) ?? [])]));
+    });
+    if (partialHandoff) {
       reasons.add("partially-traced-critical-handoff:" + task.id);
     }
   }

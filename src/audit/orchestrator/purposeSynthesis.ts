@@ -29,6 +29,8 @@ export const PurposeSynthesisSchema = z.strictObject({
 });
 export const PurposeSynthesisCheckSchema = z.strictObject({
   answer: prose, outcome: z.enum(["established", "refuted", "inconclusive"]),
+  claim_disposition: z.enum(["retain", "reject", "unresolved"]).optional()
+    .describe("Required for claim_challenge only. Judge the original claim and consequence, not the polarity of the source question."),
   inspected: z.array(region), evidence: z.array(evidence),
 });
 type Decision = z.infer<typeof PurposeSynthesisSchema>;
@@ -47,6 +49,13 @@ export const synthesisCheckId = (request: Check) => purposeDigest({
 });
 
 export function validatePurposeSynthesisCheck(answer: CheckAnswer, request: Check, sources: SourceInventory) {
+  if (request.kind === "claim_challenge") {
+    if (!answer.claim_disposition || (answer.outcome === "inconclusive" && answer.claim_disposition !== "unresolved")) {
+      throw new Error("A synthesis claim challenge needs an explicit claim disposition; an inconclusive check leaves the claim unresolved.");
+    }
+  } else if (answer.claim_disposition !== undefined) {
+    throw new Error("Only a synthesis claim challenge can decide an original claim's disposition.");
+  }
   measurePurposeCoverage(sources, [{ owner: "synthesis-check", regions: [...answer.inspected, ...answer.evidence.map(e => e.source)] }]);
   if ((answer.outcome !== "inconclusive" && (!answer.evidence.length ||
       !answer.evidence.some(e => request.regions.some(r => overlaps(r, e.source))))) ||
@@ -124,13 +133,12 @@ export function validatePurposeSynthesis(input: {
     const k = key(dispute.claim);
     const challenge = checkedChallenges.get(k);
     if (challenge && outstandingChallenges.delete(k)) {
-      const disposition = { established: "rejected", refuted: "confirmed", inconclusive: "unresolved" } as const;
+      const disposition = { reject: "rejected", retain: "confirmed", unresolved: "unresolved" } as const;
       if (dispute.check_ids.length !== 1 || dispute.check_ids[0] !== challenge.id ||
-          dispute.disposition !== disposition[challenge.answer.outcome]) {
+          dispute.disposition !== disposition[challenge.answer.claim_disposition!]) {
         throw new Error("A synthesis claim challenge disposition must match its exact independent check.");
       }
-      validateEvidence([dispute.claim], dispute.evidence, dispute.check_ids,
-        dispute.disposition !== "unresolved", dispute.disposition === "rejected");
+      validateEvidence([dispute.claim], dispute.evidence, dispute.check_ids, dispute.disposition !== "unresolved");
     } else {
       if (!issued.delete(k)) throw new Error("Synthesis resolution does not name an issued dispute: " + JSON.stringify(dispute.claim));
       validateEvidence([dispute.claim], dispute.evidence, dispute.check_ids,
@@ -201,9 +209,9 @@ export function renderPurposeSynthesis(decision: Decision, report: QuestionAudit
   const challengeDispositions = decision.disputes.flatMap(dispute => {
     const receipt = receipts.find(item => item.request.kind === "claim_challenge" && dispute.check_ids.includes(item.id));
     if (!receipt) return [];
-    const label = dispute.disposition === "confirmed" ? "retained (challenge refuted)" : dispute.disposition;
+    const label = dispute.disposition === "confirmed" ? "retained" : dispute.disposition;
     return ["- " + label + " `" + dispute.claim.answer_id + " / " + dispute.claim.finding_id + "`: " + dispute.rationale,
-      "  - Independent check `" + receipt.id + "` (" + receipt.answer.outcome + "): " + receipt.request.question + " — " + receipt.answer.answer,
+      "  - Independent check `" + receipt.id + "` (source question: " + receipt.answer.outcome + "; claim: " + receipt.answer.claim_disposition + "): " + receipt.request.question + " — " + receipt.answer.answer,
       ...receipt.answer.evidence.map(e => "  - " + locations([e.source]) + ": " + e.establishes)];
   });
   const opportunities = report.question_review.findings.filter(row => row.kind === "design_opportunity")

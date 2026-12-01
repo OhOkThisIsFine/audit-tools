@@ -62,3 +62,15 @@ test("standalone modules retain compact node receipts and unmapped flows are rep
   assert.deepEqual(coverage[2].checked_by, ["lead"]);
   assert.equal(coverage[1].mapping_limit, "No resume trigger found in admitted source.");
 });
+
+test("inspected but unanchored nodes and transitions do not qualify as evidence", () => {
+  const unanchoredMap = { ...map, nodes: map.nodes.map(n =>
+    ["check", "post", "history"].includes(n.id) ? { ...n, regions: [] } : n) };
+  const obligations = purposeObligations(unanchoredMap, [
+    { id: "checkout", name: "Checkout" }, { id: "resume", name: "Resume" },
+  ]);
+  assert.throws(() => validatePurposeTraces(obligations, [flow], inspected), /anchor to a mapped endpoint/);
+  assert.throws(() => validatePurposeTraces(obligations, [{
+    id: "module:history", status: "checked", evidence: [citation("history", 5)], outcome: "Keeps order history.",
+  }], inspected), /evidence for every node/);
+});

@@ -12,6 +12,7 @@ import { reviewSourceScope } from "../orchestrator/reviewSourceScope.js";
 import {
   PurposeMapSchema, PurposePlanSchema, PurposePlanChallengeSchema,
   canonicalPurposeLensId, inspectPurposeMap, inspectPurposePlan, purposeDigest, purposeLensPolicy, purposeMermaid,
+  PurposeCustomQuestionResultsSchema, validatePurposeCustomQuestionResults,
 } from "../orchestrator/purposePlanning.js";
 import { acceptPurposeSubmission, buildPurposeReport, makePurposeReportBinding, purposeSubmissionJsonSchema } from "../orchestrator/purposeReport.js";
 import { purposeRoleGuidance } from "../orchestrator/purposeRoleGuidance.js";
@@ -50,6 +51,7 @@ const LeadSchema = z.strictObject({
   narrative: nonblank,
   support_requests: z.array(SupportSchema),
   purpose_traces: z.array(PurposeTraceSchema).optional(),
+  custom_question_results: PurposeCustomQuestionResultsSchema.optional(),
   submission: z.unknown(),
 });
 const ChallengerSchema = z.strictObject({
@@ -61,7 +63,7 @@ const json = (data: unknown) => JSON.stringify(data, null, 2);
 const packet = (filename: string, label: string, data: unknown, optional = false) => ({ filename, label, text: json(data), optional });
 const schemaInstructions = (schema: z.ZodType) => "\n\nReturn a JSON result matching this schema:\n\n```json\n" +
   json(z.toJSONSchema(schema)) + "\n```";
-const traceInstructions = "Use exact task and node IDs. Each checked trace needs an inspected [node ID, path, start line, end line] anchor for every mapped node. For a checked flow, include path_receipts: one [path index, observed path outcome, [[edge index, path, start line, end line], ...]] per issued path, with an inspected anchor at every transition. Both indices are zero-based into the supplied paths and their consecutive edges. Report partial work as unresolved; never guess an unmapped path.";
+const traceInstructions = "Use exact task and node IDs. Each checked trace needs an inspected [node ID, path, start line, end line] anchor overlapping each node's issued source regions. For a checked flow, include path_receipts: one [path index, observed path outcome, [[edge index, path, start line, end line], ...]] per issued path, with an inspected anchor overlapping a mapped endpoint at each transition. Both indices are zero-based into the supplied paths and their consecutive edges. Mark partial or unanchored work unresolved; never guess an unmapped path.";
 
 export async function preparePurposeAuditStep(opts: {
   root: string; sourceRoot: string; artifactsDir: string; bundle: ArtifactBundle; since?: string;
@@ -219,7 +221,7 @@ export async function preparePurposeAuditStep(opts: {
     const definitions = policy.custom.filter(definition => definition.lens === canonicalPurposeLensId(lens.id));
     return lane("lead", lens, "Lens lead: " + lens.id,
       "Apply the lens assignment. Choose relevant flows from the compact index, then consult exact detail for only those flows and trace their paths end to end. Different lenses may ask different questions about the same flow. Review relevant off-flow nodes for purpose and reachability without inventing a flow. " + traceInstructions + " Record all cited lines in inspected_sources; keep support requests separate." +
-      (definitions.length ? " For each confirmed custom question and part, record an answer or the specific unresolved evidence in your narrative; use the native assessment part for formal observations and findings." : "") + "\n\n# Approved assignment\n\n" + lens.prompt,
+      (definitions.length ? " In custom_question_results include every confirmed question_key and part_id exactly once. Answer from the issued anchors and cite personally inspected code; if unresolved, state the missing evidence in outcome. Use the native assessment part for formal observations and findings." : " Omit custom_question_results.") + "\n\n# Approved assignment\n\n" + lens.prompt,
       LeadSchema, [
         packet("lens-scope.json", "Lens assignment and purpose map slice", { ...lens, prompt: undefined, map: slice }),
         ...(definitions.length ? [packet("custom-lens.json", "Exact operator-confirmed questions, parts, expectations and source anchors", definitions)] : []),
@@ -244,9 +246,12 @@ export async function preparePurposeAuditStep(opts: {
       const outcome = acceptPurposeSubmission(bindings[i]!, lead.submission, acceptedAt);
       if (outcome.kind !== "accepted") throw new Error("Lens " + plan.lenses[i]!.id + ": native answer was not accepted.");
       acceptedLeads[i] = outcome.record.submission;
-      validatePurposeTraces(obligations, lead.purpose_traces ?? [], outcome.record.submission.inspected_sources.map(source => ({
+      const inspected = outcome.record.submission.inspected_sources.map(source => ({
         path: source.path, start_line: source.start_line!, end_line: source.end_line!,
-      })));
+      }));
+      const definitions = policy.custom.filter(definition => definition.lens === canonicalPurposeLensId(plan.lenses[i]!.id));
+      validatePurposeCustomQuestionResults(definitions, lead.custom_question_results ?? [], inspected, sources);
+      validatePurposeTraces(obligations, lead.purpose_traces ?? [], inspected);
     }))), read(peer, PeerSchema),
   ]);
   const lensDecisions = plan.lenses.map((lens, index) => {
@@ -341,7 +346,7 @@ export async function preparePurposeAuditStep(opts: {
         "Only for a concrete new defect, add the optional native submission using the exact schema in followup-result-schema.json. Copy the question_id, revision_id and assignment_id from followups.json; the sole part_id is assessment, with both outcomes set to findings. Link each defect to a source-confirmed observation for assessment and cite only exact inspected ranges, with at least one finding citation in the issued regions. Put all native inspected_sources within the outer inspected ranges. Use only issued evidence IDs, or empty arrays if none. Otherwise omit submission.",
       ].join("\n"), [
         packet("followup-result-schema.json", "Canonical result schema (open if submitting a new defect or needing exact field definitions)", z.toJSONSchema(PurposeSupportResultSchema), true),
-        packet("followups.json", "Reader requests and remaining coverage", { requests, purpose_tasks: tasks, assignment: binding.assignment }),
+        packet("followups.json", "Reader requests and remaining coverage", { lens_id: lens.id, requests, purpose_tasks: tasks, assignment: binding.assignment }),
         packet("prior-claims.json", "Already reported claims: don't re-nominate them", [
           ...acceptedLeads[i]!.answer.findings,
           ...(challengeSubmissions[challenges.findIndex(item => item.lens.id === lens.id)]?.answer.findings ?? []),
@@ -364,7 +369,7 @@ export async function preparePurposeAuditStep(opts: {
   ];
   const supportCandidates = candidateReviews.map(({ binding, submission, origin }) => {
     const claims = submission.answer.findings.map(({ finding_id, claim, consequence, source_refs }) =>
-      ({ finding_id, claim, consequence, source_refs }));
+      ({ lens_id: binding.lensId, finding_id, claim, consequence, source_refs }));
     const spec = lane("claim_verifier", submission, "Verify specific claims: " + binding.lensId,
       [
         "Independently verify only the attached claims against the frozen source. Treat each claim as a hypothesis, not a conclusion. Re-derive the behavior from source instead of checking only that the cited code exists.",
@@ -449,7 +454,7 @@ export async function preparePurposeAuditStep(opts: {
   for (;;) {
     const synthesis: FanoutLaneSpec = {
       ...lane("synthesis", { snapshot, results: purposeDigest(results), priorDecisions, receipts }, "Independent audit synthesis",
-        "Return one decision record, not a report draft. Read the compact index first. Open the original bound reviews and frozen code on demand. Use exact (answer_id, finding_id) references. Include each issued dispute exactly once or request an independent check before deciding. If you find a concrete flaw in an undisputed lead defect, request a check with kind claim_challenge and that one claim as the member. Ask a positive question whose establishment would contradict the claim; do not hold the claim on your own. Once the receipt returns, disposition it using that exact check ID: established contradiction means rejected, refuted contradiction means confirmed (keep the original classification), inconclusive means unresolved. For a decisive disposition, cite both the relevant original claim evidence and the independent evidence. Confirmed claims carry forward automatically unless held or merged with provenance. Do not discard distinct defects because they share a cause. The report is rendered from accepted decisions.",
+        "Return one decision record, not a report draft. Read the compact index first. Open the original bound reviews and frozen code on demand. Use exact (answer_id, finding_id) references. Include each issued dispute exactly once or request an independent check before deciding. If you find a concrete flaw in an undisputed lead defect, request a check with kind claim_challenge and that one claim as the member. Do not hold the claim on your own. Once the receipt returns, cite its exact check ID and follow the independent claim_disposition: reject means rejected, retain means confirmed (keep the original classification), unresolved stays unresolved. Do not infer a claim disposition from the wording or outcome of the auxiliary check question. For a decisive disposition, cite both the relevant original claim evidence and the independent evidence. Confirmed claims carry forward automatically unless held or merged with provenance. Do not discard distinct defects because they share a cause. The report is rendered from accepted decisions.",
         PurposeSynthesisSchema, [
           packet("synthesis-index.json", "Claims, disputes, coverage, and original evidence paths", { ...compact.index, issuedDisputes, purpose_trace_coverage: traceCoverage }),
           ...(receipts.length ? [packet("synthesis-checks.json", "Prior proposal and exact independent checks", { previous: priorDecisions.at(-1), receipts })] : []),
@@ -463,13 +468,19 @@ export async function preparePurposeAuditStep(opts: {
       final = decision;
       break;
     }
-    const specs = decision.checks.map(request => ({
-      id: synthesisCheckId(request), request,
-      spec: { ...lane("synthesis_check", request, "Independent synthesis check",
-        "Answer only the issued source question. Cite what the frozen code establishes or refutes and what you actually inspected. Do not group findings, perform live probes, or expand the audit.",
-        PurposeSynthesisCheckSchema, [packet("check.json", "Exact decision-changing question and source regions", request)]),
-        optionalContextPaths: compact.optionalContextPaths },
-    }));
+    const specs = decision.checks.map(request => {
+      const boundClaims = request.members.map(({ answer_id, finding_id }) => ({ answer_id,
+        finding: submissions.find(answer => answer.submission_id === answer_id)!.answer.findings.find(finding => finding.finding_id === finding_id)!,
+      }));
+      return { id: synthesisCheckId(request), request,
+        spec: { ...lane("synthesis_check", { request, boundClaims }, "Independent synthesis check",
+          "Answer only the issued source question. Cite what the frozen code establishes or refutes and what you actually inspected. Do not group findings, perform live probes, or expand the audit." +
+          (request.kind === "claim_challenge" ? " Independently decide the exact original claim and its consequence using original-claim.json. Answer the auxiliary source question in outcome, then separately set claim_disposition: retain if the original claim and consequence stand, reject only if contradicted by inspected source, unresolved when material evidence is missing. Do not infer this disposition from yes/no or established/refuted on the auxiliary question." : " Omit claim_disposition for this ordinary check."),
+          PurposeSynthesisCheckSchema, [packet("check.json", "Exact decision-changing question and source regions", request),
+            ...(request.kind === "claim_challenge" ? [packet("original-claim.json", "Exact original claim, consequence, and citations", boundClaims)] : []),
+          ]), optionalContextPaths: compact.optionalContextPaths },
+      };
+    });
     const responses = await Promise.all(specs.map(({ spec, request }) => read(spec, PurposeSynthesisCheckSchema,
       answer => validatePurposeSynthesisCheck(answer, request, sources))));
     const pendingChecks = specs.flatMap(({ spec }, i) => responses[i] ? [] : [spec]);
@@ -488,6 +499,10 @@ export async function preparePurposeAuditStep(opts: {
     return [label + ": " + (items.length - gaps.length) + "/" + items.length + " checked.",
       ...gaps.map(row => "- Unresolved " + row.id + ": " + (row.mapping_limit ? "Mapper could not link an end-to-end path: " + row.mapping_limit : row.unresolved.map(item => item.reason).join("; ") || "No complete source trace submitted.")), ""];
   };
+  const customResults = leadResults.flatMap((lead, i) => (lead!.custom_question_results ?? []).map(row =>
+    "- " + canonicalPurposeLensId(plan.lenses[i]!.id) + " / " + row.question_key + " / " + row.part_id +
+    " (" + row.status + "): " + row.outcome + (row.source_refs.length ? " [" + row.source_refs.map(ref =>
+      ref.path + ":" + ref.start_line + "-" + ref.end_line).join(", ") + "]" : "")));
   const markdown = ["# Purpose audit", "",
     "Source coverage: " + finalInspection.covered_lines + "/" + finalInspection.total_lines + " inspected lines (" +
       finalInspection.covered_bytes + "/" + finalInspection.total_bytes + " normalized UTF-8 bytes).", "",
@@ -495,6 +510,7 @@ export async function preparePurposeAuditStep(opts: {
       " plan review(s), " + challenges.length + "/" + plan.lenses.length + " lens reviews challenged).", "",
     ...traceLines("flow", "Critical flow coverage"),
     ...traceLines("module", "Off-flow purpose coverage"),
+    ...(customResults.length ? ["## Confirmed custom review questions", "", ...customResults, ""] : []),
     ...(map.evidence_limits?.length ? ["## Map evidence limits", "", ...map.evidence_limits.map(note => "- " + note), ""] : []),
     renderPurposeSynthesis(final, findings, peerResult!.comparison, receipts),
   ].join("\n");

@@ -21,8 +21,8 @@ const validate = (proposal, extra = {}) => validatePurposeSynthesis({
 const resolve = (disposition, check_ids = [checkId], citations = evidence) => ({
   ...decision, disputes: [{ claim, disposition, evidence: citations, check_ids, rationale: 'The option decides the behavior.' }],
 });
-const result = (outcome, items = evidence) => ({ id: checkId, request,
-  answer: { answer: 'The option is decisive.', outcome, evidence: items, inspected: [location] } });
+const result = (outcome, claim_disposition, items = evidence) => ({ id: checkId, request,
+  answer: { answer: 'The option is decisive.', outcome, claim_disposition, evidence: items, inspected: [location] } });
 
 test('a new claim contradiction must be checked independently and cannot be issued twice', () => {
   assert.deepEqual(validate({ ...decision, checks: [request] }).findingHolds, []);
@@ -33,16 +33,23 @@ test('a new claim contradiction must be checked independently and cannot be issu
 });
 
 test('the exact checked contradiction controls the hold and cannot be silently omitted', () => {
-  const receipts = [result('established')];
+  const receipts = [result('established', 'reject')];
   assert.throws(() => validate(decision, { receipts }), /must disposition/);
   assert.throws(() => validate(resolve('confirmed'), { receipts }), /must match its exact independent check/);
   assert.throws(() => validate(resolve('rejected', []), { receipts }), /must match its exact independent check/);
   assert.throws(() => validate(resolve('rejected', [checkId], []), { receipts }), /insufficient check/);
-  assert.throws(() => validate(resolve('rejected'), { receipts: [result('established', [])] }), /independently inspected evidence/);
+  assert.throws(() => validate(resolve('rejected'), { receipts: [result('established', 'reject', [])] }), /independently inspected evidence/);
   assert.deepEqual(validate(resolve('rejected'), { receipts }).findingHolds,
     [{ ...claim, disposition: 'rejected', reason: `The option decides the behavior. (independent synthesis check ${checkId})` }]);
-  assert.deepEqual(validate(resolve('confirmed'), { receipts: [result('refuted')] }).findingHolds, []);
+  assert.deepEqual(validate(resolve('confirmed'), { receipts: [result('refuted', 'retain')] }).findingHolds, []);
   assert.equal(validate(resolve('unresolved', [checkId], []), {
-    receipts: [result('inconclusive', [])],
+    receipts: [result('inconclusive', 'unresolved', [])],
   }).findingHolds[0].disposition, 'unresolved');
+});
+
+test('source-question polarity never decides the original claim', () => {
+  assert.deepEqual(validate(resolve('confirmed'), { receipts: [result('established', 'retain')] }).findingHolds, []);
+  assert.equal(validate(resolve('rejected'), { receipts: [result('refuted', 'reject')] }).findingHolds[0].disposition, 'rejected');
+  assert.throws(() => validate(resolve('rejected'), { receipts: [result('established')] }), /explicit claim disposition/);
+  assert.throws(() => validate(resolve('rejected'), { receipts: [result('inconclusive', 'reject')] }), /leaves the claim unresolved/);
 });

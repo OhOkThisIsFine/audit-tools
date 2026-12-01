@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { measurePurposeCoverage } from "../dist/audit/orchestrator/purposeCoverage.js";
-import { inspectPurposePlan, PurposePlanSchema, purposeLensPolicy } from "../dist/audit/orchestrator/purposePlanning.js";
+import { inspectPurposePlan, PurposePlanSchema, purposeLensPolicy, PurposeCustomQuestionResultsSchema,
+  validatePurposeCustomQuestionResults } from "../dist/audit/orchestrator/purposePlanning.js";
 import { makePurposeReportBinding } from "../dist/audit/orchestrator/purposeReport.js";
 import { IntentCheckpointSchema, resolveRunBoundDesignReview } from "../dist/shared/types/intentCheckpoint.js";
 
@@ -104,4 +105,32 @@ test("purpose challenge mode is a run-bound choice independent of conceptual dep
     assert.equal(resolveRunBoundDesignReview(checkpoint)?.purpose_challenge_mode, purpose_challenge_mode);
     assert.equal(resolveRunBoundDesignReview({ ...checkpoint, confirmed_at: "2026-12-01T00:00:00Z" }), undefined);
   }
+});
+
+test("custom lead results account for every exact part without inventing inspection", () => {
+  const sources = { "app.ts": "a\nb\nc\n" };
+  const definitions = [{ lens: "custom:token-efficiency", questions: [{
+    key: "loader-size", title: "Loader size", expectation: "Explain prompt size.",
+    source_refs: [span("app.ts", 2, 3)], parts: [
+      { part_id: "cold-start", expectation: "Trace a cold start." },
+      { part_id: "warm-start", expectation: "Trace a warm start." },
+    ],
+  }] }];
+  const accepted = { question_key: "loader-size", part_id: "cold-start", status: "answered",
+    outcome: "The cold-start branch attaches the schema.", source_refs: [span("app.ts", 2)] };
+  const unresolved = { question_key: "loader-size", part_id: "warm-start", status: "unresolved",
+    outcome: "The warm-start policy comes from a runtime setting absent from the snapshot.", source_refs: [] };
+  const inspected = [span("app.ts", 1, 2)];
+  const check = (results) => validatePurposeCustomQuestionResults(definitions,
+    PurposeCustomQuestionResultsSchema.parse(results), inspected, sources);
+  assert.doesNotThrow(() => check([accepted, unresolved]));
+  assert.throws(() => check([accepted]), /Missing.*warm-start/);
+  assert.throws(() => check([accepted, accepted, unresolved]), /Unknown or duplicate/);
+  assert.throws(() => check([{ ...accepted, part_id: "unexpected" }, unresolved]), /Unknown or duplicate/);
+  assert.throws(() => check([{ ...accepted, part_id: "cold-start " }, unresolved]));
+  assert.throws(() => check([{ ...accepted, source_refs: [] }, unresolved]), /issued source anchor/);
+  assert.throws(() => check([{ ...accepted, source_refs: [span("app.ts", 1)] }, unresolved]), /issued source anchor/);
+  assert.throws(() => check([{ ...accepted, source_refs: [span("app.ts", 3)] }, unresolved]), /exactly inspected source/);
+  assert.throws(() => check([accepted, { ...unresolved, source_refs: [span("app.ts", 3)] }]), /exactly inspected source/);
+  assert.throws(() => check([accepted, { ...unresolved, outcome: " " }]));
 });

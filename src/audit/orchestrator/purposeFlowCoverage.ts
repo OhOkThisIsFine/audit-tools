@@ -86,7 +86,7 @@ export function validatePurposeTraces(obligations: readonly PurposeObligation[],
       if (!node || !isInspected(region, inspected)) {
         throw new Error("Purpose trace needs an admitted inspected citation for " + trace.id);
       }
-      if (!node.regions.length || node.regions.some(span => overlaps(span, region))) anchored.add(id);
+      if (node.regions.some(span => overlaps(span, region))) anchored.add(id);
     }
     const inspectedPaths = new Set<number>();
     for (const [pathIndex, , citations] of trace.path_receipts ?? []) {
@@ -104,7 +104,7 @@ export function validatePurposeTraces(obligations: readonly PurposeObligation[],
           throw new Error("Purpose path edge needs an admitted inspected citation for " + trace.id + ": " + pathIndex + "/" + edgeIndex);
         }
         const endpoints = task.nodes.filter(node => node.id === from || node.id === to).flatMap(node => node.regions);
-        if (endpoints.length && !endpoints.some(span => overlaps(span, region))) {
+        if (!endpoints.some(span => overlaps(span, region))) {
           throw new Error("Purpose path edge citation must anchor to a mapped endpoint for " + trace.id + ": " + pathIndex + "/" + edgeIndex);
         }
         inspectedEdges.add(edgeIndex);

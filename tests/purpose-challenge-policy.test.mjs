@@ -47,6 +47,22 @@ test("selective lens review weighs cited stakes and handoffs, not ordinary uncon
     ["partially-traced-critical-handoff:flow:display"]);
 });
 
+test("selective lens review uses edge receipts on a partial cross-owner path", () => {
+  const localExit = { ...map.nodes[1], id: "local", regions: [a] };
+  const bridge = { ...map.nodes[0], id: "bridge" };
+  const task = { ...flow, paths: [["entry", "bridge", "response"], ["entry", "local"]],
+    nodes: [...map.nodes, bridge, localExit] };
+  const decide = trace => decidePurposeLensChallenge("selective", [lens, final], lens, [task],
+    { submission: { answer: { findings: [] } }, support: [], traces: [trace] });
+  const trace = { id: task.id, status: "unresolved", outcome: "One path is incomplete.", evidence: [] };
+  const localRef = [0, a.path, 1, 1];
+  const foreignRef = [1, b.path, 2, 2];
+  assert.deepEqual(decide({ ...trace, path_receipts: [[0, "Reached bridge only.", [localRef]]] }).reasons,
+    ["partially-traced-critical-handoff:flow:display"]);
+  assert.equal(decide({ ...trace, path_receipts: [[1, "Local result.", [localRef]]] }).selected, false);
+  assert.equal(decide({ ...trace, path_receipts: [[0, "Reached response.", [localRef, foreignRef]]] }).selected, false);
+});
+
 test("native purpose workflow skips optional challenges without skipping mechanical ownership", async () => {
   const root = await mkdtemp(join(tmpdir(), "purpose-selective-"));
   try {

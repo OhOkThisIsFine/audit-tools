@@ -105,6 +105,45 @@ function coversRange(regions: readonly SourceRegion[], ref: SourceRegion): boole
   return false;
 }
 
+const customPartKey = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+export const PurposeCustomQuestionResultsSchema = z.array(z.strictObject({
+  question_key: customPartKey,
+  part_id: customPartKey,
+  status: z.enum(["answered", "unresolved"]),
+  outcome: prose,
+  source_refs: z.array(region),
+}));
+
+/** Every explicitly approved part has its own bounded outcome; narrative is not a coverage receipt. */
+export function validatePurposeCustomQuestionResults(
+  definitions: readonly CustomLensDefinition[],
+  results: z.infer<typeof PurposeCustomQuestionResultsSchema>,
+  inspected: readonly SourceRegion[],
+  sources: SourceInventory,
+): void {
+  const key = (question: string, part: string) => JSON.stringify([question, part]);
+  const remaining = new Map(definitions.flatMap(({ questions }) => questions.flatMap(question => {
+    const anchors = question.source_refs.map(ref => customSourceRegion(ref, sources));
+    return question.parts.map(part => [key(question.key, part.part_id), anchors] as const);
+  })));
+  for (const result of results) {
+    const id = key(result.question_key, result.part_id);
+    const anchors = remaining.get(id);
+    if (!anchors) throw new Error("Unknown or duplicate confirmed custom question part: " + id);
+    remaining.delete(id);
+    const cites = result.source_refs;
+    if (cites.some(ref => ref.end_line < ref.start_line || !coversRange(inspected, ref))) {
+      throw new Error("Confirmed custom question part must cite exactly inspected source: " + id);
+    }
+    if (result.status === "answered" && !cites.some(ref => anchors.some(anchor =>
+      ref.path === anchor.path && ref.start_line <= anchor.end_line && anchor.start_line <= ref.end_line
+    ))) {
+      throw new Error("Answered custom question part must cite an issued source anchor: " + id);
+    }
+  }
+  if (remaining.size) throw new Error("Missing confirmed custom question parts: " + [...remaining.keys()].join(", "));
+}
+
 export const PurposePlanChallengeSchema = z.strictObject({
   plan_digest: z.string().regex(/^[0-9a-f]{64}$/),
   verdict: z.enum(["accept", "revise"]),
