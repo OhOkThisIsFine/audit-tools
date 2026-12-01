@@ -254,6 +254,14 @@ export async function preparePurposeAuditStep(opts: {
       validatePurposeTraces(obligations, lead.purpose_traces ?? [], inspected);
     }))), read(peer, PeerSchema),
   ]);
+  const answerLocations = new Map<string, string>();
+  function registerAnswer(id: string, spec: FanoutLaneSpec) {
+    const location = laneSubmissionPath(artifactsDir, spec.id);
+    const prior = answerLocations.get(id);
+    if (prior) throw new Error(`Duplicate native submission_id ${JSON.stringify(id)} in ${prior} and ${location}. Correct the later bound answer before continuing.`);
+    answerLocations.set(id, location);
+  }
+  acceptedLeads.forEach((answer, i) => { if (answer) registerAnswer(answer.submission_id, leads[i]!); });
   const lensDecisions = plan.lenses.map((lens, index) => {
     const lead = leadResults[index];
     const submission = acceptedLeads[index];
@@ -362,12 +370,13 @@ export async function preparePurposeAuditStep(opts: {
   const outstanding = support.flatMap(({ spec }, i) => supportResults[i] ? [] : [spec]);
   if (outstanding.length) return emit("inspect named remaining gaps", outstanding);
   const candidateReviews = [
-    ...support.flatMap(({ binding }, i) => supportResults[i]!.submission
-      ? [{ binding, submission: supportResults[i]!.submission!, origin: "followup" as const }] : []),
-    ...challenges.flatMap(({ binding }, i) => challengeSubmissions[i]
-      ? [{ binding, submission: challengeSubmissions[i]!, origin: "challenge" as const }] : []),
+    ...support.flatMap(({ binding, spec }, i) => supportResults[i]!.submission
+      ? [{ binding, submission: supportResults[i]!.submission!, origin: "followup" as const, sourceSpec: spec }] : []),
+    ...challenges.flatMap(({ binding, lane }, i) => challengeSubmissions[i]
+      ? [{ binding, submission: challengeSubmissions[i]!, origin: "challenge" as const, sourceSpec: lane }] : []),
   ];
-  const supportCandidates = candidateReviews.map(({ binding, submission, origin }) => {
+  const supportCandidates = candidateReviews.map(({ binding, submission, origin, sourceSpec }) => {
+    registerAnswer(submission.submission_id, sourceSpec);
     const claims = submission.answer.findings.map(({ finding_id, claim, consequence, source_refs }) =>
       ({ lens_id: binding.lensId, finding_id, claim, consequence, source_refs }));
     const spec = lane("claim_verifier", submission, "Verify specific claims: " + binding.lensId,
@@ -475,7 +484,7 @@ export async function preparePurposeAuditStep(opts: {
       return { id: synthesisCheckId(request), request,
         spec: { ...lane("synthesis_check", { request, boundClaims }, "Independent synthesis check",
           "Answer only the issued source question. Cite what the frozen code establishes or refutes and what you actually inspected. Do not group findings, perform live probes, or expand the audit." +
-          (request.kind === "claim_challenge" ? " Independently decide the exact original claim and its consequence using original-claim.json. Answer the auxiliary source question in outcome, then separately set claim_disposition: retain if the original claim and consequence stand, reject only if contradicted by inspected source, unresolved when material evidence is missing. Do not infer this disposition from yes/no or established/refuted on the auxiliary question." : " Omit claim_disposition for this ordinary check."),
+          (request.kind === "claim_challenge" ? " Independently decide the exact original claim and its consequence using original-claim.json. Answer the auxiliary source question in outcome, then separately set claim_disposition: retain if the original claim and consequence stand, reject only if contradicted by inspected source, unresolved when material evidence is missing. An inconclusive outcome requires unresolved. Do not infer the disposition from yes/no or established/refuted on the auxiliary question." : " Omit claim_disposition for this ordinary check."),
           PurposeSynthesisCheckSchema, [packet("check.json", "Exact decision-changing question and source regions", request),
             ...(request.kind === "claim_challenge" ? [packet("original-claim.json", "Exact original claim, consequence, and citations", boundClaims)] : []),
           ]), optionalContextPaths: compact.optionalContextPaths },

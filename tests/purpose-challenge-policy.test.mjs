@@ -104,7 +104,8 @@ test("native purpose workflow skips optional challenges without skipping mechani
       const { schema_version, snapshot_id, question_id, revision_id, assignment_id } = native.assignment;
       const identity = { schema_version, snapshot_id, question_id, revision_id };
       const scope = [a, b][i];
-      await submit(await next("none"), "lead", {
+      const leadStep = await next("none");
+      const response = {
         narrative: "Inspected assigned lines.",
         support_requests: [],
         submission: { ...identity, assignment_id, submission_id: owner.id + "-answer", inspected_sources: [scope],
@@ -114,7 +115,12 @@ test("native purpose workflow skips optional challenges without skipping mechani
             findings: [], parts: [{ part_id: "assessment", outcome: "clean", observation_ids: ["one"] }],
           },
         },
-      });
+      };
+      if (i === 1) {
+        await submit(leadStep, "lead", { ...response, submission: { ...response.submission, submission_id: lens.id + "-answer" } });
+        await assert.rejects(() => next("none"), /Duplicate native submission_id.*Correct the later bound answer/);
+      }
+      await submit(leadStep, "lead", response);
     }
     await submit(await next("none"), "peer", { comparison: "No external evidence in fixture." });
     const gaps = await next("none");

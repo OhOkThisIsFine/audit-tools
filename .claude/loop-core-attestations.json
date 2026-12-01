@@ -734,6 +734,33 @@
         "src/shared/submission/submissionLedger.ts": "545a2b34d94254b6c5e1eb7a1b6ade0b12f44cba"
       }
     },
+    "93218ce467680946": {
+      "reviewed_by": "/root/attest_dispatch, /root/attest_coverage, /root/attest_evidence (independent subagents)",
+      "attester_class": "agent",
+      "checked": "Independent rechecks confirmed exact prompt and on-demand packet bindings, early rejection of duplicate submission IDs, complete anchored path receipts and partial cross-owner scheduling, exact custom question receipts, and claim-bound explicit synthesis verdicts that cannot misread auxiliary polarity or reuse stale claim evidence.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "1d021f36d1bd137644a5e12efad5eaf830e4c0b3",
+        "ran_at": "2026-12-01T01:12:10.264Z"
+      },
+      "attested_at": "2026-12-01T01:12:17.804Z",
+      "vouches": {
+        "src/audit/cli/confirmIntentStep.ts": "fc732a59762ccd32732d68a1a69fd0c72d5f267d",
+        "src/audit/cli/fanoutLanes.ts": "70cfb2a10a975c9e720d35d108f389dd31fdfa9f",
+        "src/audit/cli/nextStepCommand.ts": "498c97f589d51257a47474d8714b2023ea6e39b3",
+        "src/audit/cli/purposeAuditStep.ts": "4d2cb82b66518bc70b7151d10755547fb8f92900",
+        "src/audit/orchestrator/purposeChallengePolicy.ts": "c85650e159c6382299a708aead087d1a80b894ec",
+        "src/audit/orchestrator/purposeFlowCoverage.ts": "19d785f65346b16865d9ba21057345d887b658a3",
+        "src/audit/orchestrator/purposeFollowup.ts": "1fdae79b44281e0d63a9d6a757e987bea6076a9a",
+        "src/audit/orchestrator/purposePlanning.ts": "643c8ad3f2cb0b8f4d3759b4eede9b0c3bcf0c70",
+        "src/audit/orchestrator/purposeReport.ts": "bba7b32ccf9a557e0fb5986875806442a931e5c4",
+        "src/audit/orchestrator/purposeRoleGuidance.ts": "d3354470d5adc4b3356e747872ed846e39c94733",
+        "src/audit/orchestrator/purposeSynthesis.ts": "5133b956072aa6d8cd45e6de71453659b69be23f",
+        "src/audit/orchestrator/purposeSynthesisIndex.ts": "a82c80d9528f55c673a6048e0ba398e96ec0c815"
+      }
+    },
     "a6bf59c41c6e9e97": {
       "reviewed_by": "codex-design-review",
       "attester_class": "agent",
@@ -1228,7 +1255,7 @@
       "review": "609e6810324dfd7a"
     },
     "src/audit/cli/confirmIntentStep.ts": {
-      "review": "eb60cd3c1af114d2"
+      "review": "93218ce467680946"
     },
     "src/audit/cli/dispatch/hostHandoff.ts": {
       "review": "609e6810324dfd7a"
@@ -1237,7 +1264,7 @@
       "review": "609e6810324dfd7a"
     },
     "src/audit/cli/fanoutLanes.ts": {
-      "review": "4307b59309f25f89"
+      "review": "93218ce467680946"
     },
     "src/audit/cli/foldTransaction.ts": {
       "review": "25937b59112c3661"
@@ -1249,7 +1276,7 @@
       "review": "004f203675a609b6"
     },
     "src/audit/cli/nextStepCommand.ts": {
-      "review": "4307b59309f25f89"
+      "review": "93218ce467680946"
     },
     "src/audit/cli/nextStepHelpers.ts": {
       "review": "4307b59309f25f89"
@@ -1258,7 +1285,7 @@
       "review": "a712756e4b77a26a"
     },
     "src/audit/cli/purposeAuditStep.ts": {
-      "review": "4307b59309f25f89"
+      "review": "93218ce467680946"
     },
     "src/audit/cli/questionReviewCycle.ts": {
       "review": "a712756e4b77a26a"
@@ -1416,26 +1443,32 @@
     "src/audit/orchestrator/projectRuleEvidence.ts": {
       "review": "eadba2ff8958aa32"
     },
+    "src/audit/orchestrator/purposeChallengePolicy.ts": {
+      "review": "93218ce467680946"
+    },
     "src/audit/orchestrator/purposeCoverage.ts": {
       "review": "4307b59309f25f89"
     },
+    "src/audit/orchestrator/purposeFlowCoverage.ts": {
+      "review": "93218ce467680946"
+    },
     "src/audit/orchestrator/purposeFollowup.ts": {
-      "review": "4307b59309f25f89"
+      "review": "93218ce467680946"
     },
     "src/audit/orchestrator/purposePlanning.ts": {
-      "review": "4307b59309f25f89"
+      "review": "93218ce467680946"
     },
     "src/audit/orchestrator/purposeReport.ts": {
-      "review": "4307b59309f25f89"
+      "review": "93218ce467680946"
     },
     "src/audit/orchestrator/purposeRoleGuidance.ts": {
-      "review": "4307b59309f25f89"
+      "review": "93218ce467680946"
     },
     "src/audit/orchestrator/purposeSynthesis.ts": {
-      "review": "4307b59309f25f89"
+      "review": "93218ce467680946"
     },
     "src/audit/orchestrator/purposeSynthesisIndex.ts": {
-      "review": "4307b59309f25f89"
+      "review": "93218ce467680946"
     },
     "src/audit/orchestrator/questionEvidence.ts": {
       "review": "05f8b80e6a4a4b67"
