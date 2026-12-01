@@ -32,6 +32,7 @@ import {
   AUDIT_FINDINGS_FILENAME,
   isFileMissingError,
   readOptionalJsonFile,
+  resolveRunBoundDesignReview,
 } from "audit-tools/shared";
 import type { AnalyzerPolicy } from "audit-tools/shared";
 // The ONE shared table-driven step-emission scaffold. Imported by relative path
@@ -477,9 +478,11 @@ async function cmdNextStepBody(
   if (result.kind === "charter_extraction" && !result.bundle.charter_register) {
     const sinceFlag = getFlag(argv, "--since");
     const activeSince = sinceFlag === undefined ? undefined : await lookupRunSince(artifactsDir, sinceFlag);
+    const challengeMode = resolveRunBoundDesignReview(result.bundle.intent_checkpoint)?.purpose_challenge_mode;
     await NEXT_STEP_EMISSION.emitPlan(currentStepPlan(await preparePurposeAuditStep({
       root, sourceRoot: result.sourceRoot, artifactsDir, bundle: result.bundle,
       ...(activeSince === undefined ? {} : { since: activeSince }),
+      ...(challengeMode === undefined ? {} : { challengeMode }),
     })));
     return;
   }
@@ -1519,10 +1522,10 @@ const emitAnalyzerCalibration = emissionRow<"analyzer_calibration">(
       "For retry, set existing_executable to the trusted analyzer's absolute local path if using it instead of the acquisition recipe. Semgrep requires local_rules for run-only consent (absolute path to a trusted local YAML file or directory); it must not fetch registry rules under that consent. This never grants new execution, install, source/config or network authority. If repair is exhausted or permission was refused, use action limited with recovery: { failure: partial or complete; disposition: exhausted or permission_refused; detail: what you checked or which permission was refused } and coverage: the specific still-missing rules/files.",
       "For a retry, include change: { kind: environment or configuration; detail: the actual fix }. Keep the same frozen scope. Repeat with distinct corrective changes as needed, not a fixed number of retries. An identical runtime and recorded change cannot be retried twice; document missing scope if no further concrete repair is possible. The next step reruns only the named tools and requests a new assessment. Record unaddressed scope under unresolved, including selected checks not run and limitations of any alternatives.",
       JSON.stringify({ input_sha256: result.request.input_sha256, decisions: result.request.tools.map(tool => ({
-        tool: tool.tool, action: tool.incomplete ? "limited" : "accept",
+        tool: tool.tool, action: "<accept only after checking coverage, retry after a change, or limited>",
         reason: "<reason, including repair or calibration tried>",
         coverage: "<verified rule/file scope or specific missing checks>",
-        ...(tool.incomplete ? { recovery: { failure: "<partial or complete>", disposition: "exhausted", detail: "<what was checked or tried; use permission_refused if applicable>" } } : {}),
+        ...(tool.incomplete ? { recovery: { failure: "<partial or complete>", disposition: "<exhausted or permission_refused; include only when limited>", detail: "<what was checked or tried>" } } : {}),
         ...(tool.runner === "host" ? { measurement: { attempt_sha256: tool.measurementAttempt, outcome: "<complete, partial, or failed>", evidence: "<observed command output and coverage>" } } : {}),
       })), unresolved: [] }, null, 2),
       "Latest attempt status and reported coverage, alongside cumulative retained leads (see the full diagnostics for details):",

@@ -37,6 +37,10 @@ export const purposeRoleGuidance = {
     "Do not redo the entire lens. Give evidenced corrections and decision-changing open facts, with the narrowest useful follow-up. Distinguish a missing check from a disproved claim.",
   ].join("\n"),
 
+  targeted_followup: "Investigate only the named remaining questions and source gaps. Do not repeat the lead or challenger review.",
+
+  claim_verifier: "Independently judge the exact candidate claims, not the quality or coverage of the review that produced them.",
+
   peer: [
     "Research comparable tools or projects independently of granular review. Start with the project's goals and constraints and look for simpler or better ways to meet them.",
     "Use public primary sources. Compare specific mechanisms and give concrete benefits, costs and tradeoffs for keeping, removing, adapting, or replacing the current approach.",

@@ -74,8 +74,9 @@ export function verifyPurposeSupport(
     remaining.delete(decision.claim_id);
     const { source_refs: refs } = decision;
     if (refs.some(ref => !isInspected(ref, result.inspected)) ||
-        (decision.disposition !== "unresolved" && !finding.source_refs.some(anchor => isInspected(anchor, refs)))) {
-      throw new Error("A follow-up verification decision requires exact independently inspected source that checks an original citation.");
+        (decision.disposition === "confirmed" && !finding.source_refs.some(anchor => isInspected(anchor, refs))) ||
+        (decision.disposition === "rejected" && !refs.length)) {
+      throw new Error("A verification requires exact independently inspected source: check an original citation for confirmation or cite decisive refuting code for rejection.");
     }
     if (decision.disposition !== "confirmed") held.push({
       answer_id: submission.submission_id, finding_id: decision.claim_id,

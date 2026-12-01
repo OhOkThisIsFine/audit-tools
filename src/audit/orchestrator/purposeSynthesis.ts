@@ -10,7 +10,10 @@ const prose = z.string().trim().min(1);
 const claimRef = z.strictObject({ answer_id: id, finding_id: id });
 const region = z.strictObject({ path: id, start_line: z.number().int().positive(), end_line: z.number().int().positive() });
 const evidence = z.strictObject({ source: region, establishes: prose });
-const check = z.strictObject({ members: z.array(claimRef).min(1), question: prose, regions: z.array(region).min(1) });
+const check = z.strictObject({
+  kind: z.literal("claim_challenge").optional().describe("Check one new contradiction of an undisputed lead claim. Omit for other checks."),
+  members: z.array(claimRef).min(1), question: prose, regions: z.array(region).min(1),
+});
 export const PurposeSynthesisSchema = z.strictObject({
   relationships: z.array(z.strictObject({
     kind: z.enum(["same_defect", "shared_cause", "related", "disputed"]),
@@ -40,6 +43,7 @@ const anchor = (ref: ReviewSubmission["answer"]["findings"][number]["source_refs
   ref.start_line === undefined ? [] : [{ path: ref.path, start_line: ref.start_line, end_line: ref.end_line ?? ref.start_line }];
 export const synthesisCheckId = (request: Check) => purposeDigest({
   members: request.members.map(key).sort(), question: request.question, regions: request.regions.map(r => JSON.stringify(r)).sort(),
+  ...(request.kind ? { kind: request.kind } : {}),
 });
 
 export function validatePurposeSynthesisCheck(answer: CheckAnswer, request: Check, sources: SourceInventory) {
@@ -54,15 +58,19 @@ export function validatePurposeSynthesisCheck(answer: CheckAnswer, request: Chec
 export function validatePurposeSynthesis(input: {
   decision: Decision; submissions: readonly ReviewSubmission[]; issuedDisputes: readonly ClaimRef[];
   followupHolds: readonly ReviewFindingHold[]; receipts: readonly SynthesisCheckReceipt[]; sources: SourceInventory;
+  leadAnswerIds?: readonly string[];
 }) {
   const { decision, submissions, sources } = input;
   const entries = submissions.flatMap(answer =>
     answer.answer.findings.map(claim => [key({ answer_id: answer.submission_id, finding_id: claim.finding_id }), claim] as const));
   const claims = new Map(entries);
   if (claims.size !== entries.length) throw new Error("Duplicate source finding identity in synthesis inputs.");
-  const issued = new Set(input.issuedDisputes.map(key));
+  const originalDisputes = new Set(input.issuedDisputes.map(key));
+  const issued = new Set(originalDisputes);
   const receipts = new Map(input.receipts.map(receipt => [receipt.id, receipt]));
   const holds = [...input.followupHolds];
+  const priorHolds = new Set(holds.map(key));
+  const leadAnswerIds = new Set(input.leadAnswerIds);
   const members = (refs: readonly ClaimRef[]) => {
     const keys = refs.map(key);
     if (new Set(keys).size !== keys.length || keys.some(k => !claims.has(k))) {
@@ -70,6 +78,28 @@ export function validatePurposeSynthesis(input: {
     }
     return keys;
   };
+  function claimChallengeKey(request: Check) {
+    const [claim] = request.members;
+    if (request.members.length !== 1 || !claim || !leadAnswerIds.has(claim.answer_id)) {
+      throw new Error("A synthesis claim challenge must name exactly one lead claim.");
+    }
+    const [claimKey] = members([claim]);
+    if (originalDisputes.has(claimKey!) || priorHolds.has(claimKey!)) {
+      throw new Error("A synthesis claim challenge must name an undisputed, unheld lead claim.");
+    }
+    return claimKey!;
+  }
+  const checkedChallenges = new Map<string, SynthesisCheckReceipt>();
+  for (const receipt of input.receipts) {
+    if (receipt.request.kind !== "claim_challenge") continue;
+    const claimKey = claimChallengeKey(receipt.request);
+    if (checkedChallenges.has(claimKey) || receipt.id !== synthesisCheckId(receipt.request)) {
+      throw new Error("Duplicate or mismatched synthesis claim challenge receipt.");
+    }
+    validatePurposeSynthesisCheck(receipt.answer, receipt.request, sources);
+    checkedChallenges.set(claimKey, receipt);
+  }
+  const outstandingChallenges = new Set(checkedChallenges.keys());
   function validateEvidence(refs: readonly ClaimRef[], citations: readonly z.infer<typeof evidence>[], checkIds: string[], decisive: boolean, needsEstablished = false) {
     const keys = members(refs);
     const spans = citations.map(e => e.source);
@@ -92,20 +122,42 @@ export function validatePurposeSynthesis(input: {
   }
   for (const dispute of decision.disputes) {
     const k = key(dispute.claim);
-    if (!issued.delete(k)) throw new Error("Synthesis resolution does not name an issued dispute: " + JSON.stringify(dispute.claim));
-    validateEvidence([dispute.claim], dispute.evidence, dispute.check_ids, dispute.disposition !== "unresolved", dispute.disposition === "confirmed");
-    if (dispute.disposition !== "confirmed") holds.push({ ...dispute.claim, disposition: dispute.disposition, reason: dispute.rationale });
+    const challenge = checkedChallenges.get(k);
+    if (challenge && outstandingChallenges.delete(k)) {
+      const disposition = { established: "rejected", refuted: "confirmed", inconclusive: "unresolved" } as const;
+      if (dispute.check_ids.length !== 1 || dispute.check_ids[0] !== challenge.id ||
+          dispute.disposition !== disposition[challenge.answer.outcome]) {
+        throw new Error("A synthesis claim challenge disposition must match its exact independent check.");
+      }
+      validateEvidence([dispute.claim], dispute.evidence, dispute.check_ids,
+        dispute.disposition !== "unresolved", dispute.disposition === "rejected");
+    } else {
+      if (!issued.delete(k)) throw new Error("Synthesis resolution does not name an issued dispute: " + JSON.stringify(dispute.claim));
+      validateEvidence([dispute.claim], dispute.evidence, dispute.check_ids,
+        dispute.disposition !== "unresolved", dispute.disposition === "confirmed");
+    }
+    if (dispute.disposition !== "confirmed") holds.push({ ...dispute.claim, disposition: dispute.disposition,
+      reason: challenge ? dispute.rationale + " (independent synthesis check " + challenge.id + ")" : dispute.rationale });
   }
   const pending = new Set<string>();
+  const pendingChallenges = new Set<string>();
   for (const request of decision.checks) {
     members(request.members);
     measurePurposeCoverage(sources, [{ owner: "synthesis-check-request", regions: request.regions }]);
+    if (request.kind === "claim_challenge") {
+      const claimKey = claimChallengeKey(request);
+      if (checkedChallenges.has(claimKey) || pendingChallenges.has(claimKey)) {
+        throw new Error("Synthesis already challenged this lead claim; resolve the independent result instead.");
+      }
+      pendingChallenges.add(claimKey);
+    }
     const id = synthesisCheckId(request);
     if (receipts.has(id) || pending.has(id)) throw new Error("Synthesis repeated an already issued check; retain the result or mark unresolved.");
     pending.add(id);
   }
   if (issued.size && !pending.size) throw new Error("Synthesis must disposition every issued dispute, including unresolved ones.");
-  const unavailable = new Set([...holds.map(key), ...issued]);
+  if (outstandingChallenges.size) throw new Error("Synthesis must disposition every independently checked claim challenge.");
+  const unavailable = new Set([...holds.map(key), ...issued, ...pendingChallenges]);
   const merged = new Set<string>();
   const relationKeys = new Set<string>();
   const consolidations = [];
@@ -146,12 +198,21 @@ export function renderPurposeSynthesis(decision: Decision, report: QuestionAudit
   ]);
   const held = (report.question_review.finding_holds ?? []).map(hold =>
     "- " + hold.disposition + " `" + hold.answer_id + " / " + hold.finding_id + "`: " + hold.reason);
+  const challengeDispositions = decision.disputes.flatMap(dispute => {
+    const receipt = receipts.find(item => item.request.kind === "claim_challenge" && dispute.check_ids.includes(item.id));
+    if (!receipt) return [];
+    const label = dispute.disposition === "confirmed" ? "retained (challenge refuted)" : dispute.disposition;
+    return ["- " + label + " `" + dispute.claim.answer_id + " / " + dispute.claim.finding_id + "`: " + dispute.rationale,
+      "  - Independent check `" + receipt.id + "` (" + receipt.answer.outcome + "): " + receipt.request.question + " — " + receipt.answer.answer,
+      ...receipt.answer.evidence.map(e => "  - " + locations([e.source]) + ": " + e.establishes)];
+  });
   const opportunities = report.question_review.findings.filter(row => row.kind === "design_opportunity")
     .flatMap(row => row.sources.map(source => "- " + source.claim + (source.next_step ? " " + source.next_step : "")));
   return [
     "## Confirmed findings", "", ...(verified.length ? verified : ["No findings confirmed.", ""]),
     ...(relationships.length ? ["## Evidence-linked relationships", "", ...relationships] : []),
     ...(opportunities.length ? ["## Design opportunities", "", ...opportunities, ""] : []),
+    ...(challengeDispositions.length ? ["## Synthesis claim challenges", "", ...challengeDispositions, ""] : []),
     ...(decision.unresolved.length || held.length ? ["## Unresolved or rejected", "", ...held, ...decision.unresolved.map(item => "- " + item), ""] : []),
     "## Peer comparison", "", peer, "",
   ].join("\n");

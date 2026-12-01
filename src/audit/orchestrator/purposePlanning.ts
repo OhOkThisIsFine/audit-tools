@@ -2,9 +2,13 @@
 import { z } from "zod";
 import { hashContent } from "../../shared/hash.js";
 import { stableStringify } from "../../shared/stableStringify.js";
-import { measurePurposeCoverage, type SourceInventory } from "./purposeCoverage.js";
+import { isCustomLensConfirmationCurrent, type IntentCheckpoint } from "../../shared/types/intentCheckpoint.js";
+import { ReviewLensSchema, type ReviewLens } from "../../shared/types/reviewQuestion.js";
+import { measurePurposeCoverage, type SourceInventory, type SourceRegion } from "./purposeCoverage.js";
+import { questionLensSelectionIssue } from "./lensSelection.js";
 
 const id = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/);
+const purposeLensId = z.union([id, z.string().regex(/^custom:[a-z0-9]+(?:-[a-z0-9]+)*$/)]);
 const prose = z.string().trim().min(1);
 const region = z.strictObject({
   path: z.string().min(1),
@@ -34,7 +38,7 @@ export type PurposeMap = z.infer<typeof PurposeMapSchema>;
 
 export const PurposePlanSchema = z.strictObject({
   lenses: z.array(z.strictObject({
-    id,
+    id: purposeLensId,
     purpose: prose,
     distinct_contribution: prose,
     nodes: z.array(id),
@@ -45,6 +49,61 @@ export const PurposePlanSchema = z.strictObject({
   })).min(1),
 });
 export type PurposePlan = z.infer<typeof PurposePlanSchema>;
+
+/** Generated short IDs and explicit canonical IDs share the report namespace. */
+export function canonicalPurposeLensId(id: string): ReviewLens {
+  const canonical = ReviewLensSchema.safeParse(id);
+  if (canonical.success) return canonical.data;
+  const slug = id.replace(/[-_]+/g, "-").replace(/-$/u, "");
+  return ReviewLensSchema.parse(`custom:${slug}${slug !== id ? "-" + hashContent(id, { length: 8 }) : ""}`);
+}
+
+type LensSelection = NonNullable<IntentCheckpoint["lens_selection"]>;
+type CustomLensDefinition = NonNullable<LensSelection["custom"]>["definitions"][number];
+export interface PurposeLensPolicy {
+  include?: readonly string[];
+  exclude: readonly string[];
+  custom: readonly CustomLensDefinition[];
+}
+
+function customSourceRegion(ref: CustomLensDefinition["questions"][number]["source_refs"][number],
+  sources: SourceInventory): SourceRegion {
+  const source = Object.hasOwn(sources, ref.path) ? sources[ref.path] : undefined;
+  if (source === undefined) throw new Error("Confirmed purpose lens refers to source outside the admitted snapshot: " + ref.path);
+  const lines = source.length ? source.split("\n").length - Number(source.endsWith("\n")) : 0;
+  const start_line = ref.start_line ?? 1;
+  const end_line = ref.end_line ?? ref.start_line ?? lines;
+  if (end_line > lines || end_line < start_line) throw new Error("Confirmed purpose lens has an invalid source range: " + ref.path);
+  return { path: ref.path, start_line, end_line };
+}
+
+export function purposeLensPolicy(intent: IntentCheckpoint | undefined, sources: SourceInventory): PurposeLensPolicy {
+  const selection = intent?.lens_selection;
+  const issue = questionLensSelectionIssue(selection);
+  if (issue) throw new Error(issue);
+  const include = selection?.include;
+  if (include?.length === 0) throw new Error("The confirmed lens list is empty. Stop at mechanical evidence or reconfirm lenses before purpose review.");
+  const custom = (include ?? []).flatMap(lens => {
+    if (!lens.startsWith("custom:")) return [];
+    const definition = selection?.custom?.definitions.find(entry => entry.lens === lens);
+    if (!definition || !isCustomLensConfirmationCurrent(selection?.custom?.answered_at, intent?.confirmed_at)) {
+      throw new Error("Reconfirm the exact questions and source anchors for " + lens + " before purpose review.");
+    }
+    for (const question of definition.questions) for (const ref of question.source_refs) customSourceRegion(ref, sources);
+    return [definition];
+  });
+  return { ...(include === undefined ? {} : { include: [...new Set(include)] }), exclude: selection?.exclude ?? [], custom };
+}
+
+function coversRange(regions: readonly SourceRegion[], ref: SourceRegion): boolean {
+  let cursor = ref.start_line;
+  for (const span of regions.filter(region => region.path === ref.path).sort((a, b) => a.start_line - b.start_line)) {
+    if (span.start_line > cursor) break;
+    cursor = Math.max(cursor, span.end_line + 1);
+    if (cursor > ref.end_line) return true;
+  }
+  return false;
+}
 
 export const PurposePlanChallengeSchema = z.strictObject({
   plan_digest: z.string().regex(/^[0-9a-f]{64}$/),
@@ -116,8 +175,9 @@ export function purposeMermaid(map: PurposeMap): string {
   ].join("\n");
 }
 
-export function inspectPurposePlan(plan: PurposePlan, map: PurposeMap, sources: SourceInventory) {
-  distinct(plan.lenses.map(lens => lens.id), "lens ID");
+export function inspectPurposePlan(plan: PurposePlan, map: PurposeMap, sources: SourceInventory,
+  policy: PurposeLensPolicy = { exclude: [], custom: [] }) {
+  const effective = distinct(plan.lenses.map(lens => canonicalPurposeLensId(lens.id)), "canonical lens ID");
   const nodes = new Set(map.nodes.map(node => node.id));
   for (const lens of plan.lenses) {
     for (const node of lens.nodes) if (!nodes.has(node)) throw new Error("Lens " + lens.id + " references unknown node " + node);
@@ -128,9 +188,33 @@ export function inspectPurposePlan(plan: PurposePlan, map: PurposeMap, sources: 
   const expected = measurePurposeCoverage(sources, plan.lenses.map(lens => ({
     owner: lens.id, regions: [...lens.primary_regions, ...lens.inspect_regions],
   })));
+  const lens_selection_issues: string[] = [];
+  if (policy.include !== undefined) {
+    for (const id of policy.include) {
+      if (!effective.has(id)) lens_selection_issues.push("Include the confirmed lens " + id + ".");
+    }
+    for (const id of effective) {
+      if (!policy.include.includes(id)) lens_selection_issues.push("Remove " + id + " (not in the confirmed exact list).");
+    }
+  }
+  for (const id of effective) {
+    if (policy.exclude.includes(id)) lens_selection_issues.push("Remove the explicitly excluded lens " + id + ".");
+  }
+  for (const definition of policy.custom) {
+    const planned = plan.lenses.find(lens => canonicalPurposeLensId(lens.id) === definition.lens);
+    if (!planned) continue;
+    const scope = [...planned.primary_regions, ...planned.inspect_regions];
+    for (const question of definition.questions) for (const ref of question.source_refs) {
+      const required = customSourceRegion(ref, sources);
+      if (!coversRange(scope, required)) lens_selection_issues.push(
+        `${definition.lens} question ${question.key} requires assigned inspection of ${required.path}:${required.start_line}-${required.end_line}.`,
+      );
+    }
+  }
   return {
     plan_digest: purposeDigest(plan),
     ownership,
+    lens_selection_issues,
     leads: plan.lenses.map(lens => ({
       id: lens.id, authored_prompt_bytes: Buffer.byteLength(lens.prompt),
       expected_source_bytes: expected.owner_bytes[lens.id] ?? 0,

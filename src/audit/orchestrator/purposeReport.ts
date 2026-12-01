@@ -7,7 +7,7 @@ import {
   QuestionAuditFindingsReportSchema, questionClaimKey, type ReviewFindingConsolidation, type ReviewFindingHold,
 } from "../../shared/types/questionReviewReport.js";
 import {
-  BuiltInReviewLensSchema, REVIEW_QUESTION_CONTRACT_VERSION, ReviewLensSchema, ReviewPlanSchema,
+  REVIEW_QUESTION_CONTRACT_VERSION, ReviewPlanSchema,
   ReviewSubmissionSchema, type CurrentQuestionDependencies, type ReviewAcceptedAnswer,
   type ReviewDependency, type ReviewEvidence, type ReviewQuestion,
 } from "../../shared/types/reviewQuestion.js";
@@ -16,7 +16,7 @@ import {
 } from "../cli/dispatch/questionReviewAcceptance.js";
 import { buildQuestionAuditFindingsReport, type SharedCauseGroup } from "../reporting/questionReport.js";
 import type { SourceInventory, SourceRegion } from "./purposeCoverage.js";
-import { purposeDigest, type PurposePlan } from "./purposePlanning.js";
+import { canonicalPurposeLensId, purposeDigest, type PurposePlan } from "./purposePlanning.js";
 
 const schema_version = REVIEW_QUESTION_CONTRACT_VERSION;
 const assessment = "assessment";
@@ -60,11 +60,7 @@ export function makePurposeReportBinding(input: {
     ...(input.followupKey ? { followupKey: input.followupKey } : {}),
   });
   const identity = { schema_version, snapshot_id: snapshotId, question_id, revision_id } as const;
-  const builtIn = BuiltInReviewLensSchema.safeParse(lens.id);
-  const lensSlug = lens.id.replace(/[-_]+/g, "-").replace(/-$/u, "");
-  const reportLens = builtIn.success ? builtIn.data : ReviewLensSchema.parse(
-    `custom:${lensSlug}${lensSlug !== lens.id ? "-" + hashContent(lens.id, { length: 8 }) : ""}`,
-  );
+  const reportLens = canonicalPurposeLensId(lens.id);
   const question: ReviewQuestion = {
     ...identity,
     lens: reportLens,

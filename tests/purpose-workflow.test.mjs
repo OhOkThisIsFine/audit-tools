@@ -87,13 +87,16 @@ test("purpose phases resume independently and preserve source coverage through s
       && /current issued assignment/.test(error.message));
     const prompt = await submit(dispatched, "lead", { narrative: "Checked total, not display.", submission, support_requests: [] });
     assert.ok(prompt.includes(lens.prompt));
+    assert.match(prompt, /purpose-coverage-index\.json/);
+    assert.match(prompt, /On demand: Exact ordered paths/);
+    assert.match(prompt, /On demand: Exact native finding submission shape/);
     await submit(dispatched, "lead", { narrative: "Checked only the input.", submission, support_requests: [],
       purpose_traces: [{ id: "flow:customer-balance", status: "checked", outcome: "Amount read",
-        evidence: [["input", "ledger.js", 1, 1]] }] });
+        evidence: [["input", "ledger.js", 1, 1]], path_receipts: [[0, "Amount passed onwards.", [[0, "ledger.js", 1, 1]]]] }] });
     await assert.rejects(next, /Checked purpose trace needs evidence for every node/);
     await submit(dispatched, "lead", { narrative: "Claimed the display without inspecting it.", submission, support_requests: [],
       purpose_traces: [{ id: "flow:customer-balance", status: "checked", outcome: "Converted the amount.",
-        evidence: [["input", "ledger.js", 1, 1], ["output", "ledger.js", 2, 2]] }] });
+        evidence: [["input", "ledger.js", 1, 1], ["output", "ledger.js", 2, 2]], path_receipts: [[0, "Amount converted.", [[0, "ledger.js", 2, 2]]]] }] });
     await assert.rejects(next, /Purpose trace needs an admitted inspected citation/);
     await submit(dispatched, "lead", { narrative: "Checked only the input.", submission, support_requests: [],
       purpose_traces: [{ id: "flow:customer-balance", status: "unresolved", outcome: "Display not yet traced.",
@@ -150,11 +153,12 @@ test("purpose phases resume independently and preserve source coverage through s
       source_refs: [second], evidence_ids: [], observation_ids: ["display"], verification: [] };
     const alias = { ...discrepancy, finding_id: "formatted-type", claim: "The formatting conversion changes the return type" };
     const distinct = { ...discrepancy, finding_id: "format-value", claim: "Summary also fails a distinct format contract" };
-    const followupPrompt = await readFile(gap.artifactPaths[laneKey(gap, "lens_challenger")], "utf8");
+    const followupPrompt = await readFile(gap.artifactPaths[laneKey(gap, "targeted_followup")], "utf8");
     const followupSchemaPath = gap.access.read_paths.find(path => path.endsWith("followup-result-schema.json"));
     const followupSchema = await readFile(followupSchemaPath, "utf8");
     assert.ok(Buffer.byteLength(followupPrompt) < 8_000, "must not inline the full result schema");
     assert.match(followupPrompt, /sole part_id is assessment/);
+    assert.doesNotMatch(followupPrompt, /Then compare with the lead's work/);
     assert.ok(followupPrompt.includes(hashContent(followupSchema)));
     assert.deepEqual(JSON.parse(followupSchema).required, ["narrative", "inspected", "unresolved"]);
     const followupPacket = gap.access.read_paths.find(path => path.endsWith("followups.json"));
@@ -163,10 +167,10 @@ test("purpose phases resume independently and preserve source coverage through s
     assert.deepEqual(queued.requests, requests);
     assert.deepEqual(queued.purpose_tasks.map(task => task.id), ["flow:customer-balance", "module:support"]);
     const anchorTuples = [["input", "ledger.js", 1, 1], ["output", "ledger.js", 2, 2]];
-    await submit(gap, "lens_challenger", { narrative: "Checked the display return type.", inspected: [all], unresolved: [],
+    await submit(gap, "targeted_followup", { narrative: "Checked the display return type.", inspected: [all], unresolved: [],
       purpose_traces: [
         { id: "flow:customer-balance", status: "checked", outcome: "The item amount is converted to the displayed string.",
-          evidence: anchorTuples },
+          evidence: anchorTuples, path_receipts: [[0, "The output is a string.", [[0, "ledger.js", 2, 2]]]] },
         { id: "module:support", status: "unresolved", outcome: "No evidence of a release path in scope.", evidence: [] },
       ],
       submission: { ...followupIdentity, assignment_id: followupAssignment, submission_id: "followup-answer",
@@ -178,7 +182,7 @@ test("purpose phases resume independently and preserve source coverage through s
         } } });
     const verification = await next();
     assert.equal(verification.progress.summary, "verify discoveries from targeted follow-up");
-    const verifyKeys = Object.keys(verification.artifactPaths).filter(key => key.startsWith("purpose_lens_challenger_") && key.endsWith("_prompt"));
+    const verifyKeys = Object.keys(verification.artifactPaths).filter(key => key.startsWith("purpose_claim_verifier_") && key.endsWith("_prompt"));
     assert.equal(verifyKeys.length, 2);
     const verifyKeyFor = async (findingId) => {
       for (const key of verifyKeys) {
@@ -189,15 +193,16 @@ test("purpose phases resume independently and preserve source coverage through s
           assert.match(prompt, /Resolve the actual values and branch taken/);
           assert.match(prompt, /strongest plausible alternative/);
           assert.match(prompt, /Confirm only if both are supported/);
+          assert.doesNotMatch(prompt, /Then compare with the lead's work/);
           return key;
         }
       }
       assert.fail("No verifier issued for " + findingId);
     };
-    await submit(verification, "lens_challenger", { inspected: [first], decisions: [{
+    await submit(verification, "claim_verifier", { inspected: [first], decisions: [{
       claim_id: challengeClaim.finding_id, disposition: "confirmed", reason: "Nothing guards the property read.", source_refs: [first],
     }] }, await verifyKeyFor(challengeClaim.finding_id));
-    await submit(verification, "lens_challenger", { inspected: [second], decisions: [discrepancy, alias, distinct].map(({ finding_id }) => ({
+    await submit(verification, "claim_verifier", { inspected: [second], decisions: [discrepancy, alias, distinct].map(({ finding_id }) => ({
       claim_id: finding_id, disposition: "confirmed", reason: "The conversion determines the public return type.", source_refs: [second],
     })) }, await verifyKeyFor(discrepancy.finding_id));
     const synthesis = await next();

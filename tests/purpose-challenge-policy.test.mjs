@@ -103,9 +103,10 @@ test("native purpose workflow skips optional challenges without skipping mechani
     await submit(await next("none"), "peer", { comparison: "No external evidence in fixture." });
     const gaps = await next("none");
     assert.equal(gaps.progress.summary, "inspect named remaining gaps");
-    await submit(gaps, "lens_challenger", { narrative: "Followed the display path.", inspected: [a, b], unresolved: [],
+    await submit(gaps, "targeted_followup", { narrative: "Followed the display path.", inspected: [a, b], unresolved: [],
       purpose_traces: [{ id: flow.id, status: "checked", outcome: "Display uses input.",
-        evidence: [["entry", a.path, 1, 1], ["response", b.path, 2, 2]] }] });
+        evidence: [["entry", a.path, 1, 1], ["response", b.path, 2, 2]],
+        path_receipts: [[0, "Display uses input.", [[0, b.path, 2, 2]]]] }] });
     const synthesis = await next("none");
     assert.equal(synthesis.progress.summary, "synthesize findings and resolve evidence-backed relationships");
     await submit(synthesis, "synthesis", { relationships: [], disputes: [], checks: [], unresolved: [] });

@@ -218,6 +218,8 @@ export const IntentCheckpointSchema = z
          */
         answered_at: z.string().optional(),
         conceptual_depth: z.enum(["shallow", "deep"]).optional(),
+        /** Independent challenge coverage in the purpose-mapped audit. */
+        purpose_challenge_mode: z.enum(["full", "selective", "none"]).optional(),
         perspectives: z.union([z.number().int().min(1), ConceptualPerspectiveSelectionSchema]).optional(),
         /**
          * The premise-height consent dial (how far up a finding may reach),

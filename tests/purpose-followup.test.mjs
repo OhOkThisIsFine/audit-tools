@@ -54,6 +54,14 @@ test("independent verification is exhaustive, exact, and source-bound", () => {
     inspected: [second] }, sources), /independently inspected source/);
 });
 
+test("refuting a claim can cite a narrower decisive branch, not an unrelated empty result", () => {
+  const broadFinding = { ...findings[0], source_refs: [{ ...first, end_line: 2 }] };
+  const broad = { ...submission, answer: { ...submission.answer, findings: [broadFinding, findings[1]] } };
+  const rejected = { ...confirmed, disposition: "rejected", reason: "The first branch exits before the duplicate write." };
+  assert.equal(verifyPurposeSupport(broad, { inspected: [first], decisions: [rejected, unresolved] }, sources)[0].disposition, "rejected");
+  assert.throws(() => verifyPurposeSupport(broad, { inspected: [first], decisions: [{ ...rejected, source_refs: [] }, unresolved] }, sources), /decisive refuting code/);
+});
+
 test("one unresolved candidate does not suppress a verified sibling or lose source provenance", () => {
   const findingHolds = verifyPurposeSupport(submission, verification, sources);
   const inputs = { bindings: [lead, binding], submissions: [submission], auditRead: null,

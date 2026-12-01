@@ -46,6 +46,8 @@ export interface GeneratedLaneContextFile {
   /** What the file is, as the lane prompt's "Read-only context files" section names it. */
   label: string;
   text: string;
+  /** Bound for integrity and listed for on-demand reading, not part of initial workload. */
+  optional?: boolean;
 }
 
 /**
@@ -357,16 +359,16 @@ export async function materializeFanoutLanes(params: {
       }
       generatedContextPaths.push(path);
     }
-    const requiredContextPaths = new Set([...(spec.contextPaths ?? []), ...generatedContextPaths]);
+    const requiredContextPaths = new Set([...(spec.contextPaths ?? []), ...generatedContextPaths.filter((_, i) => !generated[i]!.optional)]);
     if (spec.optionalContextPaths?.length && requirement === "ordinary") {
       throw new Error(`Lane '${spec.id}' carries optional evidence but no review binding to bind it into.`);
     }
     const contextInputs = await Promise.all(
-      uniqueSorted([...requiredContextPaths, ...(spec.optionalContextPaths ?? [])]).map(describeInput),
+      uniqueSorted([...requiredContextPaths, ...generatedContextPaths, ...(spec.optionalContextPaths ?? [])]).map(describeInput),
     );
     const inputBindingText = requirement === "ordinary" || contextInputs.length === 0 ? "" : `\n\n## Bound input fingerprints\n${contextInputs.map(input => `${input.path}: ${input.sha256}`).join("\n")}`;
     const revisionText = spec.semanticInputRevision === undefined ? "" : `\n\nReview input revision: ${spec.semanticInputRevision}`;
-    const readOnlyContextText = generated.length === 0 ? "" : renderReadOnlyContextSection(generated.map((file, index) => ({ path: generatedContextPaths[index]!, label: file.label })));
+    const readOnlyContextText = generated.length === 0 ? "" : renderReadOnlyContextSection(generated.map((file, index) => ({ path: generatedContextPaths[index]!, label: (file.optional ? "On demand: " : "") + file.label })));
     const body = footedPromptText(spec.promptText + revisionText + inputBindingText + readOnlyContextText, resultPath, usesFrozenSource(spec.id) ? params.sourceRoot : undefined) + (requirement === "ordinary" ? "" : "\nRequired independent review: use a context that did not author the work. If unavailable, return an unavailable declaration; never substitute self-review.");
     const bound = requirement === "ordinary" ? { text: body, sha256: hashContent(body) } : bindWorkerPrompt(body, digest => [
       "## Bound review submission",
