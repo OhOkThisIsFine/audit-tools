@@ -184,7 +184,13 @@ test("purpose phases resume independently and preserve source coverage through s
       for (const key of verifyKeys) {
         const prompt = await readFile(verification.artifactPaths[key], "utf8");
         const packet = verification.access.read_paths.find(p => p.endsWith("followup-claims.json") && prompt.includes(p.replaceAll("\\", "/")));
-        if (packet && JSON.parse(await readFile(packet, "utf8")).some(claim => claim.finding_id === findingId)) return key;
+        if (packet && JSON.parse(await readFile(packet, "utf8")).some(claim => claim.finding_id === findingId)) {
+          assert.match(prompt, /Re-derive the behavior from source/);
+          assert.match(prompt, /Resolve the actual values and branch taken/);
+          assert.match(prompt, /strongest plausible alternative/);
+          assert.match(prompt, /Confirm only if both are supported/);
+          return key;
+        }
       }
       assert.fail("No verifier issued for " + findingId);
     };

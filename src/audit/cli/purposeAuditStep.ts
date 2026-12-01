@@ -347,7 +347,12 @@ export async function preparePurposeAuditStep(opts: {
     const claims = submission.answer.findings.map(({ finding_id, claim, consequence, source_refs }) =>
       ({ finding_id, claim, consequence, source_refs }));
     const spec = lane("lens_challenger", submission, "Verify follow-up defects: " + binding.lensId,
-      "Independently verify only these follow-up claims against the frozen source. Inspect the relevant code and look for plausible alternatives. Return exactly one decision per issued claim_id (the candidate's finding_id). For each confirmation or rejection at least one original citation must be fully covered by your independently inspected decision citations. If the evidence is insufficient, mark unresolved. Do not look for new findings or repeat the lens.",
+      [
+        "Independently verify only the attached claims against the frozen source. Treat each claim as a hypothesis, not a conclusion. Re-derive the behavior from source instead of checking only that the cited code exists.",
+        "Check the exact premise: trace one concrete representative case through the decisive conditions and operations using static source inspection. Resolve the actual values and branch taken; do not assume them from the claim. Read beyond the original citation when a caller, guard, configuration, or other branch can change the outcome. Check the strongest plausible alternative that would defeat the claim. Do not probe live targets or develop or reproduce exploits.",
+        "In reason, state the case and observed result, then explain whether it establishes both the claimed behavior and consequence, or what contradicts them. Confirm only if both are supported; reject a claim contradicted by source; mark unresolved and name the missing premise when the evidence is insufficient. Do not replace the claim with a nearby one or look for new findings.",
+        "Return exactly one decision per issued claim_id (the candidate's finding_id). Cite the decisive source you inspected. For each confirmation or rejection at least one original citation must be fully covered by your independently inspected decision citations.",
+      ].join("\n"),
       PurposeSupportVerificationSchema, [packet("followup-claims.json", "Claims requiring independent verification", claims)],
       "verify:" + binding.question.question_id);
     return { binding, submission, spec, origin };
