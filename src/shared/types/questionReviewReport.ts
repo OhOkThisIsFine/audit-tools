@@ -1,7 +1,7 @@
 // sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
 import { z } from "zod";
 import { AuditFindingsReportSchema, type Finding } from "./finding.js";
-import { confidenceRank, severityRank } from "./lens.js";
+import { confidenceRank, SEVERITIES, severityRank } from "./lens.js";
 import { hashContent } from "../hash.js";
 import { uniqueSorted } from "../compareCodeUnits.js";
 import { countBy } from "../countBy.js";
@@ -38,6 +38,12 @@ const FindingHoldSchema = z.strictObject({
   answer_id: id, finding_id: id, disposition: z.enum(["rejected", "unresolved"]), reason: id,
 });
 export type ReviewFindingHold = z.infer<typeof FindingHoldSchema>;
+const FindingNarrowingSchema = z.strictObject({
+  answer_id: id, finding_id: id, retained_claim: id, retained_consequence: id, severity: z.enum(SEVERITIES), reason: id,
+  evidence: z.array(z.strictObject({path: id, start_line: z.number().int().positive(),
+    end_line: z.number().int().positive(), establishes: id})).min(1),
+});
+export type ReviewFindingNarrowing = z.infer<typeof FindingNarrowingSchema>;
 
 export const QuestionReviewReportSchema = z.strictObject({
   schema_version: z.literal(REVIEW_QUESTION_CONTRACT_VERSION),
@@ -50,6 +56,7 @@ export const QuestionReviewReportSchema = z.strictObject({
   }).refine(row => row.inspected_count + row.gaps.length === row.admitted_count &&
     new Set(row.gaps).size === row.gaps.length, "File coverage counts must match the distinct gaps").optional(),
   analyzer_coverage_gaps: z.array(z.string().min(1)).optional(),
+  material_gaps: z.array(id).optional(),
   inventory: ReviewPlanObjectSchema.shape.inventory,
   omissions: ReviewPlanObjectSchema.shape.omissions,
   lens_decisions: ReviewPlanObjectSchema.shape.lens_decisions,
@@ -84,6 +91,7 @@ export const QuestionReviewReportSchema = z.strictObject({
   })),
   consolidations: z.array(ReviewFindingConsolidationSchema),
   finding_holds: z.array(FindingHoldSchema).optional(),
+  finding_narrowings: z.array(FindingNarrowingSchema).optional(),
   accepted: z.array(ReviewAcceptedAnswerSchema),
   adjudications: z.array(ReviewAdjudicationSchema),
   reopens: z.array(ReviewReopenEventSchema).optional(),
@@ -126,16 +134,30 @@ export function questionPartHasSupport(
 /** The only canonical actionable projection. Narrative prose never edits it. */
 export function projectCanonicalQuestionFinding(
   row: FindingRow, lens: string, submissions: readonly Submission[],
+  narrowings: ReadonlyMap<string, ReviewFindingNarrowing> = new Map(),
+  retainAllEffects = false,
 ): Finding {
-  const source = [...row.sources].sort((a, b) =>
+  const adjustments = row.sources.map((claim, i) =>
+    narrowings.get(questionClaimKey(submissions[i]!.submission_id, claim.finding_id)));
+  const effectiveSources = row.sources.map((claim, i) => {
+    const narrowing = adjustments[i];
+    if (!narrowing) return claim;
+    return { ...claim, claim: narrowing.retained_claim, consequence: narrowing.retained_consequence,
+      severity: narrowing.severity, next_step: "Address only the independently supported effect.",
+      source_refs: narrowing.evidence.map(({ establishes: _establishes, ...source }) => source),
+      evidence_ids: [], verification: [] };
+  });
+  const source = [...effectiveSources].sort((a, b) =>
     severityRank(b.severity) - severityRank(a.severity) || confidenceRank(b.confidence) - confidenceRank(a.confidence),
   )[0]!;
-  const locations = new Map(row.sources.flatMap(claim => claim.source_refs.map(ref => [
-    stableStringify(ref),
-    { path: ref.path, line_start: ref.start_line, line_end: ref.end_line },
+  const locations = new Map(effectiveSources.flatMap(claim => claim.source_refs.map(ref => [
+    stableStringify(ref), {path: ref.path, line_start: ref.start_line, line_end: ref.end_line},
   ] as const)));
-  const analyzer = row.sources.flatMap(claim => claim.verification).find(item => item.kind === "analyzer");
+  const analyzer = effectiveSources.flatMap(claim => claim.verification).find(item => item.kind === "analyzer");
   const evidence = uniqueSorted(row.sources.flatMap((claim, index) => {
+    const adjustment = adjustments[index];
+    if (adjustment) return adjustment.evidence.map(ref =>
+      ref.path + ":" + ref.start_line + "-" + ref.end_line + ": " + ref.establishes);
     const answer = submissions[index]!.answer;
     const citations = answer.observations.flatMap(observation => {
       if (observation.kind !== "source_confirmed" || !claim.observation_ids?.includes(observation.observation_id) ||
@@ -153,8 +175,11 @@ export function projectCanonicalQuestionFinding(
     id: row.canonical_finding_id, title: source.claim, category: "confirmed_defect",
     lens, severity: downgrade ? "high" : source.severity, confidence: source.confidence,
     ...(downgrade ? { severity_downgraded_from: "critical" as const } : {}),
-    summary: source.consequence, affected_files: [...locations.values()],
-    evidence, question_review_sources: row.sources,
+    summary: retainAllEffects && effectiveSources.length > 1
+      ? [...new Set(effectiveSources.map(claim => claim.claim + ": " + claim.consequence))].join("\n\n")
+      : source.consequence,
+    affected_files: [...locations.values()],
+    evidence, question_review_sources: effectiveSources,
     ...(analyzer ? { analyzer_provenance: analyzer.provenance } : {}),
   };
 }
@@ -217,8 +242,8 @@ export const QuestionAuditFindingsReportSchema = z.intersection(
   if (held.size !== holds.length || [...held].some(key => !historicalKeys.has(key))) {
     issue("finding holds must name distinct accepted claims");
   }
-  if (holds.some(hold => hold.disposition === "unresolved") && report.question_review.completion === "complete") {
-    issue("unresolved finding holds require incomplete review status");
+  if ((holds.some(hold => hold.disposition === "unresolved") || report.question_review.material_gaps?.length) && report.question_review.completion === "complete") {
+    issue("unresolved findings or material gaps require incomplete review status");
   }
   const dispositions = report.question_review.signal_dispositions;
   if (dispositions && (new Set(dispositions.map(row => row.signal_id)).size !== dispositions.length ||
@@ -238,10 +263,15 @@ export const QuestionAuditFindingsReportSchema = z.intersection(
   if (findings.some((row) => row.sources.some((claim) => !acceptedClaims.has(stableStringify(claim))))) {
     issue("canonical findings must reference accepted source claims");
   }
+  const narrowingRows = report.question_review.finding_narrowings;
+  const narrowings = new Map(narrowingRows?.map(row => [questionClaimKey(row.answer_id, row.finding_id), row]));
+  if (narrowings.size !== (narrowingRows?.length ?? 0) || [...narrowings].some(([k, row]) => !supportedClaims.has(k) || severityRank(row.severity) > severityRank(supportedClaims.get(k)!.claim.severity))) {
+    issue("finding narrowings must name distinct supported claims");
+  }
   const usedClaims = new Set<string>();
   for (const row of report.findings) {
     const projected = byId.get(row.id);
-    if (!projected?.actionable || stableStringify(row.question_review_sources) !== stableStringify(projected.sources)) {
+    if (!projected?.actionable) {
       issue("an actionable row is missing its exact accepted source claims");
       continue;
     }
@@ -255,7 +285,7 @@ export const QuestionAuditFindingsReportSchema = z.intersection(
     }
     if (supported.keys.some(key => usedClaims.has(key))) issue("an accepted claim cannot nominate two actionable findings");
     for (const key of supported.keys) usedClaims.add(key);
-    if (stableStringify(row) !== stableStringify(projectCanonicalQuestionFinding(projected, lens, supported.rows.map(({ submission }) => submission)))) {
+    if (stableStringify(row) !== stableStringify(projectCanonicalQuestionFinding(projected, lens, supported.rows.map(({ submission }) => submission), narrowings, narrowingRows !== undefined))) {
       issue("an actionable row disagrees with its canonical accepted-claim projection");
     }
   }

@@ -1,6 +1,7 @@
 // sites-pinned: tests/purpose-workflow.test.mjs
 import { z } from "zod";
-import { questionClaimKey, type QuestionAuditFindingsReport, type ReviewFindingHold } from "../../shared/types/questionReviewReport.js";
+import { SEVERITIES, severityRank } from "../../shared/types/lens.js";
+import { questionClaimKey, type QuestionAuditFindingsReport, type ReviewFindingHold, type ReviewFindingNarrowing } from "../../shared/types/questionReviewReport.js";
 import type { ReviewSubmission } from "../../shared/types/reviewQuestion.js";
 import { measurePurposeCoverage, type SourceInventory, type SourceRegion } from "./purposeCoverage.js";
 import { purposeDigest } from "./purposePlanning.js";
@@ -29,8 +30,9 @@ export const PurposeSynthesisSchema = z.strictObject({
 });
 export const PurposeSynthesisCheckSchema = z.strictObject({
   answer: prose, outcome: z.enum(["established", "refuted", "inconclusive"]),
-  claim_disposition: z.enum(["retain", "reject", "unresolved"]).optional()
+  claim_disposition: z.enum(["retain", "narrow", "reject", "unresolved"]).optional()
     .describe("Required for claim_challenge only. Judge the original claim and consequence, not the polarity of the source question."),
+  narrowing: z.strictObject({retained_claim: prose, retained_consequence: prose, severity: z.enum(SEVERITIES), reason: prose}).optional(),
   inspected: z.array(region), evidence: z.array(evidence),
 });
 type Decision = z.infer<typeof PurposeSynthesisSchema>;
@@ -56,6 +58,9 @@ export function validatePurposeSynthesisCheck(answer: CheckAnswer, request: Chec
   } else if (answer.claim_disposition !== undefined) {
     throw new Error("Only a synthesis claim challenge can decide an original claim's disposition.");
   }
+  if ((answer.claim_disposition === "narrow") !== (answer.narrowing !== undefined)) {
+    throw new Error("Only an independent narrow disposition supplies the retained claim, consequence, and reason.");
+  }
   measurePurposeCoverage(sources, [{ owner: "synthesis-check", regions: [...answer.inspected, ...answer.evidence.map(e => e.source)] }]);
   if ((answer.outcome !== "inconclusive" && (!answer.evidence.length ||
       !answer.evidence.some(e => request.regions.some(r => overlaps(r, e.source))))) ||
@@ -78,6 +83,7 @@ export function validatePurposeSynthesis(input: {
   const issued = new Set(originalDisputes);
   const receipts = new Map(input.receipts.map(receipt => [receipt.id, receipt]));
   const holds = [...input.followupHolds];
+  const findingNarrowings: ReviewFindingNarrowing[] = [];
   const priorHolds = new Set(holds.map(key));
   const leadAnswerIds = new Set(input.leadAnswerIds);
   const members = (refs: readonly ClaimRef[]) => {
@@ -133,12 +139,19 @@ export function validatePurposeSynthesis(input: {
     const k = key(dispute.claim);
     const challenge = checkedChallenges.get(k);
     if (challenge && outstandingChallenges.delete(k)) {
-      const disposition = { reject: "rejected", retain: "confirmed", unresolved: "unresolved" } as const;
+      const disposition = { reject: "rejected", retain: "confirmed", narrow: "confirmed", unresolved: "unresolved" } as const;
       if (dispute.check_ids.length !== 1 || dispute.check_ids[0] !== challenge.id ||
           dispute.disposition !== disposition[challenge.answer.claim_disposition!]) {
         throw new Error("A synthesis claim challenge disposition must match its exact independent check.");
       }
       validateEvidence([dispute.claim], dispute.evidence, dispute.check_ids, dispute.disposition !== "unresolved");
+      if (challenge.answer.narrowing &&
+          severityRank(challenge.answer.narrowing.severity) > severityRank(claims.get(k)!.severity)) {
+        throw new Error("A narrowed finding cannot increase the original severity.");
+      }
+      if (challenge.answer.narrowing) findingNarrowings.push({ ...dispute.claim, ...challenge.answer.narrowing,
+        evidence: challenge.answer.evidence.map(item => ({ ...item.source, establishes: item.establishes })) });
+
     } else {
       if (!issued.delete(k)) throw new Error("Synthesis resolution does not name an issued dispute: " + JSON.stringify(dispute.claim));
       validateEvidence([dispute.claim], dispute.evidence, dispute.check_ids,
@@ -189,18 +202,21 @@ export function validatePurposeSynthesis(input: {
       sharedCauseGroups.push({ sources: relation.members });
     }
   }
-  return { findingHolds: holds, consolidations, sharedCauseGroups };
+  return { findingHolds: holds, consolidations, sharedCauseGroups, findingNarrowings };
 }
 
 export function renderPurposeSynthesis(decision: Decision, report: QuestionAuditFindingsReport, peer: string, receipts: readonly SynthesisCheckReceipt[]) {
   const locations = (refs: readonly SourceRegion[]) => refs.map(r => r.path + ":" + r.start_line + "–" + r.end_line).join(", ");
   const verified = report.findings.flatMap(finding => [
-    "### " + finding.title, "", finding.summary, "",
+    "### " + finding.title + " (" + finding.severity + ")", "", finding.summary, "",
+    ...finding.affected_files.map(ref => "- Source: " + ref.path +
+      (ref.line_start === undefined ? "" : ":" + ref.line_start + (ref.line_end === undefined || ref.line_end === ref.line_start ? "" : "-" + ref.line_end))),
+    ...(finding.evidence ?? []).map(item => "- " + item),
     ...(finding.question_review_sources ?? []).flatMap(source => source.next_step ? ["- " + source.next_step] : []), "",
   ]);
   const relationships = decision.relationships.flatMap(row => [
     "### " + row.title + " (" + row.kind.replaceAll("_", " ") + ")", "", row.rationale, "", "Differences: " + row.differences, "",
-    ...row.members.map(ref => "- Original claim: `" + ref.answer_id + " / " + ref.finding_id + "`"),
+
     ...row.evidence.map(e => "- " + locations([e.source]) + ": " + e.establishes),
     ...row.check_ids.map(id => "- Independent check: " + (receipts.find(receipt => receipt.id === id)?.answer.answer ?? id)), "",
   ]);
@@ -222,6 +238,6 @@ export function renderPurposeSynthesis(decision: Decision, report: QuestionAudit
     ...(opportunities.length ? ["## Design opportunities", "", ...opportunities, ""] : []),
     ...(challengeDispositions.length ? ["## Synthesis claim challenges", "", ...challengeDispositions, ""] : []),
     ...(decision.unresolved.length || held.length ? ["## Unresolved or rejected", "", ...held, ...decision.unresolved.map(item => "- " + item), ""] : []),
-    "## Peer comparison", "", peer, "",
+    ...(peer ? ["## Peer comparison", "", peer, ""] : []),
   ].join("\n");
 }

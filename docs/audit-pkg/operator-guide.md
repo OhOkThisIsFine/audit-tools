@@ -59,30 +59,28 @@ There are no provider, model, routing, quota, context-window, worker-command, or
 headless-launch settings in audit-tools. Parallelism and concrete execution
 choices belong to the host runtime.
 
-## Purpose-led deep review
+## Purpose-led audit
 
-A new deep audit uses the same evidence preparation and stop-or-continue
-checkpoint as other audits. One independent mapper traces the project's
-business purposes and their source regions. The tool renders the structured
-map as Mermaid. Unmapped source stays in the frozen inventory.
+After the normal evidence preparation and scope checkpoint, the audit lead
+uses one factual purpose map and a frozen evidence index. A focused operation
+can stay with one reviewer, including the lead. For a broad audit, the lead
+assigns distinct questions about the project's observable promises and the
+host also starts one audit-wide behavior reviewer in a fresh context. That
+reviewer's inputs contain no primary plans or conclusions. Its first valid
+handoff is sealed before integration and retained with its binding.
 
-A lens designer chooses or invents useful perspectives and authors their exact
-lead prompts. An independent reviewer challenges those prompts before dispatch.
-Primary review ownership must cover the frozen code by region without overlap;
-additional evidence reads may overlap. Authored prompt bytes and unique source
-bytes per lead inform sizing, not admission cutoffs. Each lead is followed by
-a fresh challenger, and a peer comparison runs alongside lead reviews.
-Targeted follow-ups can inspect remaining regions or specific open questions.
+Follow the emitted roles: a named observation can continue the existing trace,
+trigger fresh discovery, or be independently challenged. A required assignment
+with no result stays pending; a declaration of unavailability does not count as
+a clean answer. An evidenced zero-candidate answer is valid. The operator can
+resume against the same frozen snapshot and assignment.
 
-The orchestrator routes bound artifacts and does not act as a reviewer.
-Final coverage distinguishes the plan from actual reported inspection. A
-follow-up can nominate a new source-backed finding, but it becomes actionable
-only after independent verification. Synthesis receives a compact index and
-can open the bound original evidence or request a targeted independent check.
-It merges duplicate reports, groups distinct defects that share a cause for
-repair, and can link related claims without changing their disposition. The
-same accepted synthesis decisions drive the prose and structured remediation
-handoff; original claims, evidence, and check receipts remain auditable.
+Integration links retained effects to final finding IDs. A merge keeps distinct
+supported effects and their origins; narrowing requires source evidence for
+both the change and what remains supported. Inaccessible evidence is disclosed,
+not treated as clean. The same accepted findings drive the Markdown and the
+structured remediation handoff. Previously issued legacy runs retain their
+review path.
 
 ## Custom ordinary review lenses
 

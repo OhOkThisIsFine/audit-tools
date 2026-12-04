@@ -33,12 +33,14 @@ export interface QuestionReportInput {
   dependenciesByQuestion: ReadonlyMap<string, CurrentQuestionDependencies>;
   adjudications?: readonly ReviewAdjudication[];
   consolidations?: readonly Decisions[number][];
+  findingNarrowings?: QuestionReviewReport["finding_narrowings"];
   sharedCauseGroups?: readonly SharedCauseGroup[];
   findingHolds?: readonly ReviewFindingHold[];
   reopens?: readonly ReviewReopenEvent[];
   auditRead: AuditRead | null;
   fileCoverage?: QuestionReviewReport["file_coverage"];
   analyzerCoverageGaps?: readonly string[];
+  materialGaps?: readonly string[];
 }
 
 export function projectQuestionForReport(
@@ -220,9 +222,11 @@ export function buildQuestionAuditFindingsReport(input: QuestionReportInput): Qu
     return { ...row, finding_ids: findingIdsByQuestion.get(row.question_id)?.slice() ?? [] };
   });
   const actionable = groups.filter(group => group.row.actionable);
+  const narrowingByClaim = new Map(input.findingNarrowings?.map(row => [questionClaimKey(row.answer_id, row.finding_id), row]));
   const findings = actionable.map(({ row, answerIds }) => projectCanonicalQuestionFinding(
     row, lensByQuestion.get(row.sources[0]!.question_id)!,
     answerIds.map(id => acceptedById.get(id)!.submission),
+    narrowingByClaim, input.findingNarrowings !== undefined,
   ));
   const canonicalByClaim = new Map(actionable.flatMap(({ row, answerIds }) =>
     row.sources.map((source, i) => [questionClaimKey(answerIds[i]!, source.finding_id), row.canonical_finding_id] as const)));
@@ -248,13 +252,15 @@ export function buildQuestionAuditFindingsReport(input: QuestionReportInput): Qu
   const mappedInventory = new Set(input.plan.questions.flatMap(question => question.inventory_item_ids));
   const unmapped = input.plan.inventory.some(item => item.scope === "in_scope" &&
     !mappedInventory.has(item.inventory_item_id));
-  const completion = (input.fileCoverage?.gaps.length ?? 0) > 0 || questions.length === 0 || unmapped || input.plan.omissions.length > 0 ||
+  const completion = (input.materialGaps?.length ?? 0) > 0 || (input.fileCoverage?.gaps.length ?? 0) > 0 || questions.length === 0 || unmapped || input.plan.omissions.length > 0 ||
     findingHolds.some(hold => hold.disposition === "unresolved") ||
     questions.some(row => row.state !== "clean" && row.state !== "findings") ? "incomplete" : "complete";
   const question_review: QuestionReviewReport = {
     schema_version: REVIEW_QUESTION_CONTRACT_VERSION, snapshot_id: input.plan.snapshot_id,
     completion, questions, findings: groups.map(({ row }) => row), consolidations, adjudications, accepted,
     ...(findingHolds.length ? { finding_holds: findingHolds } : {}),
+    ...(input.findingNarrowings === undefined ? {} : { finding_narrowings: input.findingNarrowings }),
+    ...(input.materialGaps?.length ? { material_gaps: [...input.materialGaps] } : {}),
     ...(input.fileCoverage ? { file_coverage: input.fileCoverage } : {}),
     ...(input.analyzerCoverageGaps?.length ? { analyzer_coverage_gaps: [...input.analyzerCoverageGaps] } : {}),
     ...(input.reopens?.length ? { reopens: [...input.reopens] } : {}),

@@ -140,7 +140,7 @@ import {
   charterClarificationOmits,
   charterComparisonOmits,
   charterFidelityOmits,
-  charterExtractionOmits,
+  charterExtractionOmits, usePurposeHandoff,
   intentEquivalenceOmits,
   synthesisNarrativeOmits,
   systemicChallengeOmits,
@@ -286,6 +286,7 @@ export type NextStepParams = {
   /** One absolute invocation budget; never reset at a fold dispatch. */
   deadline?: SpawnDeadline;
   narrativeEnabled?: boolean;
+  purposeHandoffEnabled?: boolean;
   analyzers?: Record<string, AnalyzerSetting>;
   graphLlmEdgeReasoning?: boolean;
   /**
@@ -2081,11 +2082,14 @@ export async function writeCharterLaneAssets(params: {
 }
 
 export async function handleCharterExtractionBranch(
-  params: Pick<NextStepParams, "root" | "sourceRoot" | "artifactsDir" | "scopeIndexMemo">,
+  params: Pick<NextStepParams, "root" | "sourceRoot" | "artifactsDir" | "scopeIndexMemo" | "purposeHandoffEnabled">,
   bundle: ArtifactBundle,
   state: AuditState,
   tx: FoldTransaction,
 ): Promise<CharterExtractionBranchResult> {
+  if (usePurposeHandoff(bundle, params.purposeHandoffEnabled)) {
+    return { action: "return", result: { kind: "charter_extraction", state, bundle } };
+  }
   // Shallow ceiling (default): omit deterministically, no host turn, no lanes.
   // Single-sourced with the plan draw's classifier (obligationPolicy.ts).
   if (charterExtractionOmits(bundle)) {

@@ -22,12 +22,15 @@ complete provider-neutral workload. Run those bounded items in separate
 contexts when the host can, then return only the bound
 result artifacts requested by the current prompt.
 
-For a purpose review, do not perform the review yourself: send the bound files
-to independent reviewers as instructed, or stop if none is available.
-For other steps, if the host cannot delegate, complete exactly one emitted review item in the
-current conversation, write its required result artifact, ingest it, and stop
-so the user can resume from fresh context. Do not invent a smaller task or an
-alternate execution path.
+For the purpose-led audit, follow the roles in the emitted step. The lead may
+perform explicitly lead-owned work in this conversation. Required independent
+work must go to a fresh context with only its bound inputs; report the
+assignment as unavailable if no such context exists. Do not replace an
+unavailable reviewer with a clean result. Follow the issued continuation to
+resume the same assignment.
+
+For archived review paths, follow the current prompt's fallback instructions.
+Do not invent an alternate execution path.
 
 ## Loader protocol
 

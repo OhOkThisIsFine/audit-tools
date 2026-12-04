@@ -37,6 +37,7 @@ export const PurposeMapSchema = z.strictObject({
 export type PurposeMap = z.infer<typeof PurposeMapSchema>;
 
 export const PurposePlanSchema = z.strictObject({
+  blocking_boundary: prose.optional().describe("A disputed boundary that could prevent confirming an observable outcome."),
   lenses: z.array(z.strictObject({
     id: purposeLensId,
     purpose: prose,

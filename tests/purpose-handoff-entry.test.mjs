@@ -1,0 +1,238 @@
+import assert from "node:assert/strict";
+import {execFile} from "node:child_process";
+import {mkdir, mkdtemp, readFile, realpath, rm, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
+import test from "node:test";
+import {promisify} from "node:util";
+import {persistAnalyzerSettings} from "../dist/shared/analyzerPolicy.js";
+import {EXTERNAL_ANALYZER_CANDIDATES} from "../dist/shared/analyzers/candidates.js";
+
+const refs = ["src/app.ts", "src/value.ts"].map(path => ({path,start_line:1,end_line:1}));
+const [app, value] = refs;
+const empty = {relationships:[], disputes:[], checks:[], unresolved:[]};
+const laneKeys = (step, role) => Object.keys(step.artifact_paths).filter(k =>
+  k.startsWith("purpose_" + role + "_") && k.endsWith("_prompt"));
+const one = (step, role) => {
+  const keys = laneKeys(step, role);
+  assert.equal(keys.length,1,role + " in " + JSON.stringify(step.progress));
+  return keys[0];
+};
+const put = async (path, value) => {
+  assert.ok(path, "Fixture submission must have an issued destination");
+  await mkdir(dirname(path), {recursive:true});
+  await writeFile(path,JSON.stringify(value));
+};
+async function readJson(path) {return JSON.parse(await readFile(path,"utf8"));}
+async function worker(step,key,result,mode="independent") {
+  const prompt = await readFile(step.artifact_paths[key],"utf8");
+  const prompt_sha256 = prompt.match(/"prompt_sha256": "([a-f0-9]{64})"/)?.[1];
+  assert.ok(prompt_sha256,key);
+  await put(step.artifact_paths[key.replace(/_prompt$/,"_results")],{
+    contract_version:"review-submission/v1",prompt_sha256,
+    review:{mode,reason:"Independence and availability simulated by isolated fixture inputs."},result,
+  });
+  return prompt;
+}
+async function packet(step,key,name) {
+  const prompt = await readFile(step.artifact_paths[key],"utf8");
+  const paths = step.access.read_paths.filter(path => basename(path)===name && prompt.includes(path.replaceAll("\\","/")));
+  assert.equal(paths.length,1,key+" "+name);
+  return readJson(paths[0]);
+}
+async function primary(step,key,id,{source=value, contents, effect, claim, verification=[], requests=[], mode="independent"}={}) {
+  const contract = await packet(step,key,"finding-contract.json");
+  const {empty_submission: seed} = contract;
+  const {schema_version,snapshot_id,question_id,revision_id} = seed;
+  const identity = {schema_version,snapshot_id,question_id,revision_id};
+  const outcome = effect ? "findings" : "clean";
+  const finding_id = "claim-"+id;
+  const observations = [{...identity,observation_id:"obs",part_id:"assessment",kind:"source_confirmed",
+    statement:contents ?? "The fallback accounts for the documented path.",source_refs:[source],evidence_refs:[]}];
+  await worker(step,key,{narrative:"Traced the fixture from entry to result.",support_requests:requests,
+    submission:{...seed,inspected_sources:[source],answer:{outcome,observations,
+      parts:[{part_id:"assessment",outcome,observation_ids:["obs"]}],
+      findings:effect ? [{schema_version,question_id,revision_id,finding_id,kind:"confirmed_defect",severity:"medium",confidence:"high",
+        claim:claim ?? "The promised operation changes state unexpectedly",consequence:effect,next_step:"Preserve the state on failure",
+        source_refs:[source],evidence_ids:[],observation_ids:["obs"],verification}] : []}}},mode);
+  return {answer_id:seed.submission_id,finding_id};
+}
+async function fixture(t,focused) {
+  const temp=await realpath(tmpdir());
+  const root=await mkdtemp(join(temp,"auditor-handoff-entry-"));
+  t.after(async () => {
+    const sub=relative(temp,await realpath(root));
+    assert.ok(sub.startsWith("auditor-handoff-entry-") && !isAbsolute(sub) && !sub.includes(sep));
+    await rm(root,{recursive:true,force:true});
+  });
+  const bin=resolve("audit-code.mjs");
+  const env={...process.env,PATH:[dirname(process.execPath),...(process.env.SystemRoot ? [join(process.env.SystemRoot,"System32")] : [])].join(delimiter),
+    AUDIT_CODE_STATE_DIR:join(root,"state")};
+  delete env.AUDIT_TOOLS_CBM_BIN;
+  const next = async () => JSON.parse((await promisify(execFile)(process.execPath,[bin,"next-step"],
+    {cwd:root,env,windowsHide:true,timeout:25000})).stdout);
+  await mkdir(join(root,"src"));
+  await writeFile(join(root,"src/app.ts"),"export const apply = (state: string[]) => { state.splice(0); return false; };\n");
+  await writeFile(join(root,"src/value.ts"),"export const display = (amount: number) => String(amount);\n");
+  await persistAnalyzerSettings(root,Object.fromEntries([...EXTERNAL_ANALYZER_CANDIDATES.map(x=>x.id),"typescript","python","css","html","sql"].map(id=>[id,"skip"])));
+  for (let i=0;i<14;i++) {
+    const step=await next();
+    if (step.step_kind==="purpose_review") return {next,step};
+    const prompt=await readFile(step.prompt_path,"utf8");
+    const artifacts=step.artifact_paths;
+    switch (step.step_kind) {
+      case "functional_preflight":
+        await put(artifacts.functional_preflight,{contract_version:"audit-functional-preflight/v1",run_id:step.run_id,repository_root:root,
+          source_inspection:{available:true,evidence:"src/app.ts: exported apply"},
+          relationship_inspection:{available:true,evidence:"Two independent exported operations"},decision:"ready"}); break;
+      case "analyzer_selection":
+        await put(artifacts.analyzer_selection,{input_sha256:prompt.match(/"input_sha256": "([a-f0-9]{64})"/)?.[1],
+          decisions:[],additional_checks:[],gaps:[]}); break;
+      case "analyzer_calibration":
+        await put(artifacts.analyzer_calibration,{input_sha256:prompt.match(/"input_sha256": "([a-f0-9]{64})"/)?.[1],
+          decisions:[{tool:"codebase-memory-mcp",action:"limited",reason:"No runner in fixture PATH",coverage:"Source used directly",
+            recovery:{failure:"complete",disposition:"exhausted",detail:"Fixture PATH checked"}}],unresolved:[]}); break;
+      case "confirm_intent":
+        await put(artifacts.intent_checkpoint,{schema_version:"intent-checkpoint/v1",confirmed_at:new Date().toISOString(),confirmed_by:"host",
+          scope_summary:focused ? "The one display operation" : "Repository-wide",
+          intent_summary:focused ? "Check the display operation" : "full-audit",purpose_audit_scope:focused?"focused":"broad"}); break;
+      case "critical_flow_fallback":
+        await put(artifacts.critical_flow_fallback_results,{flows:[{id:"display",name:"Display",entrypoints:["src/value.ts:1"],paths:["src/value.ts"],concerns:[]}]}); break;
+      default:
+        assert.fail("Unexpected normal-entry step " + step.step_kind + " " + prompt.slice(0,600));
+    }
+  }
+  assert.fail("The normal entry point did not reach the auditor");
+}
+async function plan(t,focused) {
+  const {step,next}=await fixture(t,focused);
+  const mapper=one(step,"mapper");
+  const flows=await packet(step,mapper,"critical-flows.json");
+  await worker(step,mapper,{goal:"Retain saved state and display values",nodes:[
+    {id:"start",kind:"start",purpose:"Receive a value",regions:[value]},
+    {id:"out",kind:"outcome",purpose:"Display value",regions:[value]},
+    {id:"apply",kind:"step",purpose:"Apply an operation",regions:[app],uncertainty:"Not part of display flow."},
+  ],edges:[{from:"start",to:"out",when:"The value is supplied"}],
+  critical_traces:flows.map(flow=>({flow_id:flow.id,paths:[],uncertainty:"Fixture flow not yet independently traced."}))});
+  const planning=await next();
+  await worker(planning,one(planning,"lens_designer_owned"),{lenses:[
+    {id:"behavior",purpose:"What does display return?",distinct_contribution:"Display contract",nodes:["start","out"],primary_regions:[value],inspect_regions:[],
+      prompt:"Trace whether display preserves the supplied number."},
+    ...(!focused ? [{id:"reliability",purpose:"What happens if applying fails?",distinct_contribution:"State after failure",nodes:["apply"],primary_regions:[app],
+      inspect_regions:[],prompt:"Trace existing state after apply returns false."}] : []),
+  ]},"degraded");
+  return {next,discovery:await next()};
+}
+
+test("normal entry: focused review can finish without an auxiliary owner",async t=>{
+  const {next,discovery}=await plan(t,true);
+  const role=one(discovery,"focused_lead");
+  assert.equal(discovery.progress.pending_packets,1);
+  assert.equal(laneKeys(discovery,"behavior").length,0);
+  await primary(discovery,role,"focused",{mode:"degraded",requests:[{question:"Bad scope",why:"Fixture exercises repair before sealing.",
+    regions:[{path:"outside.ts",start_line:1,end_line:1}],action:"continue_owner"}]});
+  await assert.rejects(next,/outside\.ts/);
+  await primary(discovery,role,"focused",{mode:"degraded",contents:"String(amount) formats the value without changing the input.",requests:[{question:"What does the upstream public API promise about formatting?",
+    why:"The external contract is not in the pinned snapshot.",regions:[value],action:"inaccessible"},
+    {question:"Can the formatter mutate the input value?",why:"A mutation would change the caller's state.",
+      regions:[value],action:"continue_owner"}]});
+  const continuation=await next();
+  const followup=one(continuation,"owner_followup");
+  const trace=await packet(continuation,followup,"established-trace.json");
+  assert.ok(trace.assignment_id);
+  assert.match(trace.handoff.submission.answer.observations[0].statement,/without changing the input/);
+  await worker(continuation,followup,{narrative:"String(amount) formats a primitive without mutating it.",inspected:[value],unresolved:[]},"degraded");
+  const synthesis=await next();
+  await worker(synthesis,one(synthesis,"lead_synthesis"),empty,"degraded");
+  const done=await next();
+  assert.equal(done.status,"complete");
+  const report=await readJson(done.artifact_paths.findings);
+  assert.equal(report.findings.length,0);
+  assert.equal(report.question_review.completion,"incomplete");
+  assert.ok(report.question_review.material_gaps.some(gap=>gap.includes("upstream public API")));
+  const prose=await readFile(done.artifact_paths.report,"utf8");
+  assert.match(prose,/No findings confirmed/);
+  assert.match(prose,/What does the upstream public API promise/);
+});
+
+test("normal entry: parallel blind reviewer, unavailable resume, seal, preserved merge and publication",async t=>{
+  const {next,discovery}=await plan(t,false);
+  const behavior=one(discovery,"behavior");
+  const leadKeys=laneKeys(discovery,"lead");
+  assert.equal(leadKeys.length,2);
+  assert.equal(discovery.progress.pending_packets,3);
+  const prompt=await readFile(discovery.artifact_paths[behavior],"utf8");
+  assert.doesNotMatch(prompt,/Trace whether display preserves|Trace existing state after apply|prior-claims\.json|lead-review\.json/);
+  const leads = await Promise.all(leadKeys.map(async k=>({k, q:(await packet(discovery,k,"finding-contract.json")).question.question_id})));
+  const id = q=>leads.find(row=>row.q==="purpose:"+q).k;
+  const lead=await primary(discovery,id("behavior"),"display",{effect:"The input is mutated before the returned text is formatted.",source:value,
+    verification:[{kind:"assertion",obligation_id:"restore-original",expected:"Undo the claimed mutation.",source_refs:[value]}]});
+  const second=await primary(discovery,id("reliability"),"apply",{claim:"The caller supplies a saved list",effect:"Failure clears the list.",source:app});
+  await worker(discovery,behavior,{},"unavailable");
+  const blocked=await next();
+  assert.equal(blocked.status,"blocked");
+  assert.equal(one(blocked,"behavior"),behavior);
+  assert.equal(blocked.progress.pending_packets,1);
+  assert.equal(laneKeys(blocked,"lead").length,0);
+  const wide=await primary(blocked,behavior,"independent",{source:app,contents:"apply clears entries before returning false",
+    claim:"A second caller holds an alias",effect:"Failure clears the list.",
+    requests:[{question:"Can an alias still see the list after failure?",why:"This decides the scope of the alias effect.",
+      regions:[app],action:"continue_owner"}]});
+  const targeted=await next();
+  const behaviorFollowup=one(targeted,"owner_followup");
+  const behaviorTrace=await packet(targeted,behaviorFollowup,"established-trace.json");
+  assert.equal(behaviorTrace.handoff.submission.submission_id,wide.answer_id);
+  await worker(targeted,behaviorFollowup,{narrative:"Aliasing preserves list identity, not entries.",inspected:[app],unresolved:[]},"degraded");
+  const followupKeys=laneKeys(targeted,"targeted_followup");
+  // The off-flow module accounting may ask for a separate named trace.
+  const synthesis=followupKeys.length ? (await (async()=>{
+    for (const key of followupKeys) await worker(targeted,key,{narrative:"Failure clears existing entries",inspected:[app],
+      unresolved:["Deployment contract absent from the fixture."]});
+    return next();
+  })()) : await next();
+  // The sealed first answer is authoritative even if the inbox is overwritten.
+  await worker(blocked,behavior,{},"unavailable");
+  const same=await next();
+  const synthesisKey=one(synthesis,"lead_synthesis");
+  assert.equal(one(same,"lead_synthesis"),synthesisKey);
+  const question={kind:"claim_challenge",members:[lead],question:"Does the format change also mutate the input?",regions:[value]};
+  await worker(same,synthesisKey,{...empty,checks:[question]},"degraded");
+  const independent=await next();
+  const evidence=[{source:value,establishes:"String(amount) changes representation without mutating amount."}];
+  await worker(independent,one(independent,"synthesis_check"),{answer:"Representation changes only.",outcome:"established",claim_disposition:"narrow",
+    narrowing:{retained_claim:"Display formats the number as text",retained_consequence:"Number formatting yields text.",severity:"low",reason:"Only representation changes."},
+    inspected:[value],evidence});
+  const reconsider=await next();
+  const checks=await packet(reconsider,one(reconsider,"lead_synthesis"),"synthesis-checks.json");
+  const relations=[{kind:"same_defect",members:[second,wide],title:"Applying a failed update clears shared state",
+    rationale:"Both reports trace the same in-place clear before returning false.",
+    differences:"Keep both the failure condition and observable effect on an alias of the same list.",
+    evidence:[{source:app,establishes:"splice(0) changes the original object before the failure return."}],check_ids:[]}];
+  await worker(reconsider,one(reconsider,"lead_synthesis"),{...empty,relationships:relations,disputes:[{claim:lead,disposition:"confirmed",
+    rationale:"Retain the narrower observed effect.",evidence,check_ids:[checks.receipts[0].id]}]},"degraded");
+  const done=await next();
+  assert.equal(done.status,"complete");
+  const report=await readJson(done.artifact_paths.findings);
+  const prose=await readFile(done.artifact_paths.report,"utf8");
+  assert.equal(report.findings.length,2);
+  assert.equal(report.question_review.accepted.filter(({submission})=>submission.submission_id===wide.answer_id).length,1);
+  for (const finding of report.findings) {
+    assert.ok(prose.includes(finding.title)); assert.ok(prose.includes(finding.summary));
+  }
+  assert.ok(report.findings.some(finding=>finding.summary==="Number formatting yields text."));
+  assert.doesNotMatch(prose,/The input is mutated before the returned text is formatted\./);
+  const archive=await readJson(done.artifact_paths.purpose_archive);
+  assert.equal(archive.independent_behavior.first_handoff.result.submission.submission_id,wide.answer_id);
+  const merged=report.findings.find(finding=>finding.question_review_sources.length===2);
+  assert.match(merged.summary,/The caller supplies a saved list: Failure clears the list/);
+  assert.match(merged.summary,/A second caller holds an alias: Failure clears the list/);
+  const narrowed=report.findings.find(finding=>finding.summary==="Number formatting yields text.");
+  assert.equal(narrowed.severity,"low");
+  assert.deepEqual(narrowed.question_review_sources[0].verification,[]);
+  assert.equal(report.question_review.accepted.find(({submission})=>submission.submission_id===lead.answer_id)
+    .submission.answer.findings[0].verification[0].obligation_id,"restore-original");
+  assert.equal(report.question_review.completion,"incomplete");
+  assert.ok(report.question_review.material_gaps.some(gap=>gap.startsWith("Unresolved flow:")));
+  assert.equal(archive.candidate_dispositions.find(row=>row.answer_id===second.answer_id).disposition,"merged");
+  assert.ok(archive.candidate_dispositions.every(row=>row.final_finding_id));
+});

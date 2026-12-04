@@ -46,7 +46,9 @@ export function buildPurposeSynthesisIndex(input: {
   snapshot: string;
   goal: string;
   lenses: readonly SynthesisLens[];
-  peer: { comparison: string; path: string };
+  peer?: { comparison: string; path: string };
+  supplemental?: readonly { owner: string; path: string; unresolved: readonly string[];
+    submission: ReviewSubmission | undefined; verification?: SynthesisVerification; decision?: string; inspected?: SourceRegion[] }[];
   coverage: Pick<PurposeCoverage, "total_lines" | "covered_lines" | "total_bytes" | "covered_bytes" | "uncovered">;
 }) {
   const { total_lines, covered_lines, total_bytes, covered_bytes, uncovered } = input.coverage;
@@ -76,7 +78,8 @@ export function buildPurposeSynthesisIndex(input: {
       ...(lens.verification ? [lens.verification.path] : []),
       ...(lens.challengeCandidate ? [lens.challengeCandidate.verification.path] : []),
     ]),
-    input.peer.path,
+    ...(input.peer ? [input.peer.path] : []),
+    ...(input.supplemental?.flatMap(item => [item.path, ...(item.verification ? [item.verification.path] : [])]) ?? []),
   ])];
   return {
     index: {
@@ -84,7 +87,9 @@ export function buildPurposeSynthesisIndex(input: {
       goal: input.goal,
       coverage: { total_lines, covered_lines, total_bytes, covered_bytes, uncovered },
       lenses,
-      peer: input.peer,
+      ...(input.supplemental?.length ? { supplemental: input.supplemental.map(({submission, ...item}) =>
+        ({ ...item, ...(submission ? indexSubmission(submission) : {}) })) } : {}),
+      ...(input.peer ? { peer: input.peer } : {}),
     },
     optionalContextPaths,
   };

@@ -35,6 +35,20 @@ test("native actionable finding keeps exact accepted claim", () => {
   assert.deepEqual(report.question_review.accepted[0].submission, submission);
 });
 
+test("merged severity follows the highest still-supported effect after narrowing", () => {
+  const critical = {...finding, severity:"critical"};
+  const other = {...finding, finding_id:"other", severity:"high", claim:"A saved list failure persists"};
+  const result = buildPurposeReport({...input, submissions:[{...submission, answer:{...submission.answer, findings:[critical, other]}}],
+    findingNarrowings:[{answer_id:submission.submission_id, finding_id:finding.finding_id, retained_claim:"Only the display changes",
+      retained_consequence:"Display disagrees", severity:"low", reason:"The persistence assertion is refuted.",
+      evidence:[{...anchor, establishes:"Only display conversion occurs."}]}],
+    consolidations:[{decision_id:"group", decided_by:"review", reason:"Same mechanism", sources:
+      [critical, other].map(({finding_id})=>({answer_id:submission.submission_id,finding_id}))}]});
+  assert.equal(result.findings[0].severity,"high");
+  assert.match(result.findings[0].summary,/Display disagrees/);
+  assert.match(result.findings[0].summary,/A saved list failure persists/);
+});
+
 test("an unresolved challenge preserves the accepted answer but blocks action", () => {
   const report = buildPurposeReport({ ...input, unresolvedLensIds: ["replay_safety"] });
   assert.equal(report.question_review.completion, "incomplete");

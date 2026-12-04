@@ -36,10 +36,11 @@ The command prints a JSON step record. Read the prompt file at its
 `prompt_path`, then follow only that prompt. Do not inspect workload, result,
 schema, or state files unless the current prompt directs you to them.
 
-For a purpose review step, pass the named prompt files and result destinations to
-fresh independent agents without reading or rewriting their prompt contents.
-Report a genuine lack of independent review capacity rather than performing the
-review yourself.
+For a purpose review step, dispatch required independent assignments in fresh
+contexts with only their bound prompts and allowed evidence. Do not relay
+other reviewers' conclusions to the independent behavior reviewer. Perform
+explicitly lead-owned work in this conversation or delegate it as instructed.
+Report unavailable required work as partial; do not substitute self-review.
 
 When another step emits bound questions, answer the issued assignments in separate
 contexts when the host can, else yourself, as the prompt directs. Follow the

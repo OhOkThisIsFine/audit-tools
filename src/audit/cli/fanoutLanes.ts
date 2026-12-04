@@ -119,6 +119,8 @@ export interface FanoutLaneSpec {
   semanticComplexity?: LaneDemand["complexity"];
   /** Complete current input identity, independently checked against the carried bundle at acceptance. */
   semanticInputRevision?: string;
+  /** A recorded unavailable answer can be replaced at the same bound destination. */
+  retryResult?: boolean;
 }
 
 export interface MaterializedFanoutLane {
@@ -342,7 +344,7 @@ export async function materializeFanoutLanes(params: {
       spec.id,
       params.runId,
     );
-    const resultExists = await fileExists(resultPath);
+    const resultExists = !spec.retryResult && await fileExists(resultPath);
     const requirement = auditLaneReviewRequirement(spec.id);
     const generated = spec.generatedContext ?? [];
     if (generated.length > 0 && requirement === "ordinary") {
@@ -369,14 +371,15 @@ export async function materializeFanoutLanes(params: {
     const inputBindingText = requirement === "ordinary" || contextInputs.length === 0 ? "" : `\n\n## Bound input fingerprints\n${contextInputs.map(input => `${input.path}: ${input.sha256}`).join("\n")}`;
     const revisionText = spec.semanticInputRevision === undefined ? "" : `\n\nReview input revision: ${spec.semanticInputRevision}`;
     const readOnlyContextText = generated.length === 0 ? "" : renderReadOnlyContextSection(generated.map((file, index) => ({ path: generatedContextPaths[index]!, label: (file.optional ? "On demand: " : "") + file.label })));
-    const body = footedPromptText(spec.promptText + revisionText + inputBindingText + readOnlyContextText, resultPath, usesFrozenSource(spec.id) ? params.sourceRoot : undefined) + (requirement === "ordinary" ? "" : "\nRequired independent review: use a context that did not author the work. If unavailable, return an unavailable declaration; never substitute self-review.");
+    const body = footedPromptText(spec.promptText + revisionText + inputBindingText + readOnlyContextText, resultPath, usesFrozenSource(spec.id) ? params.sourceRoot : undefined) + (requirement === "ordinary" ? "" : requirement === "degraded_allowed" ? "\nLead-owned work: the lead may answer directly with mode degraded and a truthful reason, or delegate." : "\nRequired independent review: use a context that did not author the work. If unavailable, return an unavailable declaration; never substitute self-review.");
     const bound = requirement === "ordinary" ? { text: body, sha256: hashContent(body) } : bindWorkerPrompt(body, digest => [
       "## Bound review submission",
       "Place the domain result described above inside `result` in this envelope. Copy the prompt binding exactly. The review declaration reports the host's execution context; it is not proof of identity.",
       "```json",
       JSON.stringify({ contract_version: "review-submission/v1", prompt_sha256: digest, review: { mode: "independent", reason: "Explain how this context was independent of the author." }, result: {} }, null, 2),
       "```",
-      "Review modes are independent, degraded, unavailable. This lane requires independent; degraded or unavailable cannot satisfy it.",
+      requirement === "degraded_allowed" ? "Review modes are independent, degraded, unavailable. Lead-owned work accepts a direct lead result as degraded. Unavailable never satisfies it." :
+        "Review modes are independent, degraded, unavailable. This lane requires independent; degraded or unavailable cannot satisfy it.",
       ...(spec.id === GATE_LANES.design_review_contract && params.runId === AUDIT_GATE_SUBMISSION_SCOPE ? [
         `If the audit-code submit_gate MCP tool is available, submit with ${JSON.stringify({ root: toPromptPathToken(params.sourceRoot), artifacts_dir: toPromptPathToken(params.artifactsDir), lane: spec.id })} and put the entire review envelope above in the tool's result argument. The tool writes the bound path; do not also write it yourself.`,
         "If independent review is unavailable, use the file route above to record the unavailable declaration; structured submission refuses it without replacing prior output.",

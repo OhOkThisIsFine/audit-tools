@@ -18,6 +18,8 @@ export type CurrentReviewInputRevision = string | (() => string | Promise<string
 
 /** These are semantic reviews whose author must not also be their reviewer. */
 export function auditLaneReviewRequirement(lane: string): ReviewRequirement {
+  if (lane.startsWith("purpose_focused_lead_") || lane.startsWith("purpose_lead_synthesis_") ||
+      lane.startsWith("purpose_lens_designer_owned_") || lane.startsWith("purpose_owner_followup_")) return "degraded_allowed";
   return lane.startsWith("purpose_") || lane === GATE_LANES.design_review_contract || lane === GATE_LANES.design_review_conceptual || lane === GATE_LANES.charter_comparison || lane === GATE_LANES.charter_fidelity || charterKindForLane(lane) !== undefined || lane.startsWith(CONCEPTUAL_PERSPECTIVE_LANE_PREFIX) || lane.startsWith(SYSTEMIC_CHALLENGE_LANE_PREFIX)
     ? "independent" : "ordinary";
 }

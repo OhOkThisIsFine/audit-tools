@@ -4,7 +4,7 @@ import { hashContent } from "../../shared/hash.js";
 import { uniqueSorted } from "../../shared/compareCodeUnits.js";
 import type { AuditRead } from "../../shared/types/finding.js";
 import {
-  QuestionAuditFindingsReportSchema, questionClaimKey, type ReviewFindingConsolidation, type ReviewFindingHold,
+  QuestionAuditFindingsReportSchema, questionClaimKey, type ReviewFindingConsolidation, type ReviewFindingHold, type ReviewFindingNarrowing,
 } from "../../shared/types/questionReviewReport.js";
 import {
   REVIEW_QUESTION_CONTRACT_VERSION, ReviewPlanSchema,
@@ -128,13 +128,16 @@ export function buildPurposeReport(input: {
   submissions: readonly unknown[];
   auditRead: AuditRead | null;
   coverageGapPaths: readonly string[];
+  coverageScopePaths?: readonly string[];
   otherInspectionRegions?: readonly SourceRegion[];
   analyzerCoverageGaps?: readonly string[];
+  materialGaps?: readonly string[];
   unresolvedLensIds?: readonly string[];
   acceptedAt: string;
   consolidations?: readonly ReviewFindingConsolidation[];
   sharedCauseGroups?: readonly SharedCauseGroup[];
   findingHolds?: readonly ReviewFindingHold[];
+  findingNarrowings?: ReviewFindingNarrowing[] | undefined;
 }) {
   const byId = new Map(input.bindings.map(binding => [binding.question.question_id, binding]));
   const lensIds = new Set(input.bindings.map(binding => binding.lensId));
@@ -157,8 +160,10 @@ export function buildPurposeReport(input: {
     if (result.kind === "accepted") accepted.push(result.record);
   }
   const inspectedFiles = new Map(input.bindings[0]!.sourceFiles.map(file => [file.path, file.line_count]));
+  const countedPaths = new Set(input.coverageScopePaths ?? inspectedFiles.keys());
+  if ([...countedPaths].some(path => !inspectedFiles.has(path))) throw new Error("Purpose coverage scope names an unissued file.");
   const uncoveredPaths = new Set(input.coverageGapPaths);
-  if ([...uncoveredPaths].some(path => !inspectedFiles.has(path))) {
+  if ([...uncoveredPaths].some(path => !countedPaths.has(path))) {
     throw new Error("Purpose coverage gap names an unissued file.");
   }
   const spansByFile = new Map<string, { start: number; end: number }[]>();
@@ -184,7 +189,7 @@ export function buildPurposeReport(input: {
       if (span.start > through + 1) break;
       through = Math.max(through, span.end);
     }
-    if (through < lineCount) uncoveredPaths.add(path);
+    if (countedPaths.has(path) && through < lineCount) uncoveredPaths.add(path);
   }
   const gaps = uniqueSorted([...uncoveredPaths]);
   const dependenciesByQuestion = new Map<string, CurrentQuestionDependencies>();
@@ -232,13 +237,15 @@ export function buildPurposeReport(input: {
     ...(input.consolidations === undefined ? {} : { consolidations: input.consolidations }),
     ...(input.sharedCauseGroups === undefined ? {} : { sharedCauseGroups: input.sharedCauseGroups }),
     ...(input.findingHolds === undefined ? {} : { findingHolds: input.findingHolds }),
+    ...(input.findingNarrowings === undefined ? {} : { findingNarrowings: input.findingNarrowings }),
     auditRead: input.auditRead,
     fileCoverage: {
-      admitted_count: inspectedFiles.size,
-      inspected_count: inspectedFiles.size - gaps.length,
+      admitted_count: countedPaths.size,
+      inspected_count: countedPaths.size - gaps.length,
       gaps,
     },
     ...(input.analyzerCoverageGaps === undefined ? {} : { analyzerCoverageGaps: input.analyzerCoverageGaps }),
+    ...(input.materialGaps === undefined ? {} : { materialGaps: input.materialGaps }),
   });
   // The canonical projection must account for every active confirmed claim.
   // A consolidation may change the row count, but never erase a member's source identity.

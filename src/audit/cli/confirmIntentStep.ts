@@ -355,6 +355,7 @@ export function renderConfirmIntentPrompt(
     "  positive line spans are optional and must fit the frozen source. Do not invent files or bindings.",
     "  This defines ordinary review questions, not conceptual design-review perspectives.",
     "- `design_review.answered_at` MUST repeat this run's `confirmed_at` verbatim.",
+    "- Set `purpose_audit_scope` to `focused` only if the operator requested one coherent operation; otherwise omit it or set `broad`.",
     "- Record the operator's explicit purpose challenge choice in `design_review.purpose_challenge_mode` as `full`, `selective`, or `none`. Omit it when the operator accepts the default.",
     "  These dials are answered **per run** — the tool honors them only for the",
     "  confirmation that supplied them, so the next audit asks again rather than",

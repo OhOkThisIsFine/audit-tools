@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decidePurposePlanChallenge, decidePurposeLensChallenge } from "../dist/audit/orchestrator/purposeChallengePolicy.js";
@@ -69,6 +69,8 @@ test("native purpose workflow skips optional challenges without skipping mechani
     const source = "export const a = 1;\nexport const b = a;\n";
     await writeFile(join(root, a.path), source);
     const artifactsDir = join(root, "audit");
+    await mkdir(join(artifactsDir, "purpose-review"), {recursive:true});
+    await writeFile(join(artifactsDir, "purpose-review", "workflow.json"), JSON.stringify({version:1,strategy:"legacy"}));
     const bundle = {
       repo_manifest: { files: [{ path: a.path, hash: hashContent(source) }] },
       file_disposition: { files: [{ path: a.path, status: "included" }] },

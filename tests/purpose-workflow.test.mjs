@@ -41,7 +41,8 @@ test("purpose phases resume independently and preserve source coverage through s
   const root = await mkdtemp(join(tmpdir(), "purpose-audit-"));
   try {
     const artifactsDir = join(root, "audit");
-    await mkdir(artifactsDir);
+    await mkdir(join(artifactsDir, "purpose-review"), { recursive: true });
+    await writeFile(join(artifactsDir, "purpose-review", "workflow.json"), JSON.stringify({version:1,strategy:"legacy"}));
     await writeFile(join(root, "ledger.js"), source);
     const bundle = {
       repo_manifest: { files: [{ path: "ledger.js", hash: hashContent(source) }] },

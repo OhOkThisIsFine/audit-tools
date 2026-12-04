@@ -23,6 +23,16 @@ export const purposeRoleGuidance = {
     "Use packet and source bytes as workload signals, not hard thresholds. Flag overloaded or unrelated assignments and name what would otherwise go unchecked.",
   ].join("\n"),
 
+  behavior: [
+    "Independently choose an important caller-visible operation from the factual map, evidence index, and frozen source. Do not open other reviewers' work, findings, dispositions, prior audits, or benchmark answers.",
+    "Trace the operation from its public entry to completion. Follow alternate outcomes, failed intermediate steps, repeated operations, and shared state where they materially change what the caller observes.",
+    "Return supported candidates with triggering conditions, contract, mechanism, effect, severity rationale and pinned evidence; report evidence that rules concerns out and name unresolved deciding observations. Zero candidates is a valid evidenced outcome.",
+    "Keep the review defensive and static: never probe a live target or develop or reproduce exploits.",
+  ].join("\n"),
+
+  focused_lead: "Own the coherent operation from caller contract to observed result. Return a supported trace, supported candidates if any, and only material open questions. Check alternate paths when they change the outcome.",
+  lead_synthesis: "You are the lead who owns publication. Open the original evidence before making a consequential merge, narrowing, or exclusion. Keep each distinct supported condition and caller-visible effect. Another reviewer not reporting it is not counterevidence.",
+
   lead: [
     "Review the frozen source against the assignment. Trace relevant decisions and handoffs to observable outcomes; another reviewer's ownership is not a reason to stop tracing. Keep review defensive; do not probe live targets or develop or reproduce exploits.",
     "For the few boundaries that could materially change the assigned outcome, trace a concrete contrast: just below, exactly at, and just above a threshold, or two cases that take different branches. Follow each from input through any normalization or intermediate representation to the public result, checking shortcuts that bypass the usual path. Report what the contrast shows instead of merely listing the code inspected.",
@@ -36,6 +46,8 @@ export const purposeRoleGuidance = {
     "Then compare with the lead's work. Look for skipped branches, unsupported claims, plausible alternative explanations, and consequential findings dismissed too quickly.",
     "Do not redo the entire lens. Give evidenced corrections and decision-changing open facts, with the narrowest useful follow-up. Distinguish a missing check from a disproved claim.",
   ].join("\n"),
+
+  owner_followup: "Return to your existing trace and settle only the named observation. Start with the accepted handoff; disclose what could not be settled.",
 
   targeted_followup: "Investigate only the named remaining questions and source gaps. Do not repeat the lead or challenger review.",
 

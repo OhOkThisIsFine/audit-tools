@@ -325,6 +325,10 @@ test("saved question replies resume through fresh CLI invocations and both audit
       await put(step.artifact_paths.intent_checkpoint, invalid);
       await assert.rejects(next, /Correct the custom lens definition.*lens_selection\.custom\.definitions\.0\.questions\.0\.source_refs\.0\.path/s);
       await put(step.artifact_paths.intent_checkpoint, checkpoint);
+      // Model resuming a pre-handoff run whose legacy charter frontier already settled.
+      // Fresh runs are tested through the wrapper in purpose-handoff-entry.test.mjs.
+      const {runAuditStep} = await load("audit/cli/auditStep.js");
+      await runAuditStep({root,artifactsDir:step.artifacts_dir,preferredExecutor:"charter_extraction_executor"});
     }else if(step.step_kind==="present_report"){
       assert.equal(step.status,"complete");
       assert.ok(expectedAnswerIds);

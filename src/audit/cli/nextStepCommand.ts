@@ -455,6 +455,7 @@ async function cmdNextStepBody(
     timeoutMs,
     deadline,
     narrativeEnabled: true,
+    purposeHandoffEnabled: true,
     analyzers: analyzerPolicy.analyzers,
     // Slice D: enable external-analyzer acquisition on the real CLI path (default-on;
     // session config can opt out). The executor builds its own global-`fetch`

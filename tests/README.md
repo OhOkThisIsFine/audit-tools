@@ -10,6 +10,7 @@ historical cases remain in Git history. It does not claim case-for-case parity.
 
 | Contract | Current witness | Not covered |
 | --- | --- | --- |
+| Auditor handoff | Real audit-code next-step on focused and broad fixtures: independent behavior, unavailable/resumed review, narrowed and merged effects, and matching reports | Live model quality or UI dispatch |
 | Audit continuity and truthful completion | Recorded stop survives a new CLI process; accepted binding persists in both reports; duplicate replay and stale/changed review refusals; skipped analyzer cannot be credited | Coverage reporting under partial execution and analyzer recovery after retry |
 | Remediation provenance and verification | Pending request survives restart; real close rejects an unapproved revision and a failing verification; a verified Git edit resumes after an interrupted report write without repeating verification, then promotes matching reports and completed state | Prove dispatch and worker evidence admission independently |
 | Git path fidelity | Real index and dirty working tree; nested-root refusal; original index unchanged | Owned worktree/snapshot cleanup across a restart and failed Git probe |

@@ -87,6 +87,8 @@ export const IntentCheckpointSchema = z
     confirmed_by: z.literal("host"),
     /** Human-readable description of the confirmed scope. */
     scope_summary: z.string(),
+    /** Focus is explicit; repository-wide and unspecified audits remain broad. */
+    purpose_audit_scope: z.enum(["focused", "broad"]).optional(),
     /** Human-readable description of the goal (e.g. full-audit / delta). */
     intent_summary: z.string(),
     /**

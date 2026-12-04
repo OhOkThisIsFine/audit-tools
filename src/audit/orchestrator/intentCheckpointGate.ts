@@ -75,6 +75,7 @@ export const DEFAULT_NORMALIZE_CONFIG: NormalizeConfig = {
   // sites-pinned: tests/review-evidence.test.mjs
   version: 'intent-checkpoint-normalize/v6',
   structuredFields: [
+    "purpose_audit_scope",
     'schema_version',
     'excluded_scope',
     'must_not_touch',
