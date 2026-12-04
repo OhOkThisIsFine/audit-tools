@@ -1,4 +1,4 @@
-// sites-pinned: tests/review-evidence.test.mjs
+// sites-pinned: tests/review-evidence.test.mjs, tests/purpose-handoff-entry.test.mjs
 // The audit-code smoke FLOW — one home for the sequence both audit smokes run.
 //
 // `smoke-linked-audit-code.mjs` and `smoke-packaged-audit-code.mjs` differ only
@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, mkdir, writeFile, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, basename } from "node:path";
 
 export const STEP_CONTRACT_VERSION = "audit-code-step/v1alpha1";
 
@@ -50,7 +50,7 @@ async function* smokeSteps(runNextStep, log) {
       readOptionalJsonFile(join(step.artifacts_dir, "audit_state.json")),
     ]);
     const signature = JSON.stringify([step.step_kind, step.status, computeArtifactStateSignature({ artifact_metadata: metadata }),
-      state?.obligations?.map(obligation => [obligation.id, obligation.state]), step.submission_shortfall]);
+      state?.obligations?.map(obligation => [obligation.id, obligation.state]), step.submission_shortfall, Object.keys(step.artifact_paths ?? {})]);
     if (seen.has(signature)) {
       throw new Error(`Audit smoke made no progress: repeated ${step.step_kind} (${step.status}) with the same obligation and artifact state. ${step.progress?.summary ?? step.stop_condition ?? ""}`);
     }
@@ -59,11 +59,8 @@ async function* smokeSteps(runNextStep, log) {
   }
 }
 
-// Drive `next-step` past the host pause steps that precede review dispatch by
-// answering each pause with scripted host inputs (skip analyzer installs, confirm the default
-// scope, submit empty design-review findings). Returns the first
-// dispatch-ready step (dispatch_review).
-async function advanceToDispatchReady(runNextStep, log) {
+// Answer the real pre-review pauses on the installed wrapper.
+async function advanceToPurposeReview(runNextStep, log) {
   for await (const step of smokeSteps(runNextStep, log)) {
     if (step.step_kind === "functional_preflight") {
       const report = await emittedExample(step.prompt_path, "audit-functional-preflight/v1");
@@ -147,7 +144,7 @@ async function advanceToDispatchReady(runNextStep, log) {
       await writeFile(step.artifact_paths.edge_reasoning_results, "[]\n");
       continue;
     }
-    if (step.step_kind === "dispatch_review") {
+    if (step.step_kind === "purpose_review") {
       return step;
     }
     // Diagnosability: a gate that catches a broken CLI must say WHY —
@@ -159,55 +156,9 @@ async function advanceToDispatchReady(runNextStep, log) {
       .filter(Boolean)
       .join("\n  ");
     throw new Error(
-      `advanceToDispatchReady: unexpected step kind '${step.step_kind}'` +
+      `advanceToPurposeReview: unexpected step kind '${step.step_kind}'` +
         (why ? `\n  ${why}` : `\n  step: ${JSON.stringify(step)}`),
     );
-  }
-}
-
-async function nextStepUntilPresentReport(runNextStep, log, submitSupplement) {
-  for await (const step of smokeSteps(runNextStep, log)) {
-    if (step.step_kind === "dispatch_review") {
-      await submitSupplement(step);
-      continue;
-    }
-    if (step.step_kind === "synthesis_narrative") {
-      const narrativeResultsPath = step.artifact_paths?.synthesis_narrative_results;
-      assert.equal(
-        typeof narrativeResultsPath,
-        "string",
-        "synthesis_narrative step must emit its results path",
-      );
-      await mkdir(dirname(narrativeResultsPath), { recursive: true });
-      await writeFile(
-        narrativeResultsPath,
-        JSON.stringify({ themes: [], top_risks: [] }, null, 2) + "\n",
-      );
-      continue;
-    }
-    if (step.step_kind === "present_report") {
-      // Mandatory friction triage: present_report pauses at status:"ready" until
-      // the host covers every friction category. Attest each clean the way a host
-      // would for a no-friction run, then loop so the next call completes.
-      // promoteFinalAuditReport deletes the artifacts dir, so recreate the
-      // friction subdir before writing.
-      if (step.status === "ready" && step.artifact_paths?.friction_record) {
-        let record = {};
-        try {
-          record = JSON.parse(await readFile(step.artifact_paths.friction_record, "utf8"));
-        } catch { /* new record */ }
-        record.category_attestations = [
-          { category: "ambiguous_direction", note: "none this run" },
-          { category: "tool_should_decide", note: "none this run" },
-          { category: "inefficient_feeding", note: "none this run" },
-        ];
-        await mkdir(dirname(step.artifact_paths.friction_record), { recursive: true });
-        await writeFile(step.artifact_paths.friction_record, JSON.stringify(record) + "\n");
-        continue;
-      }
-      return step;
-    }
-    throw new Error(`nextStepUntilPresentReport: unexpected step kind '${step.step_kind}': ${step.progress?.summary ?? step.stop_condition ?? ""}`);
   }
 }
 
@@ -583,134 +534,116 @@ export async function runInstallPhase({
   log.elapsed("verify generated host assets", stepStart);
 }
 
-// Drive the installed wrapper from question dispatch through report and rollover.
-export async function runAuditFlowPhase({
-  runCommand,
-  auditCodeCommand,
-  root,
-  log,
-}) {
-  const runNextStep = () =>
-    runCommand(
-      auditCodeCommand,
-      ["next-step"],
-      {
-        cwd: root,
-        label: "audit-code next-step",
-        failureHint:
-          "Inspect .audit-tools/audit/steps/current-step.json and rerun with AUDIT_CODE_VERBOSE=1 if the wrapper fails earlier than expected.",
-      },
-    );
-
-  let stepStart = Date.now();
-  log.step("next-step until dispatch_review (expect a ready review step)");
-  const dispatchStep = await advanceToDispatchReady(runNextStep, log);
-  assert.equal(dispatchStep.contract_version, STEP_CONTRACT_VERSION);
-  assert.equal(dispatchStep.status, "ready");
-  assert.equal(dispatchStep.step_kind, "dispatch_review");
-  assert.ok(dispatchStep.run_id);
-  const workload = JSON.parse(await readFile(dispatchStep.artifact_paths.host_workload, "utf8"));
-  assert.equal(workload.contract_version, "audit-tools/question-review/v1");
-  assert.equal(workload.run_id, dispatchStep.run_id);
-  assert.ok(workload.work_items.length > 0);
-  log.elapsed("next-step until dispatch_review", stepStart);
-
-  stepStart = Date.now();
-  log.step("submit bound inconclusive answers");
-  const submittedIds = [];
-  const supplementPrefix = "full-file-inspection:";
-  let supplementalReads = 0;
-  const submissionDir = await mkdtemp(join(tmpdir(), "audit-smoke-answer-"));
-  const answerPath = join(submissionDir, "answer.json");
-  async function submitWorkload(workload, supplemental) {
-    assert.ok(workload.work_items.length > 0);
-    for (const item of workload.work_items) {
-      const { question, assignment } = item.binding;
-      if (supplemental) assert.ok(question.question_id.startsWith(supplementPrefix), "unexpected new semantic question");
-      const identity = {
-        schema_version: workload.contract_version, question_id: question.question_id,
-        revision_id: question.revision_id, snapshot_id: question.snapshot_id,
-      };
-      const inspected = supplemental ? await Promise.all(question.requested_parts.map(async ({ part_id }, index) => {
-        const source = question.source_dependencies.find(dependency => dependency.kind === "source" && dependency.key === part_id);
-        assert.ok(source, "expected a bound fixture source per supplemental part");
-        const bytes = await readFile(join(workload.source_root, source.key));
-        const ref = { path: source.key, ...(bytes.length ? { start_line: 1 } : {}) };
-        return { ...identity, part_id, observation_id: `read-${index}`, kind: "source_confirmed",
-          statement: `Read ${bytes.length} bytes of frozen fixture ${source.key}.`, source_refs: [ref], evidence_refs: [] };
-      })) : [];
-      supplementalReads += inspected.length;
-      const submission = {
-        ...identity, submission_id: `fixture-${assignment.assignment_id}`, assignment_id: assignment.assignment_id,
-        inspected_sources: inspected.flatMap(observation => observation.source_refs),
-        evidence_ids: [],
-        limitations: ["This smoke verifies submission and report wiring, not repository behavior."],
-        answer: {
-          outcome: "inconclusive", findings: [], observations: inspected,
-          parts: question.requested_parts.map(({ part_id }) => ({
-            part_id, outcome: "inconclusive",
-            observation_ids: inspected.filter(observation => observation.part_id === part_id).map(observation => observation.observation_id),
-            reason: "The synthetic smoke did not establish semantic behavior for this part.",
-          })),
-        },
-      };
-      await writeFile(answerPath, JSON.stringify(submission));
-      const receipt = JSON.parse((await runCommand(auditCodeCommand, ["submit", "--work-item", assignment.assignment_id, "--from", answerPath], {
-        cwd: root,
-        label: "audit-code submit --work-item <id> --from <answer>",
-      })).stdout);
-      assert.equal(receipt.disposition, "accepted");
-      assert.equal(receipt.submission_id, submission.submission_id);
-      submittedIds.push(submission.submission_id);
+// Drive the packaged or linked wrapper through its default purpose audit.
+export async function runAuditFlowPhase({runCommand, auditCodeCommand, root, log}) {
+  const runNextStep = () => runCommand(auditCodeCommand, ["next-step"], {
+    cwd: root, label: "audit-code next-step",
+    failureHint: "Inspect the current step and its bound role prompts.",
+  });
+  const stepStart = Date.now();
+  const lanes = (step, role) => {
+    const prefix = "purpose_" + role + "_";
+    return Object.keys(step.artifact_paths).filter(key => key.startsWith(prefix) &&
+      /^[a-f0-9]{24}_prompt$/u.test(key.slice(prefix.length)));
+  };
+  const only = (step, role) => {
+    const keys = lanes(step, role);
+    assert.equal(keys.length, 1, "expected one " + role + " lane");
+    return keys[0];
+  };
+  async function payload(step, key, name) {
+    const prompt = await readFile(step.artifact_paths[key], "utf8");
+    const matches = step.access.read_paths.filter(path =>
+      basename(path) === name && prompt.includes(path.replaceAll("\\", "/")));
+    assert.equal(matches.length, 1, "expected one bound " + name + " for " + key);
+    return JSON.parse(await readFile(matches[0], "utf8"));
+  }
+  async function submit(step, key, result, mode = "independent") {
+    const envelope = await emittedExample(step.artifact_paths[key], "review-submission/v1");
+    envelope.review = {mode, reason:"Scripted smoke verifies the assigned review boundary, not semantic behavior."};
+    envelope.result = result;
+    await writeFile(step.artifact_paths[key.replace(/_prompt$/, "_results")], JSON.stringify(envelope));
+  }
+  log.step("drive installed default auditor to report");
+  const mapper = await advanceToPurposeReview(runNextStep, log);
+  const mapKey = only(mapper, "mapper");
+  const inventory = await payload(mapper, mapKey, "purpose-inventory.json");
+  const refs = inventory.files.filter(file => file.lines > 0).map(file =>
+    ({path:file.path, start_line:1, end_line:file.lines}));
+  assert.ok(refs.length >= 2, "smoke must exercise multi-owner broad review");
+  const flows = await payload(mapper, mapKey, "critical-flows.json");
+  await submit(mapper, mapKey, {
+    goal:"Inspect the fixture's entry and result paths",
+    nodes:[
+      {id:"entry", kind:"start", purpose:"Fixture entry", regions:[refs[0]]},
+      {id:"result", kind:"outcome", purpose:"Fixture result", regions:[refs[1]]},
+    ],
+    edges:[{from:"entry", to:"result", when:"A caller asks for an operation"}],
+    critical_traces:flows.map(({id})=>({flow_id:id,paths:[],uncertainty:"Smoke does not adjudicate real flow semantics."})),
+  });
+  const expected = new Set();
+  let sawBlindBehavior = false;
+  let presented;
+  for await (const step of smokeSteps(runNextStep, log)) {
+    assert.equal(step.step_kind, "purpose_review");
+    if (step.status === "complete") { presented = step; break; }
+    assert.equal(step.status, "ready");
+    const plan = lanes(step,"lens_designer_owned");
+    const leads = lanes(step,"lead");
+    const behavior = lanes(step,"behavior");
+    if (plan.length) {
+      await submit(step, plan[0], {lenses:[
+        {id:"entry",purpose:"Trace fixture entry",distinct_contribution:"Check input handling",nodes:["entry"],
+          primary_regions:[refs[0]],inspect_regions:[],prompt:"Trace the fixture input."},
+        {id:"result",purpose:"Trace fixture results",distinct_contribution:"Check caller outcome",nodes:["result"],
+          primary_regions:refs.slice(1),inspect_regions:[],prompt:"Trace the fixture output."},
+      ]},"degraded");
+    } else if (leads.length || behavior.length) {
+      assert.equal(leads.length,2);
+      assert.equal(behavior.length,1);
+      const behaviorPrompt=await readFile(step.artifact_paths[behavior[0]],"utf8");
+      assert.doesNotMatch(behaviorPrompt,/lens-scope\.json|prior-claims\.json/);
+      sawBlindBehavior = true;
+      for (const key of [...leads,...behavior]) {
+        const {empty_submission:seed,question} = await payload(step,key,"finding-contract.json");
+        const inspected = question.source_dependencies.map(dep=>refs.find(ref=>ref.path===dep.key)).filter(Boolean);
+        expected.add(seed.submission_id);
+        await submit(step,key,{narrative:"The fixture intentionally leaves semantics unsettled.",support_requests:[],
+          submission:{...seed,inspected_sources:inspected,
+            limitations:["Smoke verifies publication wiring, not semantic correctness."],
+            answer:{outcome:"inconclusive",observations:[],findings:[],
+              parts:[{part_id:"assessment",outcome:"inconclusive",observation_ids:[],reason:"No product verdict in smoke."}]}}});
+      }
+    } else if (lanes(step,"targeted_followup").length) {
+      for (const key of lanes(step,"targeted_followup"))
+        await submit(step,key,{narrative:"No additional semantic verdict in smoke.",inspected:[],unresolved:[]});
+    } else {
+      await submit(step,only(step,"lead_synthesis"),{
+        relationships:[],disputes:[],checks:[],unresolved:["Smoke intentionally did not adjudicate fixture outcomes."],
+      },"degraded");
     }
   }
-  let presented;
-  try {
-    await submitWorkload(workload, false);
-    log.elapsed("submit bound inconclusive answers", stepStart);
-    stepStart = Date.now();
-    log.step("next-step until present_report (expect supplemental file inspection, completion and promotion)");
-    presented = await nextStepUntilPresentReport(runNextStep, log, async step => {
-      const supplementalWorkload = JSON.parse(await readFile(step.artifact_paths.host_workload, "utf8"));
-      assert.equal(supplementalWorkload.contract_version, workload.contract_version);
-      assert.equal(supplementalWorkload.run_id, workload.run_id);
-      await submitWorkload(supplementalWorkload, true);
-    });
-  } finally {
-    await rm(submissionDir, { recursive: true, force: true });
-  }
-  assert.equal(presented.status, "complete");
-  assert.equal(
-    await readFile(join(root, ".audit-tools", "audit-report.md"), "utf8").then((content) =>
-      /# Audit Report/.test(content),
-    ),
-    true,
-  );
-  const report = JSON.parse(await readFile(join(root, ".audit-tools", "audit-findings.json"), "utf8"));
-  assert.equal(report.question_review.completion, "incomplete");
-  const coverage = report.question_review.file_coverage;
-  assert.ok(supplementalReads > 0 && coverage.admitted_count > 0);
-  assert.equal(coverage.inspected_count, coverage.admitted_count);
-  assert.deepEqual(coverage.gaps, []);
-  assert.deepEqual(report.findings, []);
-  assert.deepEqual(report.question_review.accepted.map(({ submission }) => submission.submission_id).sort(), submittedIds.sort());
-  assert.ok(report.question_review.questions.every(({ parts }) => parts.every(({ state }) => state !== "clean")));
-  // Completion KEEPS the working artifacts and marks the run ended: the next
-  // next-step rolls them over into a fresh audit (owner decision 2026-10-08,
-  // "keep the artifacts dir"), which the rerun below checks.
-  await stat(join(root, ".audit-tools", "audit", "review_plan.json"));
-  await stat(join(root, ".audit-tools", "audit", "run-ended.json"));
-  log.elapsed("next-step until present_report", stepStart);
-
-  stepStart = Date.now();
-  log.step("rerun after completion (expect a fresh audit step)");
-  const rerun = JSON.parse((await runNextStep()).stdout);
-  assert.equal(rerun.contract_version, STEP_CONTRACT_VERSION);
-  assert.notEqual(
-    rerun.step_kind,
-    "present_report",
-    "a rerun after completion must start a fresh audit, not re-present the old report",
-  );
-  assert.equal(rerun.status, "ready");
-  log.elapsed("rerun after completion (expect a fresh audit step)", stepStart);
+  assert.ok(presented && sawBlindBehavior);
+  const machine = JSON.parse(await readFile(join(root,".audit-tools","audit-findings.json"),"utf8"));
+  const markdown = await readFile(join(root,".audit-tools","audit-report.md"),"utf8");
+  assert.deepEqual(JSON.parse(await readFile(presented.artifact_paths.findings,"utf8")),machine);
+  assert.equal(await readFile(presented.artifact_paths.report,"utf8"),markdown);
+  const archive = JSON.parse(await readFile(presented.artifact_paths.purpose_archive,"utf8"));
+  assert.match(markdown,/^# .+ audit/);
+  assert.match(markdown,/Smoke intentionally did not adjudicate fixture outcomes/);
+  assert.equal(machine.question_review.completion,"incomplete");
+  assert.deepEqual(machine.findings,[]);
+  assert.deepEqual(new Set(machine.question_review.accepted.map(({submission})=>submission.submission_id)),expected);
+  const coverage=machine.question_review.file_coverage;
+  assert.ok(coverage.admitted_count > 0);
+  assert.equal(coverage.inspected_count,coverage.admitted_count);
+  assert.ok(expected.has(archive.independent_behavior.first_handoff.result.submission.submission_id));
+  const ended=join(root,".audit-tools","audit","run-ended.json");
+  await stat(ended);
+  const rerun=JSON.parse((await runNextStep()).stdout);
+  assert.equal(rerun.contract_version,STEP_CONTRACT_VERSION);
+  assert.equal(rerun.status,"ready");
+  assert.notEqual(rerun.step_kind,"present_report");
+  await assert.rejects(stat(ended),{code:"ENOENT"});
+  log.elapsed("drive installed default auditor to report",stepStart);
 }
