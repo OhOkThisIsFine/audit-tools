@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/ci-trigger-paths.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Generate `.github/workflows/ci.yml`'s push `paths:` trigger block from the
 // guard-reach registry (`scripts/guard-reach-data.mjs`). The pull_request
 // trigger carries NO path filter (2026-10-04): `checks` is a required status and

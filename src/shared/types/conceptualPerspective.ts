@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/conceptual-perspective-round-identity.test.ts, tests/audit/review-submission.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 
 export interface ConceptualPerspective {

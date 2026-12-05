@@ -1,4 +1,4 @@
-// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // (the prompt-path helpers decide how every written prompt states a path;
 // broadening the match corrupts non-path text, narrowing it leaves a
 // backslashed path in the body)
@@ -49,7 +49,7 @@ type RunTrackedAsyncOptions = RunTrackedOptions & {
   diagnosticTailChars?: number;
 };
 
-// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export interface RunTrackedResult {
   /** The owned target really started (as opposed to a resolution or owner failure). */
   started?: boolean;
@@ -79,7 +79,7 @@ export interface RunTrackedResult {
   cleanup?: OwnedProcessCleanup;
 }
 
-// sites-pinned: tests/shared/maven-command-discovery.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 const SHELL_SHIM_COMMANDS = new Set(["npm", "npx", "pnpm", "yarn", "mvn"]);
 
 /**
@@ -644,7 +644,7 @@ export function runTracked(
  * themselves are measured the same way (`maxBuffer` PER STREAM, as `spawnSync`
  * measures it) so the two twins cannot disagree about which children overflow.
  */
-// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export async function runTrackedAsync(
   argv: string[],
   options: RunTrackedAsyncOptions = {},

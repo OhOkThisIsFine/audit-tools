@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/repoConventions.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { scanStringAware } from "../parsing/stringAwareScanner.js";

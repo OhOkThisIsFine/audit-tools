@@ -1,6 +1,6 @@
 import { normalizeGraphPath } from "./graphPathUtils.js";
 import { buildGraphPathIndex, type GraphPathIndex } from "./graphPathIndex.js";
-// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { TsParser } from "./analyzers/treeSitter.js";
 import { maskCommentSpans } from "./commentDecomposition.js";
 import { pythonLogicalLines, splitPythonImportList, resolvePythonModuleSpecifier } from "./graphPythonImports.js";

@@ -1,4 +1,4 @@
-// sites-pinned: tests/review-evidence.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { realpath, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";

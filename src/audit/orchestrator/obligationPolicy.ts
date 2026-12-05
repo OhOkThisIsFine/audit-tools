@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-handoff-entry.test.mjs, tests/audit-smoke.test.mjs
+// sites-pinned: tests/purpose-handoff-entry.test.mjs
 /**
  * Per-obligation host-boundary POLICY — the pure "classify" half of the ONE
  * audit obligation registry (CX-02).

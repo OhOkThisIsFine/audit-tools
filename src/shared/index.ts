@@ -1,6 +1,4 @@
-// sites-pinned: tests/shared/landing-gates.test.ts
-//   The change here is re-export lines only, and the suite named above is what
-//   fails if the landing-gate exports go away.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Types
 export type {
   FileDispositionStatus,
@@ -177,7 +175,7 @@ export { decompose, clustersFromPartitions } from "./decompose/consensus.js";
 // The five-step charter layer (design of record 2026-09-15; spec §"The estimator
 // charters" steps 1–5): lane goal DAGs → correspondences → typed n-ary differences
 // → fidelity → findings. Replaces the delta-miner shapes above on this branch.
-// sites-pinned: tests/shared/charter-layer.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export type {
   CharterLaneKind,
   LaneGoalNode,
@@ -244,7 +242,7 @@ export {
   sourcesQuestion,
   ClarificationAnswersSubmissionSchema,
 } from "./decompose/charterClarification.js";
-// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Conceptual design-review systemic challenge loop (Phase E) — the second-order
 // adversary submission schema (decision-challenge improvement findings, true-lens).
 export type {
@@ -785,7 +783,7 @@ export {
   installToCache,
 } from "./tooling/analyzerDeps.js";
 
-// sites-pinned: tests/audit/scope.test.ts, tests/shared/audit-read-state.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Git helpers
 export {
   isGitRepo,
@@ -1126,10 +1124,7 @@ export {
 // the CONTRACT-TYPE registry it reads is shared — an area's gate imports the
 // walk rather than re-deriving it, so the two halves cannot drift.
 //
-// sites-pinned: tests/shared/contract-construction-sites.test.ts
-//   This file declares no behaviour — it is the shared surface's re-export
-//   barrel, and the rows below are pinned by the registry suite that holds the
-//   contract shapes against the real zod schemas.
+// sites-pinned: none - Re-export barrel; it declares no behaviour.
 export {
   deriveConstructionSites,
   isProducerPath,
@@ -1146,10 +1141,7 @@ export type {
 // schema, and the property shapes a construction-site walk decides on.
 export { CONTRACT_PROPERTY_SHAPES } from "./types/contractPropertyShapes.js";
 
-// sites-pinned: tests/shared/contract-construction-sites.test.ts
-//   This file declares no behaviour — it is the shared surface's re-export
-//   barrel, and the rows above are pinned by the registry suite that holds the
-//   contract shapes against the real zod schemas.
+// sites-pinned: none - Re-export barrel; it declares no behaviour.
 
 export {
   buildCacheablePrompt,
@@ -1163,7 +1155,7 @@ export {
 export type { HostAssetKind } from "./hostAssets.js";
 export { renderHostAsset } from "./hostAssets.js";
 
-// sites-pinned: tests/shared/shared-tests-invariants.test.mjs, tests/shared/contractPipeline-types.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Reviewed executable change-plan contracts shared by authoring, state and handoff.
 export type {
   ExecutionRequirement,
@@ -1181,7 +1173,7 @@ export {
   executionPlanReferenceIssues,
 } from "./types/executionPlan.js";
 
-// sites-pinned: tests/remediate/phase-close.test.ts, tests/remediate/unit-source-outcomes.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Landed verification evidence is a distinct fact from the reviewed plan.
 export type {
   VerificationReport,

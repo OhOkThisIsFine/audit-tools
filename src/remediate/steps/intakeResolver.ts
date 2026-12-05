@@ -7,7 +7,7 @@ import {
 } from "../../audit/io/reportPublication.js";
 import { requestedFindingSelection, selectAuditFindings, renderFindingSelection, type FindingSelectionOptions } from "../intakeSelection.js";
 
-// sites-pinned: tests/remediate-exact-intake-cycle6.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readFile, rm, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { claimsAuditFindingsContract, hashContent, validateAuditFindingsReport, isJsonParseError, isRecord, readOptionalJsonFile, toPromptPathToken, writeJsonFile } from "audit-tools/shared";
@@ -473,7 +473,7 @@ async function selectIntakeSource(
   requestedSelection: ReturnType<typeof requestedFindingSelection>,
   collectStartingPointStep: CollectStartingPointStep,
 ): Promise<IntakePause | { kind: "selected"; manifest: IntakeSourceManifest; discoveredInput?: VerifiedDiscoveredInput }> {
-  // sites-pinned: tests/plan-authority.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   const { inputResolution } = params;
   let manifest = previousManifest;
   let discoveredInput: VerifiedDiscoveredInput | undefined;

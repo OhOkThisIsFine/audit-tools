@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/land-through-pull-request.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // `npm run land` — land this checkout's HEAD on the remote default branch.
 //
 // Branch protection binds admins (owner decision 2026-10-04), so a direct

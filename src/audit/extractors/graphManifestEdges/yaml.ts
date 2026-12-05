@@ -1,4 +1,4 @@
-// sites-pinned: tests/yaml-graph-scalar-walk.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { parse as parseYaml } from "yaml";
 
 /**

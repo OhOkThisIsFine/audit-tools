@@ -1,4 +1,4 @@
-// sites-pinned: tests/locked-json-publication.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { assertOutsideAuthoritativeGuards, assertLifecycleHold, withExclusiveLifecycle, type ExclusiveLifecycleHold } from "../../shared/io/processFileMutex.js";
 /**
  * The frozen snapshot an audit run reads (docs/backlog/forward-tracks.md, the

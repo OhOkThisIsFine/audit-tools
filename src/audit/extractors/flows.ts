@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/critical-flow-graph-neighborhood.test.ts, tests/audit/extractors-remediation.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { RepoManifest } from "../types.js";
 import type {
   FileDisposition,

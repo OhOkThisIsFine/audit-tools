@@ -6,7 +6,7 @@ import { commitFold, createFoldTransaction } from "./foldTransaction.js";
 import { ensureRunSourceRoot, readRunSourceRoot, resolveRunSince } from "../io/runSnapshot.js";
 import { readAuditReviewSubmission, currentAuditReviewInputRevision } from "./reviewSubmission.js";
 import { GATE_LANES, systemicChallengeLane } from "./laneSubmissions.js";
-// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import {

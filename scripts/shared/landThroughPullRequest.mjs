@@ -1,4 +1,4 @@
-// sites-pinned: tests/release-qualification-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The ONE way a commit reaches the protected default branch.
 //
 // Branch protection on `main` requires the `checks` status and binds admins

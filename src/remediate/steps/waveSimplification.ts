@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/execution-unit-runtime.test.ts, tests/remediate/wave-simplification.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { join } from "node:path";
 import { WaveSimplificationResponseSchema, type WaveSimplification } from "../state/types.js";
 import { commandLeavesDeclaredShape, contentSha256, headCommit, readGitPathList, readOptionalJsonFile, runTrackedAsync, TRACKED_CHILD_DEADLINE_MS } from "audit-tools/shared";

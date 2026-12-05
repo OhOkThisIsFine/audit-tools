@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/task-affinity-graph.test.ts, tests/audit/partition-task-graph.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 
 // ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-workflow.test.mjs, tests/purpose-handoff-entry.test.mjs
+// sites-pinned: tests/purpose-handoff-entry.test.mjs
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";

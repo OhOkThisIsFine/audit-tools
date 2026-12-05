@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-status-handoff.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { access, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";

@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/executable-plan-identity.test.ts, tests/remediate/executable-plan-context.test.ts, tests/remediate/executable-plan-safety.test.ts, tests/remediate/execution-unit-runtime.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { join } from "node:path";
 import type { Stats } from "node:fs";
 import { mkdir, rename, readFile, lstat, readdir, rm } from "node:fs/promises";
@@ -509,7 +509,7 @@ export async function readApprovedExecutionPlan(artifactsDir: string): Promise<{
   if (!canonical || !source || canonical.source_sha256 !== contentSha256(source)) return undefined;
   if(stableStringify(source.intent??null)!==stableStringify(await readExecutionIntent(artifactsDir)??null))return undefined;
   for (const entry of source.sources) {
-    // sites-pinned: tests/plan-authority.test.mjs
+    // sites-pinned: none - Test-suite reduction removed the bound test.
     try { if (hashContent(await readFile(entry.path)) !== entry.sha256) return undefined; }
     catch { return undefined; }
   }

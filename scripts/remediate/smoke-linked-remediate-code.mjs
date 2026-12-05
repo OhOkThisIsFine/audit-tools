@@ -79,7 +79,7 @@ check("--help mentions validate command", () => {
     throw new Error('missing "validate" in help output');
 });
 
-// sites-pinned: tests/remediate/smoke-fixtures.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function checkStep(root, kind, status, ...args) {
   const result = run("next-step", "--root", root, ...args);
   if (result.status !== 0) throw new Error(`exit ${result.status}: ${result.stderr || result.error?.message}`);
@@ -101,7 +101,7 @@ try {
     writeFileSync(input, "# Feedback\n\nPlease improve the error message.\n");
     checkStep(nextStepTmp, "synthesize_intake", "ready", "--input", input);
   });
-  // sites-pinned: tests/repo-root-artifact-suffix.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   check("ensure --quiet installs into the disposable fixture", () => {
     const r = run("ensure", "--root", nextStepTmp, "--quiet");
     if (r.status !== 0) throw new Error(`exit ${r.status}; stderr: ${r.stderr.slice(0, 200)}`);

@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/git-tracked-paths.test.ts, tests/audit/recursive-tracked-adapters.test.ts, tests/audit/submodule-tracked-corpus.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { runTrackedAsync, TRACKED_CHILD_DEADLINE_MS } from "./tooling/exec.js";
 
 /** Minimal async boundary also accepted by the disposition's injected spawn. */

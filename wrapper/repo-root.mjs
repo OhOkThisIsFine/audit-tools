@@ -1,4 +1,4 @@
-// sites-pinned: tests/repo-root-artifact-suffix.test.mjs, tests/remediation-entrypoints-regression.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, parse, resolve, sep } from 'node:path';
@@ -51,7 +51,7 @@ function repoRootCeiling() {
     return null;
   }
 }
-// sites-pinned: tests/remediation-entrypoints-regression.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** @param {string} [startDir] @returns {string} */
 export function discoverRepoRoot(startDir = process.cwd()) {
   const start = climbOutOfAuditTools(startDir);

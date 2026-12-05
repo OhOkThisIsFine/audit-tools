@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/submission-path-is-tool-owned.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The ONE tool-owned submission path rule.
  *

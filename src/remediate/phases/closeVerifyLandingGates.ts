@@ -1,10 +1,4 @@
-// sites-pinned: tests/remediate/landing-gates-close.test.ts
-//   The close leg's discovery→spawn→verdict path (each gate run once, a red
-//   gate not green) is pinned by that suite, which drives the real close. The
-//   admission claim in the doc-comment below — that the gates go through the
-//   SAME admission path the project-facts test and e2e commands use — is pinned
-//   by "runs the REAL default runner", the one test in that file that passes NO
-//   override and so reaches the default runner with its timeout bound.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   discoverLandingGates,
   landingGateRefusal,

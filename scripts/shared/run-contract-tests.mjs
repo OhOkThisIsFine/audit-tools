@@ -1,4 +1,4 @@
-// sites-pinned: tests/release-wiring.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";

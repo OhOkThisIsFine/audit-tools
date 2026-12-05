@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/recursive-tracked-adapters.test.ts, tests/audit/submodule-tracked-corpus.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { RepoManifest } from "../types.js";
 import { errorMessage } from "../../shared/io/json.js";
 import {

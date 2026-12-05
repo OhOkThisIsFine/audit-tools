@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/postinstall-mcp-registration.test.ts, tests/audit/postinstall-contract.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Shared postinstall driver for the audit-code and remediate-code host-asset
 // deployers (scripts/audit/postinstall.mjs, scripts/remediate/postinstall.mjs).
 //
@@ -432,7 +432,7 @@ export function finishPostinstall(toolName, counts, startTime) {
   }
 }
 
-// sites-pinned: tests/shared/postinstall-agent-bash-wildcard.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** An earlier install set the bash wildcard to allow. Preserve every other value. */
 export function withoutManagedBroadBashWildcard(rule, sharedOpenCodePermissions) {
   const { withoutOpenCodeWildcard, OPENCODE_MANAGED_BROAD_VALUE } = sharedOpenCodePermissions;

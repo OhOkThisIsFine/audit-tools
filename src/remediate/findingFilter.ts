@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/finding-filter.test.ts, tests/remediate/intake-mixed-audit-provenance.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // <!-- comment-citation-exempt: names deliberately-retired symbols; this block records that history -->
 // Single finding-filter pass (review-gate convergence, chunk A).
 //

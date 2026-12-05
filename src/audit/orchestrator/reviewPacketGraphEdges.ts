@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/review-packet-graph-context.test.ts, tests/audit/review-packets.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { GraphEdge } from "audit-tools/shared";
 import { normalizeGraphPath } from "../extractors/graphPathUtils.js";
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/hook-trap-guards.test.ts, tests/shared/hook-session-start-guards.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // PreToolUse guard on Edit / Write / Agent — the traps that live in a tool's
 // INPUT rather than in a shell command.
 //

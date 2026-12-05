@@ -1,4 +1,4 @@
-// sites-pinned: tests/score-audit-baseline.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { join } from "node:path";
 import { z } from "zod";
 import {

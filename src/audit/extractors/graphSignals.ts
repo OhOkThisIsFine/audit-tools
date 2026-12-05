@@ -2,7 +2,7 @@ import type { GraphBundle, GraphEdge, NodeMetric } from "audit-tools/shared";
 import { compareCodeUnits, NodeMetricSchema } from "audit-tools/shared";
 import { GIT_CO_CHANGE_CATEGORY } from "./gitHistory.js";
 
-// sites-pinned: tests/audit/graph-signal-metrics.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** A per-node structural metric surfaced as a flat, deterministically sorted row. */
 export interface NodeMetricSignal {
   /** Repo-path node id the metric was computed for. */
@@ -128,7 +128,7 @@ function isValidGraphEdge(edge: unknown): edge is GraphEdge {
   );
 }
 
-// sites-pinned: tests/audit/review-evidence-right-sizing.test.ts, tests/audit/git-history-mining.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Whether a graph bucket holds dependency edges — a file that references
  * another. `routes` is not an edge list, and `co_change` is temporal coupling
@@ -198,7 +198,7 @@ export function structuralImportEdges(graphBundle: GraphBundle): GraphEdge[] {
   return edges;
 }
 
-// sites-pinned: tests/audit/graph-signals.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function detectCycles(adjacency: Map<string, Set<string>>): string[][] {
   const cycles: string[][] = [];
   const acyclic = new Set<string>();

@@ -95,7 +95,7 @@ export function severityCompare(a: FindingSeverity, b: FindingSeverity): number 
   return severityRank(b) - severityRank(a);
 }
 
-// sites-pinned: tests/audit/finding-ranks.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The most severe of `severities`, or `info` (the floor of the scale) when there
  * are none. Single-sources the "highest severity in a group" reduce.

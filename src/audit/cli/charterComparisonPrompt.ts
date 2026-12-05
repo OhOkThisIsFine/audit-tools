@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-current-context.test.ts, tests/shared/prompt-renders-its-contract.test.ts, tests/audit/charter-emit-order.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { hashContent } from "../../shared/hash.js";
 import type { ArtifactBundle } from "../io/artifacts.js";
 import { CharterProvenanceSchema, CORRESPONDENCE_MIN_MEMBERS } from "audit-tools/shared";

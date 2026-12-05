@@ -1,4 +1,4 @@
-// sites-pinned: tests/graph-source-coverage.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { posix } from "node:path";
 import type { GraphEdge } from "audit-tools/shared";
 import { graphEdge, normalizeGraphPath, resolveManifestRelativeTarget, isMavenPomPath } from "../graphPathUtils.js";

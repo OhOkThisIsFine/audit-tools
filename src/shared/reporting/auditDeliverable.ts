@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/remediate-state-invariants.test.ts, tests/remediate/audit-read-plan-stamp.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Shared audit-deliverable emitter: build the canonical `audit-findings.json`
 // machine contract + its `audit-report.md` human render from a Finding[] set.
 //

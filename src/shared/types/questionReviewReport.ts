@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 import { AuditFindingsReportSchema, type Finding } from "./finding.js";
 import { confidenceRank, SEVERITIES, severityRank } from "./lens.js";
@@ -102,7 +102,7 @@ export const QuestionReviewReportSchema = z.strictObject({
 export type QuestionReviewReport = z.infer<typeof QuestionReviewReportSchema>;
 export type ReviewQuestionReport = QuestionReviewReport;
 
-// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 type FindingRow = QuestionReviewReport["findings"][number];
 type Submission = ReviewAcceptedAnswer["submission"];
 type Answer = Submission["answer"];

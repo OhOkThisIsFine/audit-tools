@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/philosophy-brief-gate.test.ts, tests/shared/hook-session-gates.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export const BRIEF_BEGIN = '<!-- BEGIN philosophy-brief';
 export const BRIEF_END = '<!-- END philosophy-brief -->';
 

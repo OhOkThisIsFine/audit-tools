@@ -55,7 +55,7 @@ function readArrayLiteral(sourceFile, name) {
   throw new Error(`could not find \`export const ${name}\` in ${SOURCE_FILE}`);
 }
 
-// sites-pinned: tests/audit/executor-artifact-production-declaration.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** One object literal → a plain object of string / boolean / string[] / object[] values. */
 function readObject(node, context) {
   if (!ts.isObjectLiteralExpression(node)) {

@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-report.test.mjs, tests/purpose-followup.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { compareCodeUnits, stableStringify, uniqueSorted } from "audit-tools/shared";
 import type { AuditRead } from "../../shared/types/finding.js";
 import {

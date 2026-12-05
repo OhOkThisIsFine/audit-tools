@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { constants } from "node:fs";
 import { access, lstat, readFile, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";

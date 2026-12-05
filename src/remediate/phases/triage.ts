@@ -1,5 +1,5 @@
 import { TRIAGE_RESOLUTION_FILENAME, readDecisionSnapshot, decisionContextDigest, type DecisionApplicationReceipt } from "../state/decisionConsumption.js";
-// sites-pinned: tests/remediate/phase-triage.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { runRequiredTest } from "../steps/dispatch/requiredTests.js";
 import { RemediationState } from "../state/store.js";
 import { OrchestratorOptions } from "../types/options.js";

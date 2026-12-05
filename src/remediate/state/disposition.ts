@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/remediation-outcomes.test.ts, tests/remediate/remediate-state-invariants.test.ts, tests/remediate/unit-source-outcomes.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Declared in its own module BELOW both `types.ts` and `itemStatus.ts`: types.ts
 // needs `RemediationItemStatus` from itemStatus, and itemStatus needs this type —
 // which closed a type-only import cycle between them. `types.ts` re-exports it,

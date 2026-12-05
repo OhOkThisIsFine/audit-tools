@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/remediate/packaged-smoke-bin.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import "../shared/hermetic-state-dir.mjs";
 import { spawnSync } from "child_process";
 import { mkdtempSync, existsSync, readFileSync, rmSync, mkdirSync } from "fs";

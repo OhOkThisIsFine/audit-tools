@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/recursive-tracked-adapters.test.ts, tests/audit/scope-index-probe-per-fold.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The live git-index probe behind `repo_manifest.json`'s `scope_index_key`.
  *

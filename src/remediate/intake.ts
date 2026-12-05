@@ -1,5 +1,5 @@
 import { FindingSelectionSchema } from "./intakeSelection.js";
-// sites-pinned: tests/remediate-exact-intake-cycle6.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";

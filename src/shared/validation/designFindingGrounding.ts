@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/design-review-item-contract.test.ts, tests/audit/s8-conceptual-review.test.ts, tests/audit/systemic-challenge.test.ts, tests/shared/prompt-renders-its-contract.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Grounding for design-review findings (S8 = S7 applied to the reviewer).
  *

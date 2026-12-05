@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/contract-suite-build-admission.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Build owner and shared checkout-local admission for readers of dist/.
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";

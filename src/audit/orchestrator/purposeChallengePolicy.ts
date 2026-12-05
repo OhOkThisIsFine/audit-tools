@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-challenge-policy.test.mjs, tests/purpose-handoff-entry.test.mjs
+// sites-pinned: tests/purpose-handoff-entry.test.mjs
 import type { IntentCheckpoint } from "../../shared/types/intentCheckpoint.js";
 
 /** Legacy values are interpreted at intake; execution only uses commitments. */

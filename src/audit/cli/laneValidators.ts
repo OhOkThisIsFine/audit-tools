@@ -1,6 +1,6 @@
 import { AnalyzerCalibrationSchema } from "../orchestrator/analyzerCalibration.js";
 import { AnalyzerSelectionSchema } from "../orchestrator/analyzerSelection.js";
-// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The ONE registry of what a lane's submission must satisfy.
  *

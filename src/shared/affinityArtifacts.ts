@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/task-affinity-artifacts.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Canonical copies for the two persisted task-affinity artifacts.
  *

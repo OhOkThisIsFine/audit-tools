@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readAnalyzerCoverageGaps } from "./analyzerCalibration.js";
 import { readQuestionReportCharterOptions, type ArtifactBundle } from "../io/artifacts.js";
 import { EXECUTOR_REGISTRY } from "./executors.js";

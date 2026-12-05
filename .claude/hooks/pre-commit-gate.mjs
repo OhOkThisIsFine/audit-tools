@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/pre-commit-gate-commit-creating.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // PreToolUse hook: the THIN tool-boundary half of the commit gate (P53, owner
 // decision 2026-09-05). Receives the hook payload on stdin:
 // { tool_name, tool_input: { command }, cwd?, session_id? }. Exit 0 = allow,

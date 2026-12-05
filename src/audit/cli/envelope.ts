@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/review-run-lifecycle.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { AuditState } from "../types/auditState.js";
 
 export function buildBlockedAuditState(params: {

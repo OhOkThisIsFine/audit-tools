@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { AUDIT_REPORT_FILENAME } from "../io/artifacts.js";
 import type { ArtifactBundle, QuestionReportCharterOptions } from "../io/artifacts.js";
 import type { ExecutorRunResult } from "./executorResult.js";

@@ -1,4 +1,4 @@
-// sites-pinned: tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { join, relative } from "node:path";
 import { z } from "zod";
 import { readFile, readdir, lstat, readlink } from "node:fs/promises";

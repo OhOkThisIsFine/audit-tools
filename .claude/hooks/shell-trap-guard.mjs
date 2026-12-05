@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/hook-trap-guards.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // PreToolUse guard for Bash / PowerShell commands: mechanize the durable shell
 // traps from `docs/backlog.md` so they cannot be re-hit by any host, strong or
 // weak. Each rule below cost real time at least once and is listed there with a

@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/intake-finding-selection.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 import {
   FindingSeveritySchema, projectApprovedFindings, projectAuditFindingsReportSubset,

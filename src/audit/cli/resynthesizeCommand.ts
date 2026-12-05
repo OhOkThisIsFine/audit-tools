@@ -1,6 +1,6 @@
 import { readOptionalReportBytes, readOwnedReportPublication, publishReportRender, resumeReportRender, withReportPublicationHold } from "../io/reportPublication.js";
 import { assertNoPendingFoldReceipt } from "../io/foldReceiptPath.js";
-// sites-pinned: tests/purpose-consolidation-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { getArtifactsDir, getFlag } from "./args.js";
 import { archiveRunDiagnostics, expectedQuestionMarkdown } from "../io/artifacts.js";
 import {

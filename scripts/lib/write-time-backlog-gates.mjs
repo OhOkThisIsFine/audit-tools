@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/write-time-derived-gates.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { GUARDS } from '../guard-reach-data.mjs';
 
 // The backlog gates that run AT WRITE TIME, and the one thing that differs

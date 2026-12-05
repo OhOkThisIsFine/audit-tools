@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/release-qualification-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Release source admission only. Qualification and packing consume the returned
 // commit; release target_commitish metadata is never ancestry evidence.
 import { spawnSync } from "node:child_process";

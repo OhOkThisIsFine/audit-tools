@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-external-analyzer-import.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { admitAnalyzerRows, analyzerManifestPathSet, analyzerPathMembership, analyzerScopeDiagnostic } from "../io/analyzerResultScope.js";
 import type { ArtifactBundle } from "../io/artifacts.js";
 import {

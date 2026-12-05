@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/docs-digest.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Docs-digest extractor (change 3, scope-confirmation context). Deterministic
 // and bounded: the doc universe comes from the pipeline's single doc predicate
 // (`isDocIntentFile` — never a second "what is a doc" rule), selection is

@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/charter-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Hard gates for the conceptual/design-review charter spine (design of record:
 // spec/conceptual-design-review-design.md §"The True charter needs hard gates" and
 // §"Blast radius — the ranking and the risk gate"). Tool-enforced guards against

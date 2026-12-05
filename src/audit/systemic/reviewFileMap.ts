@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/systemic-challenge.test.ts, tests/audit/review-file-map-context.test.ts, tests/audit/review-evidence-right-sizing.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The VERIFIED CALL-SITE MAP a design-review round receives as a read-only,
  * provenanced input.

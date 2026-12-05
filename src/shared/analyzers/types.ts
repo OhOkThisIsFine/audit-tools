@@ -184,7 +184,7 @@ export function isDegradedExternalAnalyzerStatus(
   return false;
 }
 
-// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export const ExternalAnalyzerToolStatusSchema = z
   .object({
     tool: z.string(),
@@ -254,7 +254,7 @@ export interface ExternalAnalyzerParsedItem {
  * nothing" from "the payload was unparseable" or "half the rows were malformed", and
  * that ambiguity is what makes a broken analyzer read as a clean scan downstream.
  */
-// sites-pinned: tests/shared/analyzer-candidates.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export interface ExternalAnalyzerParseReport {
   items: ExternalAnalyzerParsedItem[];
   /** The payload could not be parsed at all (bad JSON/CSV, or the wrong top-level shape). */

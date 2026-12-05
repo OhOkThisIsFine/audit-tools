@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-report.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { Finding, UnitManifest } from "../types.js";
 import type {
   CriticalFlowManifest,

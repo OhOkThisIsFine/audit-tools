@@ -1,4 +1,4 @@
-// sites-pinned: tests/update-languages-counts.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";

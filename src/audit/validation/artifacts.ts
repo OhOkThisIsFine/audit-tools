@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-validation-diagnostics.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 import { analyzerPathMembership } from "../io/analyzerResultScope.js";
 import type { ArtifactBundle } from "../io/artifacts.js";

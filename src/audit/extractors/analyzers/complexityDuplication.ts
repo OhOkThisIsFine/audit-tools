@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/extractor-token-regressions.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { NodeMetric } from "audit-tools/shared";
 import { getTreeSitterParser, type TsNode, type TsParser, type TsTree } from "./treeSitter.js";
 

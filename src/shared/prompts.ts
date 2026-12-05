@@ -1,7 +1,5 @@
 import type { ReviewRequirement } from "./types/reviewIndependence.js";
-// sites-pinned: tests/shared/review-independence.test.ts
-//   Required review pauses when independence is unavailable and does not offer
-//   inline self-review as a fallback.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Parts of a cacheable prompt: a static shared prefix (identical across all
  * agents in a wave) and a per-agent payload (varies per invocation).
@@ -116,7 +114,7 @@ Produce the review from a context that did not author the work and cannot see th
  * ADVANCE-FREE (no continue-command inside them); the step prompt owns the
  * advance. Single-sourced so audit-code and remediate-code stay in parity.
  */
-// sites-pinned: tests/shared/prompts.test.ts tests/audit/systemic-round-identity.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export function renderFanoutExecutionLines(params: {
   /**
    * Human label + prompt path (+ optional explicit result path) per lane. A
@@ -136,7 +134,7 @@ export function renderFanoutExecutionLines(params: {
   concurrencyHint?: number | null;
   /** A driver cannot execute these lanes itself; unavailable independence stops the step. */
   independenceRequired?: boolean;
-  // sites-pinned: tests/shared/prompts.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   /** Bound review lanes can report unavailability so continuation records a pause. */
   unavailableReview?: "declare";
 }): string[] {
@@ -150,7 +148,7 @@ export function renderFanoutExecutionLines(params: {
       "Every lane's result already exists on disk — there is nothing to execute; run the continue command below.",
     ];
   }
-  // sites-pinned: tests/shared/prompts.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   const unavailable = params.unavailableReview === "declare"
     ? "If none is available, write only the lane's bound unavailable declaration and return to the host so continuation records the review pause. Do not substitute self-review or an empty findings result."
     : "If none is available, stop and report that this review could not be performed independently. Do not write a result or run the continue command in that case; this overrides the output and continuation instructions below. An unavailable review is not an empty findings result.";

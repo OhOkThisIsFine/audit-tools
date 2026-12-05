@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/spec-mirror-drift.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Regenerate the mirrored TABLE regions of the three `spec/audit` contract docs:
 //
 //   spec/audit/artifact-contract.md  ← ARTIFACT_DEFINITIONS      (src/audit/io/artifacts.ts)
@@ -654,7 +654,7 @@ export function runGenerator({
 const invokedDirectly =
   process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
 
-// sites-pinned: tests/spec-mirror-generator-cli.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 if (invokedDirectly) {
   const args = process.argv.slice(2);
   const usage = "Usage: node scripts/shared/generate-spec-mirrors.mjs [--check | --help | -h]";

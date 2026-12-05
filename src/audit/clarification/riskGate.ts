@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-clarification.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Phase D — D1 pure primitive: the blast-radius RISK GATE applied over a queue.
 //
 // A high-blast question is high-VALUE but also high-RISK: acting on a wrong

@@ -1,4 +1,4 @@
-// sites-pinned: tests/release-qualification-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The TRACKED loop-core attestation ledger: each loop-core path's committed
 // CONTENT (its git blob id), bound to the review that vouched for it — or, for
 // content unchanged since the ledger was introduced, to the BASELINE.

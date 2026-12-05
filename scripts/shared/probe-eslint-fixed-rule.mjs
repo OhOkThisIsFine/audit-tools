@@ -1,4 +1,4 @@
-// sites-pinned: tests/probe-eslint-fixed-rule.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Opt-in developer experiment, not a coverage receipt or normal analyzer.
 import { spawnSync } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";

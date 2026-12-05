@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/handoff-roadmap-cli.test.mjs, tests/maintainer-behavior.test.mjs
-//   The entry parsers' title/line/body shape and the generated blocks are pinned there.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Regenerate the generated section of `docs/HANDOFF.md`: the ordered ROADMAP
 // from the split backlog (`docs/backlog/*.md`).
 //

@@ -1,4 +1,4 @@
-// sites-pinned: tests/locked-json-publication.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { constants as fsConstants } from "node:fs";
 import { lstat, mkdir, open, realpath, statfs, unlink } from "node:fs/promises";
 import { userInfo, constants as osConstants } from "node:os";

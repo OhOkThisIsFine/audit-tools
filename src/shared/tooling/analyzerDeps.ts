@@ -101,7 +101,7 @@ function isInstalledPackage(packageDir: string): boolean {
   return existsSync(join(packageDir, "package.json"));
 }
 
-// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function findInCache(
   name: string,
   version: string | undefined,

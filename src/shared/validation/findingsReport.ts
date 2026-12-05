@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/close-verify-head-evidence.test.ts, tests/remediate/audit-read-plan-stamp.test.ts, tests/audit/audit-read-synthesis.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The single validation and approved-membership authority for the canonical
  * audit-findings.json contract.

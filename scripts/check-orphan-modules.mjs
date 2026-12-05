@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/checked-in-artifacts.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Orphan-module gate: every src/**/*.ts file must be REACHABLE from a
 // production root through literal import edges.
 //

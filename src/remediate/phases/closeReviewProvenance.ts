@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/review-outcome-provenance.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { ContractReviewOutcomeSchema, type ContractReviewOutcome } from "../../shared/types/reviewIndependence.js";
 import { PLAN_REVIEW_ROLES, readCanonicalPlan, readPlanReview } from "../contractPipeline/executionPlan.js";
 

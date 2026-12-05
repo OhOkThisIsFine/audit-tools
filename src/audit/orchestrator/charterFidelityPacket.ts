@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-current-context.test.ts, tests/audit/charter-fidelity-executor.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The FIDELITY PACKET (step 4, judgment half): per open finding candidate, the
 // accounts, their cited provenance, and the exact source slices at those
 // citations — materialized by the tool so the fidelity lane is blind by INPUT

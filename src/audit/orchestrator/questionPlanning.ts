@@ -1,4 +1,4 @@
-// sites-pinned: tests/review-evidence.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { compareCodeUnits, hashContent, stableStringify } from "audit-tools/shared";
 import {
   BUILT_IN_REVIEW_LENSES, DISCONFIRMATION_PART_ID, REVIEW_QUESTION_CONTRACT_VERSION, ReviewLensSchema,

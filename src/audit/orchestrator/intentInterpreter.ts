@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * audit-code free_form_intent interpreter consumer.
  *

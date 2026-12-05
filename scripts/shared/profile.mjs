@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/pipeline-guard-scripts.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Single-sourced, always-on profiling primitive for the test + release/publish
 // pipelines. Times labeled steps, prints a compact `[profile:<name>] <label>: Xs`
 // line per step, persists a ledger under `.audit-tools-profile/` (gitignored), and

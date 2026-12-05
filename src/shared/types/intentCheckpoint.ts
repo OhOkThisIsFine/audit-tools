@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-smoke.test.mjs, tests/review-evidence.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 import { ConceptualPerspectiveSelectionSchema } from "./conceptualPerspective.js";
 import { FileDispositionStatusSchema } from "./disposition.js";

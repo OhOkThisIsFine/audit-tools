@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/hook-trap-guards.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 //
 // Raw-control-byte gate.
 //

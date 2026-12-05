@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { createReadStream, existsSync } from "node:fs";
 import { Buffer } from "node:buffer";
 import { join, resolve } from "node:path";

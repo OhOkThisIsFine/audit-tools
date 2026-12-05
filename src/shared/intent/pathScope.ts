@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/f1.test.ts, tests/remediate/checkpoint-filter.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { IntentCheckpoint } from "../types/intentCheckpoint.js";
 import { toPosixPath } from "../paths.js";
 

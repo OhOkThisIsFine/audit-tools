@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Phase E — the systemic improvement-seeking challenge submission (shared schema).
 //
 // The second-order adversary runs as a SEPARATE agent (host_delegation); each

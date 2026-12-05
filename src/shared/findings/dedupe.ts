@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/cross-lens-dedupe.test.ts, tests/audit/lead-lineage.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { Finding } from "../types/finding.js";
 import { severityRank, confidenceRank } from "../types/lens.js";
 import { findingIdentityKey } from "../findingIdentitySignature.js";

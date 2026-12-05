@@ -1,4 +1,4 @@
-// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { accessSync, chmodSync, constants, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";

@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/host-handoff-core.test.ts, tests/audit/host-handoff.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The ONE host-handoff boundary both orchestrators draw from.
  *

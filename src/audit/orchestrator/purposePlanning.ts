@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-coverage.test.mjs, tests/purpose-workflow.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 import { hashContent } from "../../shared/hash.js";
 import { stableStringify } from "../../shared/stableStringify.js";

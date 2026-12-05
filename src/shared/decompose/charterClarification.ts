@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-clarification.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Phase D — the charter-alignment TRIANGULATION LOOP (shared pure assembly).
 //
 // Where the charter layer (charterLayer.ts) assembles the verified difference

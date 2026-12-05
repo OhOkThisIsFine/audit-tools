@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/closeout-render.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Pre-render readiness checks for the end-of-sprint hand-back — ONE definition,
 // two consumers: `scripts/render-closeout.mjs` refuses to render while any is
 // outstanding, and `.claude/hooks/closeout-challenge-gate.mjs` keeps them as its

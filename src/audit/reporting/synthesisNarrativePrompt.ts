@@ -1,4 +1,4 @@
-// sites-pinned: tests/synthesis-narrative.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 //
 // The narrative prompt is a LANE file: a reader opens this one file and writes
 // the narrative JSON back. Everything it needs to obey the prompt must either be

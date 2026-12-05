@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/linked-prefix-and-retirement.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Retirement register gate: no tracked doc may name RETIRED infrastructure
 // without saying so.
 //

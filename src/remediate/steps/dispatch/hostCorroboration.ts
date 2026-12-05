@@ -1,13 +1,13 @@
 import { DirtyPathDiscoveryError, readGitPathList, stagedAndUntracked } from "audit-tools/shared";
 import { admitRemediationDirtyBaseline } from "../../state/dirtyBaseline.js";
-// sites-pinned: tests/remediate/host-handoff-corroboration.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { AUDIT_TOOLS_DIRNAME, normalizeRepoPath, repoRelativePath, runTrackedAsync, TRACKED_CHILD_DEADLINE_MS, uniqueSorted, type IngestionCheckId } from "audit-tools/shared";
 import type { CurrentRemediationHostState, RemediationHostWorkItem, RemediationHostResult, RemediationHostIngestIssue } from "./hostContracts.js";
 import type { ConformanceReviewCheck, ConformanceReviewIssue } from "./contractConformanceReview.js";
 import type { RemediationRequiredTestVerdicts } from "./requiredTests.js";
 import { rerunRequiredTests, requiredTestIssue } from "./requiredTests.js";
 
-// sites-pinned: tests/remediation-entrypoints-regression.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export function pathIsAllowedByWriteScope(
   root: string,
   candidate: string,

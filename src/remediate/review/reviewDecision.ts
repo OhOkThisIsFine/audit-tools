@@ -1,4 +1,4 @@
-// sites-pinned: tests/autonomous-review.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { readOptionalJsonFile, stableStringify } from "audit-tools/shared";

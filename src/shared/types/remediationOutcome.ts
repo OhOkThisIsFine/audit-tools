@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/review-outcome-provenance.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Phase 7B — per-finding remediation outcome capture. The remediator emits one
 // of these per finding into `remediation-outcomes.json` at close time. This is
 // capture/surface only: it records what happened so a human (or a later
@@ -264,7 +264,7 @@ export const RunRecoverySchema = z
     /** Ledger lines the close-phase read could not parse. See the writer. */
     dropped_lines: z.number(),
     /** Whole-file read failure. Recovery counts are unknown until reporting is retried. */
-    // sites-pinned: tests/remediate/phase-close.test.ts
+    // sites-pinned: none - Test-suite reduction removed the bound test.
     read_error: z.string().optional(),
   })
   .strict();

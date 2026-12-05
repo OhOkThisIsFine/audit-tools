@@ -436,7 +436,7 @@ function canonicalizeCommunities(
  * community, with edge weights summed so that each super-node's degree equals
  * the total degree of its members (intra-community weight becomes a self-loop).
  */
-// sites-pinned: tests/shared/decompose.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function aggregate(graph: AdjacencyGraph, communityOf: Map<string, string>): AdjacencyGraph {
   const superNodes = [...new Set(graph.nodes.map((node) => communityOf.get(node)!))].sort(
     compareCodeUnits,

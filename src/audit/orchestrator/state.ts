@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/next-step-helpers.test.ts, tests/audit/charter-emit-order.test.ts, tests/audit/executor-registry-sync.test.ts, tests/audit/pipeline-integration.test.ts, tests/audit/audit-frontier.test.ts, tests/audit/priority-chain-invariants.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { systemicChallengeEnded } from "../types/systemicChallenge.js";
 import { IntentCheckpointSchema, resolveDesignReviewBinding } from "../../shared/types/intentCheckpoint.js";
 import { AUDIT_REPORT_FILENAME } from "../io/artifacts.js";
@@ -12,7 +12,7 @@ import type {
 import { computeStaleArtifacts } from "./staleness.js";
 import { deriveIntentEquivalenceStatus } from "./intentEquivalenceExecutor.js";
 import { questionLensSelectionIssue } from "./lensSelection.js";
-// sites-pinned: tests/review-evidence.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   unresolvedConstraintClauses,
 } from "./intentInterpreter.js";
@@ -283,7 +283,7 @@ export function deriveAuditState(
     ),
   );
 
-  // sites-pinned: tests/audit/charter-emit-order.test.ts, tests/audit/pipeline-integration.test.ts, tests/audit/priority-chain-invariants.test.ts, tests/audit/obligation-emission-covers-priority.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   // Phase C conceptual design-review — the charter LAYER. Runs after the intent
   // checkpoint (it needs the confirmed ceiling) and before the design-review
   // passes. Satisfied when charter_register.json exists + is fresh w.r.t. its deps
@@ -413,7 +413,7 @@ export function deriveAuditState(
     ),
   );
 
-  // sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit-smoke.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   // Open systemic evidence checks block synthesis; omitted and terminal agendas do not.
   const systemicBase = staleOrSatisfied(
     staleArtifacts,

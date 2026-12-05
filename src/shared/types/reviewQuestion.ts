@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-smoke.test.mjs, tests/review-evidence.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 import { AnalyzerLeadProvenanceSchema } from "../analyzers/provenance.js";
 import { FindingConfidenceSchema, FindingSeveritySchema } from "./findingVocabulary.js";
@@ -244,7 +244,7 @@ export const ReviewAcceptedAnswerSchema = z.strictObject({
 });
 export type ReviewAcceptedAnswer = z.infer<typeof ReviewAcceptedAnswerSchema>;
 
-// sites-pinned: tests/audit/question-review-acceptance.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export const ReviewAdjudicationSchema = z.strictObject({
   ...version,
   ...questionBinding,

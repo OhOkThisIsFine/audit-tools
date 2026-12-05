@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/generated-artifacts-write.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The ONE generated-artifact substrate (F1, ceremony review 2026-08-29).
 //
 // Fifteen scripts independently implemented "read source → render → compare to

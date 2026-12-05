@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/session-intent.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { z } from "zod";

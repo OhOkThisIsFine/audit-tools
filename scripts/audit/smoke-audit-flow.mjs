@@ -1,4 +1,4 @@
-// sites-pinned: tests/review-evidence.test.mjs, tests/purpose-handoff-entry.test.mjs
+// sites-pinned: tests/purpose-handoff-entry.test.mjs
 // The audit-code smoke FLOW — one home for the sequence both audit smokes run.
 //
 // `smoke-linked-audit-code.mjs` and `smoke-packaged-audit-code.mjs` differ only
@@ -34,7 +34,7 @@ async function submitIndependentReview(promptPath, resultPath) {
   await writeFile(resultPath, JSON.stringify(envelope, null, 2) + "\n");
 }
 
-// sites-pinned: tests/review-evidence.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Each CLI invocation gets a new agent slot. Compare the producer's actual
 // obligations and artifact content revisions across calls, excluding slot paths.
 async function* smokeSteps(runNextStep, log) {

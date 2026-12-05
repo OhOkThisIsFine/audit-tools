@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/wrapper-response-contract.test.ts, tests/audit/review-run-lifecycle.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/poll-log-throttle.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Pure poll-log throttle helper used by scripts/release-and-publish.mjs.
 //
 // This module must stay side-effect free: importing it must not spawn

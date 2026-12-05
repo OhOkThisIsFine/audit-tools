@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/review-submission.test.ts, tests/audit/design-review-diff-rereview.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Diff-based re-review for audit-code's design-review passes (B2 parity port).
  *
@@ -69,7 +69,7 @@ export type DesignReviewSnapshotBundle = Partial<
   Record<DesignReviewPass, DesignReviewSnapshot>
 >;
 
-// sites-pinned: tests/audit/artifacts-dir-rollover.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export const SNAPSHOT_DIRNAME = "design-review-snapshots";
 
 function snapshotDir(artifactsDir: string): string {

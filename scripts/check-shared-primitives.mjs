@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/check-shared-primitives.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 //
 // check:shared-primitives — the single-source gate for tiny shared primitives.
 //

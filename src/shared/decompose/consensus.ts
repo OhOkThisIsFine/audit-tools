@@ -119,7 +119,7 @@ function splitPairKey(key: string): [string, string] {
 }
 
 /** Minimal deterministic union-find over string ids. */
-// sites-pinned: tests/shared/decompose.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 class UnionFind {
   private parent = new Map<string, string>();
 

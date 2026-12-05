@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/trusted-base-attestation.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Local proof of concept; not a required GitHub check.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { join, posix, resolve, win32 } from 'node:path';
 import { ensureBuilt, shouldBuildDistForPaths, assertWorkspaceInstalled } from './audit-code-wrapper-build.mjs';
 import { fileExists } from './audit-code-wrapper-io.mjs';
-// sites-pinned: tests/audit-wrapper-exit.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   wantsInstallerVerbHelp,
   installerVerbHelp,
@@ -14,7 +14,7 @@ import { windowsStdioCwd } from './stdio-cwd.mjs';
 
 export { shouldBuildDistForPaths, assertWorkspaceInstalled };
 
-// sites-pinned: tests/audit-wrapper-exit.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 const repoRoot = join(import.meta.dirname, '..');
 const distEntry = join(repoRoot, 'dist', 'audit', 'index.js');
 const packageJsonPath = join(repoRoot, 'package.json');
@@ -64,7 +64,7 @@ function flagOccurrences(argv, name) {
   return occurrences;
 }
 
-// sites-pinned: tests/audit-wrapper-exit.test.mjs, tests/audit-argv-contract.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function getFlag(argv, name) {
   let value;
   for (const entry of flagOccurrences(argv, name)) {
@@ -205,7 +205,7 @@ function resolveSpawn(command, args, platform = process.platform) {
 // CLI surface.
 export { quoteForCmd, resolveSpawn };
 
-// sites-pinned: tests/audit-wrapper-exit.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** @returns {Promise<void>} */
 function run(command, args, env, stdioServer) {
   const callerCwd = process.cwd();
@@ -279,7 +279,7 @@ async function printPromptPath() {
   console.log(resolve(promptAssetPath));
 }
 
-// sites-pinned: tests/audit-wrapper-exit.test.mjs, tests/audit-argv-contract.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 async function runDistCommand(commandName, argv) {
   const commandArgs = [...argv];
   // An absent --root is DISCOVERED (nearest ancestor owning .audit-tools/.git),

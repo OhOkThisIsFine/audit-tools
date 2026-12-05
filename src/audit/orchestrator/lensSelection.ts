@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/lens-selection.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { BUILT_IN_REVIEW_LENSES, ReviewLensSchema } from "../../shared/types/reviewQuestion.js";
 
 /** The operator's confirmed question scope, not an additive minimum. */

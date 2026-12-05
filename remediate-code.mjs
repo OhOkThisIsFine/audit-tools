@@ -17,7 +17,7 @@ const INSTALLER_MODULE = "./wrapper/remediate-code-wrapper-install-hosts.mjs";
 // Same lazy treatment, same reason: the verb list and help bodies are shared
 // with audit-code so the two bins cannot document the same verb differently.
 const VERB_HELP_MODULE = "./wrapper/installer-verb-help.mjs";
-// sites-pinned: tests/wrapper-recovery-contract.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 const __dirname = import.meta.dirname;
 const distEntry = join(__dirname, "dist", "remediate", "index.js");
 const sourceRoot = join(__dirname, "src");
@@ -187,7 +187,7 @@ export async function main(argv = process.argv.slice(2)) {
     process.exit(1);
   }
 
-  // sites-pinned: tests/remediate/validate-cli.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   if (verb === "validate") {
     // Let the public process own cancellation and wait for the compiler to exit.
     const { program } = await import(pathToFileURL(distEntry).href);
@@ -210,7 +210,7 @@ export async function main(argv = process.argv.slice(2)) {
   applyWrapperExitAction(getWrapperExitAction(result));
 }
 
-// sites-pinned: tests/wrapper-recovery-contract.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // npm's POSIX bin is a symlink. Node resolves the module URL, but argv[1]
 // retains the bin path; compare filesystem identities while keeping imports inert.
 function invokedDirectly() {

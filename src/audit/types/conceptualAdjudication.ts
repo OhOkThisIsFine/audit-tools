@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";

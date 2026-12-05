@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/doc-manifest-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 //
 // Producer for the constitutional-doc refusal (.claude/hooks/pre-commit-gate.mjs).
 //

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/next-step-question-workload.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { isFileMissingError } from "audit-tools/shared";
 import type { ArtifactBundle } from "../io/artifacts.js";
 import { admittedFileCoverage, extendFullFileReview } from "../orchestrator/fullFileReview.js";

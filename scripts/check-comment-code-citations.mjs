@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/comment-code-citations-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Backticked citation gate for SOURCE COMMENTS — the comment twin of
 // `check:doc-code-citations`.
 //

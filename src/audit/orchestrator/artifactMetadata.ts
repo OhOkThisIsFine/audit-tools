@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/intent-equivalence-executor.test.ts, tests/audit/advance-drain-loop.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type {
   ArtifactMetadataEntry,
   ArtifactMetadataManifest,
@@ -274,7 +274,7 @@ export function computeArtifactMetadata(
   if (carriedGitHistoryBaseline) {
     manifest.git_history_baseline = carriedGitHistoryBaseline;
   }
-  // sites-pinned: tests/audit/runtime-validation-source.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   const carriedRuntimeSourceKey =
     bundleIsCurrent && Object.hasOwn(bundleMetadata ?? {}, "runtime_validation_source_key")
       ? bundleMetadata?.runtime_validation_source_key

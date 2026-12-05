@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/producer-boundary.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The write-boundary gate for `remediation-outcomes.json`: the close phase
 // builds the machine contract but, without this check, persists whatever it
 // built — a producer that drops a required field writes a malformed contract

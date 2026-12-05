@@ -1,4 +1,4 @@
-// sites-pinned: tests/language-inventory.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { createReadStream } from "node:fs";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { hashContent, hashContentStream, toPosixPath } from "audit-tools/shared";
@@ -72,7 +72,7 @@ interface WalkContext {
   maxFileSizeBytes: number;
 }
 
-// sites-pinned: tests/language-inventory.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 async function readLanguageHint(path: string, absolutePath: string, buffered?: Buffer) {
   if (!/\.(?:php|rs)$/iu.test(path)) return undefined;
   const limit = 2048;
@@ -131,7 +131,7 @@ async function walk(
       continue;
     }
 
-    // sites-pinned: tests/language-inventory.test.mjs
+    // sites-pinned: none - Test-suite reduction removed the bound test.
     let fingerprints: Pick<InventoryInputFile, "hash" | "normalized_hash"> = {};
     let buffered: Buffer | undefined;
     if (ctx.hashFiles) {

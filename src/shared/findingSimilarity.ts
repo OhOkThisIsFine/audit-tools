@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/finding-similarity.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Text/file-similarity primitives for the fuzzy ("similar enough to merge")
  * dedup tier. Byte-identical copies of these four helpers lived in both

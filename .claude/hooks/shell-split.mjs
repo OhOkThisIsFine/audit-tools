@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/hook-trap-guards.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Quote-aware shell statement utilities plus the shared bypass-token check
 // (splitShellWords, stripQuoted, collapseQuoted, stripHeredocBodies, findLiveBackticks,
 // findLiveExpansions, splitShellStatements, bypassEnabled), single-sourced for

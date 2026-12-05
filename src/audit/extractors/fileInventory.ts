@@ -1,4 +1,4 @@
-// sites-pinned: tests/language-inventory.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { RepoManifest } from "../types.js";
 import { normalizeExtractorPath } from "./pathPatterns.js";
 import { LANGUAGE_BY_EXTENSION } from "./languageMap.generated.js";

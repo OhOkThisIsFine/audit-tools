@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/planning-graph.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { join } from "node:path";
 import { compareCodeUnits, hashContent, isSha256 } from "audit-tools/shared";
 

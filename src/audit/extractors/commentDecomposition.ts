@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-smoke.test.mjs, tests/functional-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Comment-decomposition extractor (Phase B intent-declared source; design of
 // record spec/conceptual-design-review-design.md §"Structure decomposition
 // sources" rule 2: "Comments are their own delta — comments are stated intent

@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/friction-run-linkage.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { join } from "node:path";
 import { compareCodeUnits, uniqueSorted } from "../compareCodeUnits.js";
 import {

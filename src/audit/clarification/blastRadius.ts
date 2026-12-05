@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-clarification.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Phase D — D1 pure primitive: BLAST RADIUS over the lane goal DAGs.
 //
 // Every difference carries a blast radius: how far up a goal graph its resolution

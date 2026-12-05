@@ -87,7 +87,7 @@ function readPackageJson(dir: string): PackageJsonShape | undefined {
   }
 }
 
-// sites-pinned: tests/audit/frozen-snapshot.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export async function runIntakeExecutor(
   bundle: ArtifactBundle,
   root: string,

@@ -1,5 +1,5 @@
 import { backtickList } from "../../shared/reporting/markdown.js";
-// sites-pinned: tests/remediate/clarification-round-contract.test.ts, tests/remediate/clarification-submit.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { compareCodeUnits } from "audit-tools/shared";

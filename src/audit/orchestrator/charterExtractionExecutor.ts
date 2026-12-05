@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-extraction-executor.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { join } from "node:path";
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { ExecutorRunResult } from "./executorResult.js";

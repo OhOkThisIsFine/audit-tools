@@ -1,4 +1,4 @@
-// sites-pinned: tests/php-graph-imports.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { GraphEdge } from "audit-tools/shared";
 import { graphEdge } from "./graphPathUtils.js";
 

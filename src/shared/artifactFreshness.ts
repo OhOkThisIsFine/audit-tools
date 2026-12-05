@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/staleness.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { contentSha256 } from "./submission/hostHandoffCore.js";
 
 import { compareCodeUnits } from "./compareCodeUnits.js";
@@ -147,7 +147,7 @@ export function normalizeForMetadataHash(
   if (!isRecord(value)) {
     return value;
   }
-  // sites-pinned: tests/review-evidence.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   let record = artifactName === "intent_checkpoint.json" && value.lens_selection !== undefined
     ? { ...value, lens_selection: projectLensSelectionBinding(value.lens_selection, value.confirmed_at) }
     : value;

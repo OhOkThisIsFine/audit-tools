@@ -152,238 +152,6 @@
     }
   },
   "reviews": {
-    "004f203675a609b6": {
-      "reviewed_by": "self05724_outside",
-      "attester_class": "agent",
-      "checked": "Independent source review and verification that the only final executable source delta removes an unused type import. Reviewed decision progress, stale-step reports, formatter snapshot custody, restart scope, npm isolation, retirement parser and prior judge handoff. Exact Windows contract suite 102 passed.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "01cc05099acdf92a42a3208b069f4900d6d6610b",
-        "ran_at": "2026-11-29T01:10:22.206Z"
-      },
-      "attested_at": "2026-11-29T01:10:33.605Z",
-      "vouches": {
-        "src/audit/cli/conceptualDispatch.ts": "8a96570d55d27289d811a308c8b9dc9e750bd326",
-        "src/audit/cli/fanoutLanes.ts": "4abc685024f65df0e457425bd1ef095ab711a408",
-        "src/audit/cli/laneSubmissions.ts": "5dfb470026a013e7eeabd4d63f5b7c75d881ae20",
-        "src/audit/cli/laneValidators.ts": "d750a4b78c102ccf75be0d89e677aa3bd930a03b",
-        "src/audit/cli/nextStepCommand.ts": "0647d0257b32dce3a4f0f48b00949bd54f4d8635",
-        "src/audit/cli/nextStepHelpers.ts": "d957cc97f19cb1548fd5d0817b4f2fec56854614",
-        "src/audit/io/runSnapshot.ts": "411e7478a4398a2718340fdb75a7260bc57aa19c",
-        "src/audit/orchestrator/advanceTypes.ts": "37b673e88a2d2fc3f937a3c3cf0a2fb87c00c6ab",
-        "src/audit/orchestrator/autoFixExecutor.ts": "1d94424f7de21ec5286ff3eba35014a37222670e",
-        "src/audit/orchestrator/executors.ts": "1eea721c56c5da4cad6cca069fe7353a017d41fe",
-        "src/audit/orchestrator/state.ts": "6e3115d4582edbe5bcceb1e51438a9810081c8f7",
-        "src/audit/orchestrator/synthesisExecutors.ts": "ec8e48e575e6e73e9588771593565eef9e6b342f",
-        "src/audit/orchestrator/systemicChallengeExecutor.ts": "5262daea00bc1b01f4a9a402af94374b23dbe715",
-        "src/audit/systemic/secondOrderAdversaryPrompt.ts": "310a91583d1268a5b85de74804bd4e9385db12a7",
-        "src/remediate/steps/nextStep.ts": "471875390431c27fa4361ca52b4a42169c8a782a"
-      }
-    },
-    "050814608af33f5d": {
-      "reviewed_by": "dot-integrator",
-      "attester_class": "agent",
-      "checked": "Independently traced compact packet acceptance to the unchanged host workload, checked narrative severity and supported option projection with optional report access, and checked frozen systemic history binding and resume freshness against fanout ingestion.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "e8b5ea2d5f96570335a60e66ec44ff3f69060a87",
-        "ran_at": "2026-11-29T04:17:42.608Z"
-      },
-      "attested_at": "2026-11-29T04:17:58.011Z",
-      "vouches": {
-        "src/audit/cli/dispatch/hostHandoff.ts": "c5702feec541dfb7aa770dd9dc9c675e97826187",
-        "src/audit/cli/nextStepCommand.ts": "4a9c9e0cbd875d9ab99c659d2c83ba1568b01a3e",
-        "src/audit/orchestrator/systemicChallengeExecutor.ts": "535ab09a4f55cd5e043e4ccdf3c15c3b64451f72",
-        "src/audit/reporting/synthesisNarrativePrompt.ts": "9112eebb1a026a7d0c54b35f37747033a677af8a",
-        "src/audit/systemic/secondOrderAdversaryPrompt.ts": "c674a8a3152fa2fa7bbacc52e046aec2b15d834c"
-      }
-    },
-    "05f8b80e6a4a4b67": {
-      "reviewed_by": "release_review_legacy_auditor, release_review_legacy_rem, release_review_calib",
-      "attester_class": "agent",
-      "checked": "Independent source review of exact staged and carried-forward blobs: calibration attempt binding and graph freshness, anchored question routing, intake byte authority and scope invalidation, retry binding, orphan deletion, and workflow ownership. Built default contracts passed on exact tree.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "1764b698ac44c8a51e00138d69ba4ae8de107532",
-        "ran_at": "2026-11-28T18:04:59.093Z"
-      },
-      "attested_at": "2026-11-28T18:06:14.465Z",
-      "vouches": {
-        ".claude/hooks/loop-core-patterns.mjs": "4f28bc8bab9d0d81e30b28b7043cc38fb29c2e76",
-        "scripts/shared/loopCoreAttestationLedger.mjs": "f9a6017c7e6f9420b061cf9f792551b72fe9f258",
-        "src/audit/cli/confirmIntentStep.ts": "b1150367e7e9169edbf3caae07bc335b33feb687",
-        "src/audit/cli/dispatch/hostHandoff.ts": "1fbb63e4eba648287e0daf5b28da81df209135b6",
-        "src/audit/cli/dispatch/questionReviewAcceptance.ts": "d366fecd4471df2eb476118354a920d8749d3146",
-        "src/audit/cli/nextStepCommand.ts": "6fd2706715063db7648ff6b5487e0b0226abb95c",
-        "src/audit/cli/nextStepHelpers.ts": "eee0b4d6717c2ffca430687a24b0ea156322617e",
-        "src/audit/cli/questionWorkloadBindings.ts": "034cde2826b1ef4951e1f6c1bc63dea97a3683c3",
-        "src/audit/orchestrator/acquisitionExecutor.ts": "443141dd3f1c4683e5113d8d4dc2192a3fefa290",
-        "src/audit/orchestrator/analyzerCalibration.ts": "ddd7098c1ff5f46d6ed6452d30177a32c3188db7",
-        "src/audit/orchestrator/analyzerSelection.ts": "d2aeaff4874f8631b9c46cde238f4c462cb6df18",
-        "src/audit/orchestrator/charterComparisonExecutor.ts": "c344d0be0537642cb7b16cf089e0de5abf56ecb0",
-        "src/audit/orchestrator/charterPackets.ts": "7565158885f2336b5cd7ae9eb4203c40df8f51af",
-        "src/audit/orchestrator/executors.ts": "ed85be4b90f4451bfe6da486998e22e653e48537",
-        "src/audit/orchestrator/graphEnrichmentExecutor.ts": "0db165553466267c50a3985d491e426d10951d55",
-        "src/audit/orchestrator/ingestionExecutors.ts": "7ccc2b28ceafaefca3793134a9d1598410d562ae",
-        "src/audit/orchestrator/questionEvidence.ts": "09d0bde2a4cb0560fa278440a1a8b482076fc87f",
-        "src/audit/orchestrator/questionPlanning.ts": "08da369f1003ac5e8ef690954642860a33d8cabd",
-        "src/audit/orchestrator/scopeIndexBaseline.ts": "0ec35e9e16d6281f7f01b68254f8b5ef2a315f83",
-        "src/audit/orchestrator/syntaxResolutionExecutor.ts": "f7bdd2c52e50173e71abd5a9fd9157cbbae855df",
-        "src/audit/orchestrator/systemicChallengeExecutor.ts": "c21523539c50c8164dcc4f76193429acb5aea843",
-        "src/remediate/contractPipeline/runtimePlanAuthority.ts": "e8bf07c996404e5681610d7a6d2c84bbb2528e8a",
-        "src/remediate/steps/contractPipeline.ts": "c367c2855919f09a2081686a08e463e0dd1eb049",
-        "src/remediate/steps/contractPipelinePrompts.ts": "a0eb90cd06823fb22bcf75ed7d3505fb89091872",
-        "src/remediate/steps/dispatch/contractConformanceReview.ts": "043d003b67847506d348998ff82cf31a7c3b0fba",
-        "src/remediate/steps/dispatch/hostHandoff.ts": "7844975cfb2048c6b91eac7720cbf56faf1979da",
-        "src/remediate/steps/frictionCloseout.ts": "bbe647a1c4acad45b9bfe39e20f36de2fe5df09f",
-        "src/remediate/steps/intakeResolver.ts": "d859a8972872648a862458e1973ee455beb3a37e",
-        "src/remediate/steps/nextStep.ts": "168a496a9b306b3fd5f6b05d1b7189f9393f3f7a",
-        "src/shared/loopCorePaths.ts": "29007a042cf47a68155aafcefbd78b81cb3e7e5d"
-      }
-    },
-    "0c6c1b84455cdb39": {
-      "reviewed_by": "opus-subagent-p01-submission-review",
-      "attester_class": "agent",
-      "checked": "errorMessage, isFileMissingError, toPosixPath and isRecord substitutions in handRecovery, submissionClassifier, submissionIdentity and submissionLedger compared site by site against the helper source (all IDENTICAL for reachable inputs); no new import cycle; sites-pinned tests exist and call the changed functions; full suite green on the staged tree",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "d1a9e6bb55aba57cd0ec7f4685cf2ae834df7ee9",
-        "ran_at": "2026-11-16T07:20:43.908Z"
-      },
-      "attested_at": "2026-11-16T07:20:48.226Z",
-      "vouches": {
-        "src/shared/submission/handRecovery.ts": "9a1657335f5f6c3ba2bb549000527240506fd1e3",
-        "src/shared/submission/submissionClassifier.ts": "99e89c7c418a28993f33578a3565f21222ce6675",
-        "src/shared/submission/submissionIdentity.ts": "82e53ed6cc38c640d2de3c8b7350092c36d07a97",
-        "src/shared/submission/submissionLedger.ts": "27569dfd185f7e17e1d60c34b2c164f8a75b1c46"
-      }
-    },
-    "0f765d698034ae8f": {
-      "reviewed_by": "first_audit_independent_review",
-      "attester_class": "agent",
-      "checked": "Independent exact-blob review checked new and resumed plan approval, stable reviewed evidence binding, valid revision rollover, and scoped advisory synthesis context across the audit and remediation handoff.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "2a042632623ee9a6fa6a90c83742f50ee85e7f74",
-        "ran_at": "2026-11-29T19:07:04.043Z"
-      },
-      "attested_at": "2026-11-29T19:07:36.388Z",
-      "vouches": {
-        "src/audit/orchestrator/questionPlanning.ts": "a98d4a7bf41e3dbfac6c71037c57d6be4c684d7a",
-        "src/audit/reporting/synthesisNarrativePrompt.ts": "38656a6384e7a95998cc292b406f057cec2ae64d",
-        "src/remediate/contractPipeline/runtimePlanAuthority.ts": "7a286e09a1c39a2f3a0c6fe882c507b47c8a7b91",
-        "src/remediate/steps/contractPipeline.ts": "c333ab31ec53139355a685beb30d59c8ab7b70fc",
-        "src/remediate/steps/contractPipelinePrompts.ts": "aa48eb71ab0994d5e252cb7ed7b7b08552b7645a"
-      }
-    },
-    "125df8465e603407": {
-      "reviewed_by": "Independent audit/remediation reviewers and dot release review",
-      "attester_class": "agent",
-      "checked": "Checked independent scope and live test-pin conformance, byte-preserving quarantine before unlink, torn ledger tail delimiters under ownership, snapshot and terminal promotion custody rechecked inside exclusive directory lifecycle ownership, read-only no-op behavior, and exact candidate Windows suite. Hosted qualification exercised normal and forced-exit process ownership on Linux and macOS.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "1b078db06a1d36bf23daf3615de3fbb968cb5c23",
-        "ran_at": "2026-11-28T21:37:10.836Z"
-      },
-      "attested_at": "2026-11-28T21:37:18.790Z",
-      "vouches": {
-        "src/audit/cli/conceptualDispatch.ts": "59ad4bed0219cfcfb179227e5908add96af60ace",
-        "src/audit/cli/foldTransaction.ts": "c50d71ae63ddbb86417107d8c2ffab4a6fa91662",
-        "src/audit/cli/nextStepHelpers.ts": "7deeaee423cbef6d3e83ded7c7d118d213867457",
-        "src/audit/io/rollover.ts": "506002ee84ea7f63ffca2d662ada6ffa38c087f3",
-        "src/audit/io/runSnapshot.ts": "11776a658f557077077e59c91c266b0c518f977b",
-        "src/audit/orchestrator/designReviewPrompt.ts": "4c7c1565a6f91d6b2ad4c0d7d32edcb3d1eda1ae",
-        "src/audit/orchestrator/nextStep.ts": "6105f6f3bee7562e9e5eaf84cc873664ef41adf6",
-        "src/shared/submission/submissionLedger.ts": "0221f60ef5945609fa7959d80815de757d6078ef"
-      }
-    },
-    "25937b59112c3661": {
-      "reviewed_by": "dot + independent conformance reviewers",
-      "attester_class": "agent",
-      "checked": "Independent source reviews checked stale question publications before any metadata probes and distinguished direct acceptance from historical refusals; checked judge rounds and receipt replay, legacy ambiguity and stable admission identity; caught and corrected a phantom host obligation and duplicate registered-result credit, then verified ordinary receipt compatibility; checked both archived obligation membership paths. The new two-writer regression failed on the pre-fix build and passed with the fix while rejecting missing, duplicate, substituted and extra IDs. Release source is identical to the reviewed candidate except test-pin comments and version metadata.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "9847711dcde1fe7ad9f828dfb9d7506f23a0d398",
-        "ran_at": "2026-11-28T23:55:39.753Z"
-      },
-      "attested_at": "2026-11-28T23:55:52.250Z",
-      "vouches": {
-        "src/audit/cli/dispatch/hostHandoff.ts": "acf057022d9d9e335a011c19af7752c8d379fd79",
-        "src/audit/cli/foldTransaction.ts": "da97d17ef11deeec1bf957cd617584a4c152dacd",
-        "src/audit/cli/laneSubmissions.ts": "df18c65977991527ccd373ec0557e8ec8b00594a",
-        "src/audit/cli/nextStepCommand.ts": "6e88afe3630a016813a4956aa1d95f674bb58d86",
-        "src/audit/cli/nextStepHelpers.ts": "a57f564b407dfbfba0ae8943ee6b42407257e348",
-        "src/audit/orchestrator/analyzerCalibration.ts": "f935b1daced6947dadfefdab3251f3e49463cac1",
-        "src/audit/orchestrator/analyzerSelection.ts": "65231e9588cc5a7807e16f7e1632d22d2e5c6e79",
-        "src/remediate/steps/dispatch/contractConformanceReview.ts": "8cae7b208b1cb307c593505d933580b4ee539e14",
-        "src/shared/submission/submissionLedger.ts": "b9143a5ecd46e4db9338f9ea6c3ede8815f9a786"
-      }
-    },
-    "27cc336426b3691b": {
-      "reviewed_by": "dot/release_workflow_review + dot/release_report_review",
-      "attester_class": "agent",
-      "checked": "Independent staged-tree reviews checked purpose workflow entry, assignment isolation, validation before seal, retry and origin routing; report review checked partial flow coverage, merge effects, narrower evidence and effective remediation obligations and severity. Both cleared this exact tree; 232 contract tests passed.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "590d8fda8a9a240384fb4403927533afe485106c",
-        "ran_at": "2026-12-04T09:54:19.646Z"
-      },
-      "attested_at": "2026-12-04T09:56:08.417Z",
-      "vouches": {
-        "src/audit/cli/confirmIntentStep.ts": "2e725548485ce67c06b8d1e378f061523ff6b46a",
-        "src/audit/cli/fanoutLanes.ts": "62efeb5fc7b44d86bb6fa2d17aa4bb69ada26f59",
-        "src/audit/cli/nextStepCommand.ts": "80c9136978413ec493d949f33d48ba75b703f762",
-        "src/audit/cli/nextStepHelpers.ts": "1b4e57ec91e3b4cfafcd2725468b0fc7a154fccc",
-        "src/audit/cli/purposeAuditStep.ts": "df3eb44a469983680cd5bbe9933029d834e048dc",
-        "src/audit/orchestrator/intentCheckpointGate.ts": "2d9ee5ae86807e4138591e78ad697a43253df0d1",
-        "src/audit/orchestrator/obligationPolicy.ts": "49d7a7dea448cb8df20ff98d6328dd1baed8b4f6",
-        "src/audit/orchestrator/purposePlanning.ts": "338f519541eb6328fe43e442ae9764abfbbec4fe",
-        "src/audit/orchestrator/purposeReport.ts": "9b537707e319b5bb298622d3c3ee603f349a15d0",
-        "src/audit/orchestrator/purposeRoleGuidance.ts": "426ca6c8228f20dce50583e1b44ca0e142516cec",
-        "src/audit/orchestrator/purposeSynthesis.ts": "c08a111a5d605145c7a15de0f37f746e01021fac",
-        "src/audit/orchestrator/purposeSynthesisIndex.ts": "2b6758468dfa4d7de50e8c0a2e651fa7acdd027e"
-      }
-    },
-    "380a3e547fdf760b": {
-      "reviewed_by": "audit-tools-independent-security-review-v0579",
-      "attester_class": "agent",
-      "checked": "Independent staged-content review of nine exact production blobs: packet-only charter evidence and bindings, safe saved-result diagnostics and unchanged admission/ledger checks, whole-submission guidance, and source fallback when the map lacks coverage. Five subsequent changes update assertions for the same reviewed behavior; this tree passed the full suite.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "5492e4227ee8a4a06f733c4d11f4433ae7deb3e8",
-        "ran_at": "2026-11-25T22:06:50.529Z"
-      },
-      "attested_at": "2026-11-25T22:06:52.065Z",
-      "vouches": {
-        "src/audit/cli/charterExtractionPrompt.ts": "f035d90e7c30f2e24309a3a7ce10852139b4b952",
-        "src/audit/cli/charterFidelityPrompt.ts": "0f11621db1bf04171be8eb573ba484ac4b48bc26",
-        "src/audit/cli/dispatch/hostHandoff.ts": "07aa05ec3fdfac0f7630eced1341ddeb58a3d434",
-        "src/audit/cli/fanoutLanes.ts": "530c9a8db1f7109b2fc404b794eca48216a8bf4f",
-        "src/audit/cli/nextStepCommand.ts": "cd0b30d97c324964eedd80749964aaaceb2d65f2",
-        "src/audit/cli/nextStepHelpers.ts": "9a48c9e20aa6197b6693845b9cbeb6ff86a9a38a",
-        "src/audit/orchestrator/designReviewPrompt.ts": "de5ddbd44e41f612d3714fa7cee65a5035927415",
-        "src/audit/systemic/reviewFileMap.ts": "162a35b4e21ff0f082cd0db284d6e779d47ad41a",
-        "src/audit/systemic/secondOrderAdversaryPrompt.ts": "3b07ac537f0b99be0b881724a2426e34e26a2d2b"
-      }
-    },
     "3ac795cb6300b0c0": {
       "reviewed_by": "Independent audit reviewers and integration reviewer (agents)",
       "attester_class": "agent",
@@ -412,29 +180,6 @@
         "src/audit/orchestrator/executorRunners.ts": "3588494abb71cef741eea3834807f17e08a99abb",
         "src/audit/orchestrator/questionPlanning.ts": "c8cdb44b4dba5fe688a88f4f8e5652989f658311",
         "src/audit/orchestrator/testSuiteSubjects.ts": "e81188f86846ebdbcb5e2d7504954bf14fda5695"
-      }
-    },
-    "3c4bf4c06b84ddc0": {
-      "reviewed_by": "review_fixes27_a + review_fixes27_b",
-      "attester_class": "agent",
-      "checked": "Independent reviews verified scoped snapshot parent reuse, exact report schema and native receipt boundary, issued remediation request and report binding, and fail-closed legacy replay against staged blobs.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "020ba5c6b4555e81406f92b9138cbc3a937b6759",
-        "ran_at": "2026-11-29T06:36:54.738Z"
-      },
-      "attested_at": "2026-11-29T06:36:55.010Z",
-      "vouches": {
-        ".claude/hooks/loop-core-patterns.mjs": "72c7d0d35dd2741c05fbdd7f9abf422a23e9e09d",
-        "src/audit/io/runSnapshot.ts": "59ea8855bb704a00252c79d25b08e699606deb20",
-        "src/audit/orchestrator/ingestionExecutors.ts": "8c6c453a8018121cfff2f44d5face27968b787d3",
-        "src/remediate/contractPipeline/runtimePlanAuthority.ts": "ca61716cd94062df7e42e727286f76d4ef66f796",
-        "src/remediate/review/reviewDecision.ts": "771ba1bc866f3cb927418f20a68b58b2f7fbcfd8",
-        "src/remediate/steps/nextStep.ts": "943048ea0f3f17f1380d18f98ee7110003e50f74",
-        "src/remediate/steps/prompts.ts": "47c0a102db7625c6001f7957eab8f4b731f63e6b",
-        "src/shared/loopCorePaths.ts": "1b28cf253fa81c269048fa43b5fb55bdf2d2428c"
       }
     },
     "41a055b0e3222d8a": {
@@ -504,108 +249,6 @@
         "src/shared/submission/submissionLedger.ts": "dffdf1609a1107556f59af378aea7dc3a581f2cb"
       }
     },
-    "42e42270e8c264c9": {
-      "reviewed_by": "claude-opus-5-5 review subagent",
-      "attester_class": "agent",
-      "checked": "Independent read-only review of the P03 simplify diff, item by item, for behavior change: staleness hash memo and throw order, artifactMetadata carry rule, advance host-step constructor and DrainCtx, ingestion affinity build removal, architectureDiscovery result selection, liveCoverage, route dedupe, sensitive-lens set, priorityRank twin, state.ts blocked branch, synthesis inputs. Verdict: no behavior change; one wrong pin fixed. Full suite green on the staged tree.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "564e843a221d61a204b658b9bd6d3565e33df6db",
-        "ran_at": "2026-11-16T19:19:56.575Z"
-      },
-      "attested_at": "2026-11-16T19:20:04.561Z",
-      "vouches": {
-        "src/audit/orchestrator/advance.ts": "d2306e0df855c1f375f9c2c5da16a86ef527f48a",
-        "src/audit/orchestrator/architectureDiscovery.ts": "3add0e6d1cc9fab5684251c1692a7c2b7dc346a4",
-        "src/audit/orchestrator/artifactMetadata.ts": "992b0a1eeb22bbecc5d4d27478a1a48a5b22f7e8",
-        "src/audit/orchestrator/auditTaskUtils.ts": "41dbb577b2b780f722ae3e9c6e6d9e5cd1e4ea30",
-        "src/audit/orchestrator/executorRunners.ts": "c5e0cd7072398c90ae659d0f17634e58a2161b4f",
-        "src/audit/orchestrator/fileIntegrity.ts": "561668983ee2e03f33f90680d9989c1b8e77fb2d",
-        "src/audit/orchestrator/flowRequeue.ts": "43e1af11bdbe57be3d411dbf23a2773710a49eb9",
-        "src/audit/orchestrator/graphEnrichmentExecutor.ts": "f192a55ed1860de9caff0b3265c764e6686aeada",
-        "src/audit/orchestrator/ingestionExecutors.ts": "c9276de2d83004b648cb3998ea23e8bcb37e8f96",
-        "src/audit/orchestrator/pendingTasks.ts": "d5e3fec34c456160ea9d43fa820e6bdcc3bee726",
-        "src/audit/orchestrator/planningExecutors.ts": "e5b2912f89da713137ac6a953f626f6b9577e165",
-        "src/audit/orchestrator/requeue.ts": "3851cb1b02aa7a7197e25ef19fe971df7ef39d81",
-        "src/audit/orchestrator/requeueCommand.ts": "d2b2b4b808a05b1b9c535204b0605797eed8ec1a",
-        "src/audit/orchestrator/resultIngestion.ts": "076de1cd55878ddb50d8b67f3e2691b56cf743ab",
-        "src/audit/orchestrator/scopeIndexBaseline.ts": "bff2f88732cda1bbf52d435442de11857d6af251",
-        "src/audit/orchestrator/selectiveDeepening/index.ts": "8b7673953f290c85a1d56a08948ea49cfba7d60e",
-        "src/audit/orchestrator/selectiveDeepening/lensVerification.ts": "20e810b03f1432f2b069ce35d7efb9bc44c28288",
-        "src/audit/orchestrator/selectiveDeepening/shared.ts": "ca0dd73e6e57113142889b7b8a78b4910941dbd1",
-        "src/audit/orchestrator/staleness.ts": "c1b2b6d796ebec866af4953be4e1fb3f0f8bff18",
-        "src/audit/orchestrator/state.ts": "3c0e09a8aa79cf59c875265fff2b643f33dc2b13",
-        "src/audit/orchestrator/taskBuilder.ts": "57005048b924769b93dc00ea29c1c51f82d91bbe",
-        "src/audit/orchestrator/trivialAudit.ts": "17dede75347e88933a08a0d38daf7b3952a667f8"
-      }
-    },
-    "4307b59309f25f89": {
-      "reviewed_by": "claim_holds+semver_miss_trace",
-      "attester_class": "agent",
-      "checked": "Independent review traced stale lead input repair, bounded evidence authority, invalid claim references, post-consolidation shared-cause conflicts and intent equivalence. Final scope also covers the checked-in loop-core and generated CI registration and removal of an unused plan packet. Full Windows contract suite ran on this staged tree.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "f354194abf33493e4c0ede93beb4d960d693219d",
-        "ran_at": "2026-11-30T20:40:38.631Z"
-      },
-      "attested_at": "2026-11-30T20:40:39.843Z",
-      "vouches": {
-        ".claude/hooks/loop-core-patterns.mjs": "2602e7d80b4f5289d748ea7f4b583a349c0d7390",
-        "src/audit/cli/fanoutLanes.ts": "e7ebe191147169873b772689295aa285f7a69a0c",
-        "src/audit/cli/nextStepCommand.ts": "e70486f3c6abb29a47b15695972fcd508b03021b",
-        "src/audit/cli/nextStepHelpers.ts": "07cdb1435ea27856c3865341317b155cd7a759ab",
-        "src/audit/cli/purposeAuditStep.ts": "a638eff933363794dc4c0c2cee2bb94a9357f759",
-        "src/audit/orchestrator/purposeCoverage.ts": "e5891baebac807b0941b96ac2c3c7ad35c486fdf",
-        "src/audit/orchestrator/purposeFollowup.ts": "a038a7fbbb30a5f1279ba84a1549aa6d67aacfe0",
-        "src/audit/orchestrator/purposePlanning.ts": "d53bf2d99aaecd9fd492599b2751bd68783b8b25",
-        "src/audit/orchestrator/purposeReport.ts": "24759f62e10ea3c07266ec10681fd7d99abc55d4",
-        "src/audit/orchestrator/purposeRoleGuidance.ts": "86acd2c9520857b8930ef663929cd673f0ef243e",
-        "src/audit/orchestrator/purposeSynthesis.ts": "e0105a5d511a2f6a99e98a7b6170eaafa4a66487",
-        "src/audit/orchestrator/purposeSynthesisIndex.ts": "033cdc8a57c031fe6c11ac8e8a9ae99dcffdd9c4",
-        "src/audit/orchestrator/state.ts": "b6b7c9ebc0dbf45204688084af4481ad90e9a07d",
-        "src/shared/loopCorePaths.ts": "17133fdb0d140f4805e357cbb572d5eed1e909f7"
-      }
-    },
-    "4318b8e7432c3e06": {
-      "reviewed_by": "claude-opus-5-5-review-subagent",
-      "attester_class": "agent",
-      "checked": "two independent opus review passes (REJECT then APPROVE-WITH-NITS); F2-F11 and N1-N4 fixed, each red-proven; full npm test green on staged tree",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "ac2f26d78ee54339154c9938484ac3c41931e747",
-        "ran_at": "2026-10-04T17:46:23.943Z"
-      },
-      "attested_at": "2026-10-04T22:01:59.979Z",
-      "vouches": {
-        ".claude/hooks/loop-core-patterns.mjs": "88b114037614a5eeed5c11aae2d957263b78ea54",
-        "scripts/check-loop-core-attestations.mjs": "5e0cf43a19e6397bf394c5cb5e3e6f0b0476cabe",
-        "scripts/shared/loopCoreAttestationLedger.mjs": "8857e52161ae230e69f72d3871b3c2927e6599f6",
-        "src/shared/loopCorePaths.ts": "ad16e7aad71704934349dc4b16e7110e1194192a"
-      }
-    },
-    "491762bb82302829": {
-      "reviewed_by": "independent-sonnet-reviewer-subagent",
-      "attester_class": "agent",
-      "checked": "D4 surfaces.ts isTestPath skip, D6 criticalFlowFallbackPrompt rewrite, D7 confirmIntentStep cap removal; each regression test red on old code; projectTestAdmission flake fix red at 50ms first deadline then green; full npm test green on this staged tree",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "3c69914fda56a4c1865133051c90b662a2e5f9fb",
-        "ran_at": "2026-11-06T17:45:03.181Z"
-      },
-      "attested_at": "2026-11-06T17:45:18.230Z",
-      "vouches": {
-        "src/audit/cli/confirmIntentStep.ts": "ca7f34f3ab1d309c7c3226dc0b2e139b0c6f3222",
-        "src/audit/reporting/criticalFlowFallbackPrompt.ts": "bacda78481a44508d215c5d7160ea80d4d587ffc"
-      }
-    },
     "585db4eb811349ff": {
       "reviewed_by": "independent Audit Tools challenge reviewer",
       "attester_class": "agent",
@@ -625,97 +268,6 @@
         "src/audit/orchestrator/obligationDerive.ts": "8ba90e555a94301cd8aeb26e47a871335af9982a",
         "src/shared/loopCorePaths.ts": "21612630d5b3e5d8d3b25c04bb6a8122097b0516",
         "src/shared/submission/ingestionChecks.ts": "4c4e28794f0cd862f0b8f8c31c84a779698876c8"
-      }
-    },
-    "58a44ca3a3caea9d": {
-      "reviewed_by": "claude-opus-5-5",
-      "attester_class": "agent",
-      "checked": "B1 laneGate builds six POLICY_CLASSIFIERS rows; obligation-policy-lane-gates pin test unchanged and green. B2 SLICE_PARTICIPANT_PRODUCERS derived from EXECUTOR_REGISTRY produces; new advance-drain-loop test red on hand map, green after; live PRIORITY order holds. B3 source_read_only flag replaces SOURCE_READ_ONLY_EXECUTORS; pin test of 8 ids. B4 lifecycle flags drive ALWAYS_UPDATED/HOST_APPENDED/OPTIONAL_PROBE sets in advance.ts and staleness.ts; pin test. Generator reads true/false; DECL-7 extended. Full suite 8634 passed / 0 failed on the staged tree.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "cabe41bbf412f7c4b2cef5c4c02f27d6e4c0c295",
-        "ran_at": "2026-11-16T21:07:27.404Z"
-      },
-      "attested_at": "2026-11-16T21:07:36.627Z",
-      "vouches": {
-        "src/audit/orchestrator/advance.ts": "70c3a43b3a03bc69f09e3f7d3d9281443aa31ef5",
-        "src/audit/orchestrator/executorRunners.ts": "f8030a7e785716ef939505437e758ce30a2ee3d7",
-        "src/audit/orchestrator/executors.ts": "a3c578c5dc8df531e1fddf8a70a25ac39edb5f5a",
-        "src/audit/orchestrator/obligationPolicy.ts": "6f9a592d9dd7326fff4369ce82770060e3fa947f",
-        "src/audit/orchestrator/staleness.ts": "dc720ae7b488aa0a601399f76400bb595a932c7f"
-      }
-    },
-    "609e6810324dfd7a": {
-      "reviewed_by": "Audit Tools PR 184 independent agent reviews A-D",
-      "attester_class": "agent",
-      "checked": "A challenged issued-assignment evidence joins, replay and lens schema with emitted prompt and charter readers; B traced report-pair hashes and rechecked terminal custody across owner locks, rollover legacy fallback, consent before spawn and parser-degraded reporting; C traced exact report authorization, result authority, closing branches and graph fallback against callers; D traced read-vs-parse routing, path containment and rollback before recovery writes. Reviews were static; the exact full suite was run separately.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "783d15760387145def7eb9cae5b3214757ddcd8a",
-        "ran_at": "2026-11-29T18:46:57.301Z"
-      },
-      "attested_at": "2026-11-29T18:47:23.726Z",
-      "vouches": {
-        "src/audit/cli/conceptualDispatch.ts": "ca61e33dbbba36f8d671c116b5e1366ff2777688",
-        "src/audit/cli/dispatch/hostHandoff.ts": "791775f794a3f0faa0d4dad4c5d9e66e1ea2932d",
-        "src/audit/cli/dispatch/questionReviewAcceptance.ts": "072bc09c46ba8704531600f8690e7d03300b9048",
-        "src/audit/cli/nextStepHelpers.ts": "9580cf8e9ab92ce90844d503a22553cf28b41ba4",
-        "src/audit/io/rollover.ts": "74281857b16109accc282272f056626340f549e4",
-        "src/audit/orchestrator/autoFixExecutor.ts": "6ee2f3cb75d9fe3f5eec932d961012275bdb224d",
-        "src/audit/orchestrator/charterFidelityPacket.ts": "9f72493c8d776931bac7370708dccd4ea52c8f0f",
-        "src/audit/orchestrator/fullFileReview.ts": "1dc777d2ccfa30e81c1e3134edc0287eb23d02ff",
-        "src/audit/orchestrator/graphEnrichmentExecutor.ts": "3c7276f5c34f3edd8cc2e43a398aeee1a200c6d0",
-        "src/audit/systemic/secondOrderAdversaryPrompt.ts": "3b8cc71db023c8d9fbf6f6cb9ae93860b44bc856",
-        "src/remediate/steps/contractPipeline.ts": "f3077d6fc9586af5d948b623425c0910cac0d96c",
-        "src/remediate/steps/dispatch/hostHandoff.ts": "2e45ab9de66e89bf9494221ccc777a9a97dd229e",
-        "src/remediate/steps/intakeResolver.ts": "53bac3ff635a2a0f9f01fbd0269458bf1fbec531",
-        "src/remediate/steps/nextStep.ts": "c4f18145bf4e6e2b6d2e6b1d79ce1c389fde27b8",
-        "src/remediate/steps/planningGraph.ts": "1308ea160eb2e5ad07034331430fe51de5498626",
-        "src/shared/submission/handRecovery.ts": "5c2e06c28d70421463340b72091f9d30da875d9a",
-        "src/shared/submission/hostResultOutcomes.ts": "f44e9b55ba947a83de070905175685d80555751c",
-        "src/shared/submission/ingestionChecks.ts": "7bd7a089f8a8efaf4390f541c2700417a3b63285",
-        "src/shared/submission/submissionClassifier.ts": "f534727c75da34fb79cfe8d34beb2dee9854b0eb",
-        "src/shared/submission/submissionScan.ts": "68b7e45c2aba1a70b35c551d373f67b986984371"
-      }
-    },
-    "677face55f9a5a77": {
-      "reviewed_by": "independent-sonnet-reviewer-subagent",
-      "attester_class": "agent",
-      "checked": "D11 unit kind/id: inferUnitKind uses shared predicates (test dir -> YAML config -> test token); slugSegment dot- prefix; isYamlPath extracted; graph cache v14 + pin; reviewer finding 3 (workflow.test.ts -> config) fixed and re-reviewed clear; test red-green on both halves; full suite 8402 passed",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "7792351a8c706663c9ce9cb16540d58acd7b600c",
-        "ran_at": "2026-11-06T18:26:34.884Z"
-      },
-      "attested_at": "2026-11-06T18:26:48.900Z",
-      "vouches": {
-        "src/audit/orchestrator/unitBuilder.ts": "128cbea3ca4352f7dfd37e2501ab827a7eb68733"
-      }
-    },
-    "6f07c78126b62f66": {
-      "reviewed_by": "audit_ship_review",
-      "attester_class": "agent",
-      "checked": "Independently traced pending, empty, malformed and fully settled predecessor workloads: the unbound Git branch never reads/accepts results. Checked advertised, authorized and actual required-test log routing for dispatch, corroboration, recovery, triage and wave review; the custom-dir failing-command fixture verifies the advertised destination. Exact question-row validation and invalid theme references remain enforced.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "1a0d29018b13258dad0e97587b7c7a08dbab19c9",
-        "ran_at": "2026-11-27T23:33:46.338Z"
-      },
-      "attested_at": "2026-11-27T23:34:06.909Z",
-      "vouches": {
-        "src/remediate/steps/dispatch/hostCorroboration.ts": "1821fe1beb010e173bfa2ae28ae0e2bb1578421e",
-        "src/remediate/steps/dispatch/hostHandoff.ts": "821a48edd954f814eaf6523162fe3f112559c137",
-        "src/remediate/steps/dispatch/requiredTests.ts": "34a4a6b44100f593acb861f5f7483014573f9847",
-        "src/remediate/steps/nextStep.ts": "1c5d6b2640c630cd194935093d600a876a61d679",
-        "src/remediate/steps/waveSimplification.ts": "725ca4ecf46c7e915bc4dcbbe801e5c341a414da"
       }
     },
     "74f5fdb4c95e9366": {
@@ -758,50 +310,145 @@
         "src/shared/submission/submissionLedger.ts": "545a2b34d94254b6c5e1eb7a1b6ade0b12f44cba"
       }
     },
-    "93218ce467680946": {
-      "reviewed_by": "/root/attest_dispatch, /root/attest_coverage, /root/attest_evidence (independent subagents)",
+    "7e9b29f72a302bab": {
+      "reviewed_by": "claude-sonnet-5-5-subagent-pin-review",
       "attester_class": "agent",
-      "checked": "Independent rechecks confirmed exact prompt and on-demand packet bindings, early rejection of duplicate submission IDs, complete anchored path receipts and partial cross-owner scheduling, exact custom question receipts, and claim-bound explicit synthesis verdicts that cannot misread auxiliary polarity or reuse stale claim evidence.",
+      "checked": "Independent reviewer parsed every staged hunk: only sites-pinned comment declarations and their explanation comments changed (plus the loop-core generator template line, byte-checked against renderModule); every declaration parses under readPinDeclaration; kept names are tracked; no line-ending change; one removed design sentence in charter.ts restored.",
       "verdict": "clear",
       "override": null,
       "tests_ran": {
         "scope": "full-suite",
-        "tree": "1d021f36d1bd137644a5e12efad5eaf830e4c0b3",
-        "ran_at": "2026-12-01T01:12:10.264Z"
+        "tree": "bdc9541e1db312a485d44bc358b85a888199b877",
+        "ran_at": "2026-12-05T10:04:58.839Z"
       },
-      "attested_at": "2026-12-01T01:12:17.804Z",
+      "attested_at": "2026-12-05T10:05:03.712Z",
       "vouches": {
-        "src/audit/cli/confirmIntentStep.ts": "fc732a59762ccd32732d68a1a69fd0c72d5f267d",
-        "src/audit/cli/fanoutLanes.ts": "70cfb2a10a975c9e720d35d108f389dd31fdfa9f",
-        "src/audit/cli/nextStepCommand.ts": "498c97f589d51257a47474d8714b2023ea6e39b3",
-        "src/audit/cli/purposeAuditStep.ts": "4d2cb82b66518bc70b7151d10755547fb8f92900",
-        "src/audit/orchestrator/purposeChallengePolicy.ts": "c85650e159c6382299a708aead087d1a80b894ec",
-        "src/audit/orchestrator/purposeFlowCoverage.ts": "19d785f65346b16865d9ba21057345d887b658a3",
-        "src/audit/orchestrator/purposeFollowup.ts": "1fdae79b44281e0d63a9d6a757e987bea6076a9a",
-        "src/audit/orchestrator/purposePlanning.ts": "643c8ad3f2cb0b8f4d3759b4eede9b0c3bcf0c70",
-        "src/audit/orchestrator/purposeReport.ts": "bba7b32ccf9a557e0fb5986875806442a931e5c4",
-        "src/audit/orchestrator/purposeRoleGuidance.ts": "d3354470d5adc4b3356e747872ed846e39c94733",
-        "src/audit/orchestrator/purposeSynthesis.ts": "5133b956072aa6d8cd45e6de71453659b69be23f",
-        "src/audit/orchestrator/purposeSynthesisIndex.ts": "a82c80d9528f55c673a6048e0ba398e96ec0c815"
-      }
-    },
-    "a6bf59c41c6e9e97": {
-      "reviewed_by": "codex-design-review",
-      "attester_class": "agent",
-      "checked": "Independent agent verified the integrated tree on bc4c5ac7, unchanged Tests assignments, frozen source scope, static setting and release links, direct-submit identity, and optional dependencies.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "0bf33665fd736b91ba502d3b3a1bae3cb9d52e07",
-        "ran_at": "2026-11-23T08:52:07.290Z"
-      },
-      "attested_at": "2026-11-23T08:52:51.977Z",
-      "vouches": {
-        "src/audit/cli/questionWorkloadBindings.ts": "cb47da266bc9d64d6a9df88337d959b5d768130d",
-        "src/audit/orchestrator/configDeploymentSources.ts": "dc5fb712358416d19a61520029624df64ee8ace0",
-        "src/audit/orchestrator/executorRunners.ts": "28f2078dd91a45a06060658254750557bb1b7844",
-        "src/audit/orchestrator/questionPlanning.ts": "afe3f0fe02b3b347767042f5f3b330e6ee959a26"
+        ".claude/hooks/loop-core-patterns.mjs": "80213e04a0560ce53995f9494c2af12e6f18520b",
+        "scripts/check-loop-core-attestations.mjs": "737105d01c3ec91a43a25d07bcf4e3e6eb9b29e0",
+        "scripts/shared/loopCoreAttestationLedger.mjs": "801b9e96a283060415d9e91bd5b75bc4b8a8e246",
+        "src/audit/cli/charterClarificationPrompt.ts": "0c592980711a80d8c836acc8465bb797fbc0d1b9",
+        "src/audit/cli/charterExtractionPrompt.ts": "66eddcc2745b4ec51f200fc975d25ff8cfffd88c",
+        "src/audit/cli/charterFidelityPrompt.ts": "6c23fb1d2118b570230850935ba43206ba6b726b",
+        "src/audit/cli/conceptualDispatch.ts": "f8bc60416ccdbed29de5cc0b5ca42efb18e41233",
+        "src/audit/cli/confirmIntentStep.ts": "c628dea24bd165499733794661b39316f7a6aed9",
+        "src/audit/cli/dispatch/hostHandoff.ts": "b544b220db444d8228606d28a816824e7f94be75",
+        "src/audit/cli/dispatch/questionReviewAcceptance.ts": "da9f07c4f61dedf7b78db32b370ec42ecffb3ee7",
+        "src/audit/cli/fanoutLanes.ts": "d14aab549672badb9392e99c439089450a41195b",
+        "src/audit/cli/foldTransaction.ts": "b9a1f87dc43f798a118335013e4d94a7ccda6376",
+        "src/audit/cli/laneSubmissions.ts": "862d3a599c1e8d5bc1e07971527666e526ff8d20",
+        "src/audit/cli/laneValidators.ts": "4384c37511b711472a8d346f7c89705906933ff3",
+        "src/audit/cli/nextStepCommand.ts": "5200bec14bd681074221ad17ab71c4fb2b546fde",
+        "src/audit/cli/nextStepHelpers.ts": "3459282466d9f8dcdc2f728391de4d086fe6e20a",
+        "src/audit/cli/prompts.ts": "a2748513a994905e67c927d5015c53ff147c137f",
+        "src/audit/cli/purposeAuditStep.ts": "8978bcc1fa574673dbba8cc95eee55a47b9df2c8",
+        "src/audit/cli/questionReviewCycle.ts": "744b3e7e35c8c61525457366879bb9477013a162",
+        "src/audit/cli/questionWorkloadBindings.ts": "c54a38886f757505705cbd7a1550d6620a3cb226",
+        "src/audit/cli/submitCommand.ts": "923de46f16ab059df64359ec5664345638a63c43",
+        "src/audit/cli/submitGateResult.ts": "830b411c7483e8cfd6eb747922e6a410d61bf7e3",
+        "src/audit/io/rollover.ts": "435e0f40c6b3ea14e29634b641d74c5b0d925049",
+        "src/audit/io/runSnapshot.ts": "ed4366873367172f22d86817359f3684f987bf6d",
+        "src/audit/orchestrator/acquisitionExecutor.ts": "c72585898c444f8ca1af9e6f52c4f8e31ba99dc8",
+        "src/audit/orchestrator/advance.ts": "4128af6b1c918e4f614ef0455f4ae238088b1e05",
+        "src/audit/orchestrator/advanceTypes.ts": "3d3c29cfd42d9d1ef991d1df2e521266d8808847",
+        "src/audit/orchestrator/analyzerCalibration.ts": "86b481a0812cf495e0b7ee627d9675f2fa33579b",
+        "src/audit/orchestrator/analyzerSelection.ts": "621bea27ff841e9b84ae5f13073990698ad7c798",
+        "src/audit/orchestrator/artifactMetadata.ts": "02400dc188722082701cada66745772f8d457749",
+        "src/audit/orchestrator/auditTaskUtils.ts": "7a8cbf38699fd66a33f513ce89f838d3a84c2079",
+        "src/audit/orchestrator/autoFixExecutor.ts": "9404bea788c90ba09436fa1c992735e036442f85",
+        "src/audit/orchestrator/charterClarificationExecutor.ts": "00072c2162391686540d28ea268f5589c4df1db3",
+        "src/audit/orchestrator/charterComparisonExecutor.ts": "80203ed674a4125e4718610a6b6a42f317da710f",
+        "src/audit/orchestrator/charterExtractionExecutor.ts": "4747bea4233a4f9f4b311ce60e977b47ef7d7205",
+        "src/audit/orchestrator/charterFidelityExecutor.ts": "f6db398d557fb11495734d7b58fc450b2e9063bd",
+        "src/audit/orchestrator/charterFidelityPacket.ts": "8f284c8acdec08ff0ad28495079c5b3be885033b",
+        "src/audit/orchestrator/charterPacketArchive.ts": "ebc312e30a238f65bcfd3a86b7852a69e2b0f30a",
+        "src/audit/orchestrator/charterPackets.ts": "f448b552a5580b5e15b2be8ad9377633798afa5c",
+        "src/audit/orchestrator/configDeploymentSources.ts": "fdecc18cbb74abcfc6c6e56d8590c039ad30ddd5",
+        "src/audit/orchestrator/dependencyMap.ts": "d102ef8800231d027af15971d8fe0cd43492784f",
+        "src/audit/orchestrator/dependencySlices.ts": "6de1c6df0acb48ca5234d78edc4363fa58d2caee",
+        "src/audit/orchestrator/designReviewProjection.ts": "3db30cbffc069dcf02de5c10aa6aee561cc2d376",
+        "src/audit/orchestrator/designReviewPrompt.ts": "0cbb2fe9e0262b566bb55528f59251c2e2731f64",
+        "src/audit/orchestrator/designReviewSnapshot.ts": "6292e84c74f84311c65d64fb2dfff6cb3b720fd3",
+        "src/audit/orchestrator/designReviewTask.ts": "92fef0b64093fc9cdfcdb45d7053e605787ac95d",
+        "src/audit/orchestrator/executorResult.ts": "e09ffe807da2c585c17ce5f19300a09cc165162c",
+        "src/audit/orchestrator/executorRunners.ts": "ba2e21a033c293ce1e64b6f50948c3f1b64d932b",
+        "src/audit/orchestrator/executors.ts": "ccf2c465cd1c3372fe96ba2f0a973b4487db4e70",
+        "src/audit/orchestrator/fileIntegrity.ts": "fc15a656db9ee5880d5118b41f045678d36f6e54",
+        "src/audit/orchestrator/fullFileReview.ts": "d0063857d019c3ccf10de99f625570211bec41c4",
+        "src/audit/orchestrator/graphEnrichmentExecutor.ts": "ff8b2a9ba821429aabfe5ada9f7476de51a5f74d",
+        "src/audit/orchestrator/hostInputPause.ts": "649625fb43598d012d84f787c2c42a0d3f0ce61f",
+        "src/audit/orchestrator/ingestionExecutors.ts": "08cd8fb66dbeefe25b2b9abf0704a90497b098c6",
+        "src/audit/orchestrator/intakeExecutors.ts": "dbd886b851f28a9e0e8e0ea45945caf757035a0d",
+        "src/audit/orchestrator/intentCheckpointExecutor.ts": "2a904f26f90fc022db0b970ceb2cfdd98fa8cc7a",
+        "src/audit/orchestrator/intentCheckpointGate.ts": "a23ce4a497a35d55633d479bf52ca7ab5851785f",
+        "src/audit/orchestrator/intentEquivalenceExecutor.ts": "6dabb2feb65c30fd8da92942e895b4b516a931fc",
+        "src/audit/orchestrator/intentInterpreter.ts": "c0b4559a470dcbb877e59df7a3ca776cf53f386c",
+        "src/audit/orchestrator/intentScopeDisposition.ts": "326e4acec4723d0743f9b88bfe226725048579f6",
+        "src/audit/orchestrator/lensSelection.ts": "04f4bbc8431842a263aad3423577ffa14d1e9658",
+        "src/audit/orchestrator/nextStep.ts": "42e2f0fbf28ec2e2440e0d9eda8184612dc78edd",
+        "src/audit/orchestrator/obligationPolicy.ts": "76ab5ca54649e967697fdcb4adffd375dda3bbdd",
+        "src/audit/orchestrator/projectRuleEvidence.ts": "4bec1e0493784976bb1fd2408715fb16dd48ba15",
+        "src/audit/orchestrator/purposeChallengePolicy.ts": "14cf82ebae114e5bad733e78c970a4284863f006",
+        "src/audit/orchestrator/purposeCoverage.ts": "2b251779ad30137f24e9547e225cc41168143128",
+        "src/audit/orchestrator/purposeFlowCoverage.ts": "bead8c94f01e0faf0497c69ba7a1b32e448db18b",
+        "src/audit/orchestrator/purposeFollowup.ts": "2c006685082bdae365575f5194eeed1d97bdd521",
+        "src/audit/orchestrator/purposePlanning.ts": "0e93a6f12624e6f7667e4906d9df8b9237aa1ece",
+        "src/audit/orchestrator/purposeReport.ts": "2956421627ab83f99ebab9e12c2e1dd4e947c1a8",
+        "src/audit/orchestrator/purposeRoleGuidance.ts": "33eda2524265f19b315b7cfee479ce3737d476ce",
+        "src/audit/orchestrator/purposeSynthesis.ts": "7cfc4ba377793e30f25e3b5cb3908b483a98bee2",
+        "src/audit/orchestrator/purposeSynthesisIndex.ts": "194d461b4bb8f82870acffd709fa21a81b27a58b",
+        "src/audit/orchestrator/questionEvidence.ts": "85e9e3d7cf6a64160ada98fec562d67aea3c180b",
+        "src/audit/orchestrator/questionPlanExecutor.ts": "acf1f6af3f070f24f3bd40653fb2861adc08f6b9",
+        "src/audit/orchestrator/questionPlanning.ts": "a7cd912a5e81bfcef4aedfe7789d5ccf7f2d910f",
+        "src/audit/orchestrator/resultBaseline.ts": "15d792e3e6e6557d72e6d2515a395c58b7319e3a",
+        "src/audit/orchestrator/reviewLensPlaybooks.ts": "153fd30db80ed2f6ffbd55802e79f291043e426b",
+        "src/audit/orchestrator/reviewPacketGraphEdges.ts": "042e026b85e814e2f234c540227ca713f5f0969b",
+        "src/audit/orchestrator/scope.ts": "54a7aea365c1973b9c03344347541876963871a7",
+        "src/audit/orchestrator/scopeIndexBaseline.ts": "032ed6bf4ac4feba71e8704fe11b5c1470113fd3",
+        "src/audit/orchestrator/staleness.ts": "0b297187b25f194efe174f3af9e4e4f8d08cc7a2",
+        "src/audit/orchestrator/state.ts": "50435d1e44645dbb37819cfcebb16f4e4db221bf",
+        "src/audit/orchestrator/structureExecutors.ts": "59ca2854793f241ef3bfeafec2c1a8ab6824db05",
+        "src/audit/orchestrator/syntaxResolutionExecutor.ts": "09ba5f53c5f48813091b3867da64c42b14ddfbe8",
+        "src/audit/orchestrator/synthesisExecutors.ts": "96670e5df9a15eeedfffdac3c1e79ba6b086b8d5",
+        "src/audit/orchestrator/systemicChallengeExecutor.ts": "12ad1a6f99cf37bb3db75d8149971f3bd1b5a904",
+        "src/audit/orchestrator/taskAffinityGraph.ts": "d7a1f8eb61bb0ad770bfb1416517a95fa50c5d9d",
+        "src/audit/orchestrator/unitBuilder.ts": "088c2fa2c4e419267846cf97b8c07c9d08ef9686",
+        "src/audit/reporting/criticalFlowFallbackPrompt.ts": "fcc5208b8fd6cedc5ceb2305fdb671536fa41fca",
+        "src/audit/reporting/synthesisNarrativePrompt.ts": "95ad0e0f008fd59eba3b700eaf04b69bbe23bcd5",
+        "src/audit/systemic/reviewFileMap.ts": "f3987e5543a26aee1c67017e9ba9960e08de2b3f",
+        "src/audit/systemic/secondOrderAdversaryPrompt.ts": "4e38077c932f7969a4b5898c6641c07d4230e0a5",
+        "src/remediate/contractPipeline/runtimePlanAuthority.ts": "d28d69c7b7e8c3a8b9aebd14a6c912f51687f864",
+        "src/remediate/droppedFindingsRecord.ts": "5767e65cd9f42b62270aaa5b101c55ca8f1672ce",
+        "src/remediate/intent/intentPersistence.ts": "79a2f4c7fa5fa27f3fa906145e7443ba671c053a",
+        "src/remediate/review/filterDispositions.ts": "dc66f2f5f59bc595dc9265b21e4e6078c9bc676b",
+        "src/remediate/review/reviewDecision.ts": "aabff15fe3c9e1f159c972df462848e81057693a",
+        "src/remediate/review/reviewGate.ts": "4838efc1eacca8f72db584e47d199bc2c4e52cd3",
+        "src/remediate/state/runIdentity.ts": "b799de6e6962664d42894c712ee4725baf70b72d",
+        "src/remediate/steps/contractPipeline.ts": "b41c1abb75a938de000560328e352ccedcc66237",
+        "src/remediate/steps/contractPipelinePrompts.ts": "ba0b52a6782fd23f44a0fb4417324b77799e1827",
+        "src/remediate/steps/dispatch/contractConformanceReview.ts": "a34c477646375572c8402f17a172f5d605eac50c",
+        "src/remediate/steps/dispatch/hostContracts.ts": "8597e9ca0a2f4e90e4357c0dc282946dcf221273",
+        "src/remediate/steps/dispatch/hostCorroboration.ts": "87b6a1f1388a8a862529346a828cd4e8d18d1da4",
+        "src/remediate/steps/dispatch/hostHandoff.ts": "fc6f2918f4a35fbb5a98d01691d3c050fb638c16",
+        "src/remediate/steps/dispatch/requiredTests.ts": "417158f754401cf0621e691cdf2263b7212bb8e7",
+        "src/remediate/steps/frictionCloseout.ts": "5896ca906e7bf22afcbce84a0cc4a1ab0cc3db31",
+        "src/remediate/steps/intakeResolver.ts": "ab53a2a5ebebb7fdb59422bfea7ef8d147504045",
+        "src/remediate/steps/nextStep.ts": "e52c0d10251feb7386f761ae6a1aef988e92c866",
+        "src/remediate/steps/planningGraph.ts": "e239d49f5b550cb53999eb91270bd95d3eda4c71",
+        "src/remediate/steps/prompts.ts": "565d71564d1898641266b239c276f4a2fffd4ba5",
+        "src/remediate/steps/recoverIngest.ts": "67f2b6b3cbe354e312d75b735b2a08136f52ff08",
+        "src/remediate/steps/waveSimplification.ts": "2bee8c472e41811ed635fc0b4ba79413df2b3e00",
+        "src/shared/loopCorePaths.ts": "87916ed93f8b1bb9c6f3afa3758953792c284240",
+        "src/shared/observability/rootLogObservations.ts": "8ce1a60ab8d32e8163f729cb06269d65e592f91b",
+        "src/shared/submission/handRecovery.ts": "7c453ae1f9f87c12fe5007e26aaf947e7a1050c2",
+        "src/shared/submission/hostHandoffCore.ts": "bbfeef3e41fd2c0dc0aee426c628ab0064252405",
+        "src/shared/submission/hostResultOutcomes.ts": "13722f4512c648b3ed37ece42096403a2f2ffbda",
+        "src/shared/submission/ingestReport.ts": "ba81c5304c8bd6a202dd2461d3d49a014fcacdb4",
+        "src/shared/submission/ingestionChecks.ts": "4bcd75fd99441c6d2ea86922ebd3458a98b34cda",
+        "src/shared/submission/submissionClassifier.ts": "efd63dbe3c0a75bfd011783f1877bf4c0968808d",
+        "src/shared/submission/submissionIdentity.ts": "72c5ccdee62721c4e7285fb1efd78d27cd698879",
+        "src/shared/submission/submissionLedger.ts": "9a00b24ec74d13edb7f76301685f0e21db9d8d7c",
+        "src/shared/submission/submissionScan.ts": "a814b3c432e02ee62667a4d9d451fdb443a5839d",
+        "src/shared/submission/workerPromptBinding.ts": "118daf84de44affb5b9c91c8928406970ee4bdc7"
       }
     },
     "a712756e4b77a26a": {
@@ -847,23 +494,6 @@
         "src/shared/submission/workerPromptBinding.ts": "d6043fa0f92c269f7e81ae5ee80b3427751b3d1c"
       }
     },
-    "a7f8d71a863163e9": {
-      "reviewed_by": "self05724_outside",
-      "attester_class": "agent",
-      "checked": "Independent final source review verified built-in fallback, custom-only source scoping, separately requested design taxonomy and real judge admission. Focused regressions and full integrated Windows contract suite passed.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "92aee5e9f83a84bec1331001ef2eb6d6cc117d13",
-        "ran_at": "2026-11-29T03:02:38.012Z"
-      },
-      "attested_at": "2026-11-29T03:02:48.914Z",
-      "vouches": {
-        "src/audit/orchestrator/designReviewPrompt.ts": "a628f3b44e68af5fb281d516aac9f94f019f93d8",
-        "src/audit/orchestrator/fullFileReview.ts": "3412a6ef9abf973c8fff477d1377a87f00aa7a14"
-      }
-    },
     "aca87556da5ba611": {
       "reviewed_by": "independent Audit Tools integration and schema reviewers",
       "attester_class": "agent",
@@ -902,30 +532,6 @@
         "src/shared/submission/hostResultOutcomes.ts": "08565ade8332eb3d2c1551a4e65f3fb3b47e9773"
       }
     },
-    "ada1fcbe3ebf166f": {
-      "reviewed_by": "self05724_outside",
-      "attester_class": "agent",
-      "checked": "Independent source review of formatter retry ownership, wrapper exit and score baselines, scoped audit prompt and exact routine routing, active artifact validation and partial bundle behavior, retained commit-gate reader and persisted scope handoff. The full 115-case contract suite passed on this staged tree with six Windows workers.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "16a24eaec4245e6bbe1ece5422d909dda0d6abeb",
-        "ran_at": "2026-11-29T02:08:31.833Z"
-      },
-      "attested_at": "2026-11-29T02:08:39.514Z",
-      "vouches": {
-        "src/audit/cli/dispatch/hostHandoff.ts": "ba14e2c56581db9bef47748a0adc712b652898fb",
-        "src/audit/cli/nextStepHelpers.ts": "52e20868183403498fbb5938f5a04f5fe6e4efb3",
-        "src/audit/orchestrator/advanceTypes.ts": "62b153312cefd157c637be18f6226cdd3208d727",
-        "src/audit/orchestrator/autoFixExecutor.ts": "e98973f60d089e07742361e1091e11139f597763",
-        "src/audit/orchestrator/executorResult.ts": "068666c92f31ad49161ec8ea2431df8721432497",
-        "src/audit/orchestrator/executors.ts": "2c64574ecb537d9c27c4c7c2d0882d4618d7e438",
-        "src/audit/orchestrator/fullFileReview.ts": "eaecae72ee7b0713b317e398f97cbbd75b362f92",
-        "src/audit/orchestrator/intakeExecutors.ts": "f6b13e80302b47583bb546460dab505efd938809",
-        "src/audit/orchestrator/questionPlanning.ts": "820d1cbf680e5af68752a5f203ebcc0131545639"
-      }
-    },
     "c2fa0250dd9f5ee5": {
       "reviewed_by": "claude-opus-5-5-session",
       "attester_class": "agent",
@@ -943,120 +549,6 @@
         "src/shared/engine/obligationEngine.ts": "cbd4d1d26ee2d82b1f13fe788f4a51351814c98d",
         "src/shared/submission/submissionLedger.ts": "e165082d6f38143d8815f2f7db92a298436671a8",
         "src/shared/submission/submissionScan.ts": "ea78d47480eb219dc233b3382793a9c625130e78"
-      }
-    },
-    "cfe244114db006a2": {
-      "reviewed_by": "dot-root",
-      "attester_class": "agent",
-      "checked": "Traced normalized input identity from frozen intake through verdict projection and scoped prompt emission; checked quoted evidence identity, mixed-unit filtering, out-of-lens routing, and verified status ledger/publication without ingest. Compared tail capture and strict-output boundaries, and smoke-qualified archive identity through workflow publishing steps against component tests and final integrated suite.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "389e262e3b19089ec42439b7ec72b3b1c7b8efda",
-        "ran_at": "2026-11-25T17:16:07.410Z"
-      },
-      "attested_at": "2026-11-25T17:16:20.164Z",
-      "vouches": {
-        "src/audit/cli/dispatch/hostHandoff.ts": "60d66d52cc97cc05b9c349e579005b8484e0f111",
-        "src/audit/cli/nextStepCommand.ts": "fabd2eef0d53ab037b8cff8584c4aac229a3819c",
-        "src/audit/cli/nextStepHelpers.ts": "59b6a93f28be4ad6c9c054c8100ca28770ab7bda",
-        "src/audit/orchestrator/designReviewProjection.ts": "3419d5992c52da7e83918ef0303fefc0593f00de",
-        "src/audit/orchestrator/designReviewPrompt.ts": "16a6e1361185d830c230fd94e3c271ba485b8611",
-        "src/audit/orchestrator/intentScopeDisposition.ts": "2f1763b940b95384ec9fa694140aaa6f19a9329d",
-        "src/audit/orchestrator/questionPlanning.ts": "239ea5cde29c79fe6332f61acc6cc31ece026d6a",
-        "src/audit/orchestrator/reviewPacketGraphContext.ts": "c145acd2f08ba28e9c45c5060adc70c0a962752a",
-        "src/remediate/steps/dispatch/hostHandoff.ts": "da20016c26f7bf11b8525bb2236cd41e1fe2e3b5",
-        "src/remediate/steps/dispatch/requiredTests.ts": "dbbcb8b76ae84892fa142ba69b453181825c624c"
-      }
-    },
-    "d261aef2988bbeb5": {
-      "reviewed_by": "review_mcp_route_integration; review_discovery_integration; review_compact_review_steps",
-      "attester_class": "agent",
-      "checked": "Reviewed cross-lane MCP rejection and byte preservation, charter request-ID and omit guards, artifact-lock ownership and stale contract binding races, no state advance during admission, semantic directory grants versus bound result filenames, shared TOML parsing and graph-cache invalidation. Exercised actual MCP subprocess routes and existing consumers; old v14 cache sentinel reproduced red before v15 fix; reviewed command precedence and malformed npm fallbacks.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "5bc3f3743b87ebb14cc8ed83ee28bb8865563f6a",
-        "ran_at": "2026-11-09T02:31:42.885Z"
-      },
-      "attested_at": "2026-11-09T02:31:53.761Z",
-      "vouches": {
-        "src/audit/cli/charterClarificationPrompt.ts": "7f7daf1488a9cc0db7f8c37666a2ee583fe2e169",
-        "src/audit/cli/fanoutLanes.ts": "3d159b2d98575a0e133b697da7abc1168ae25b12",
-        "src/audit/cli/laneValidators.ts": "5f2e52e65b8ed31daca9d94ff66a0ac6c3b99c1f",
-        "src/audit/cli/nextStepHelpers.ts": "e27185ceb97b6d49c432605b6e24c795a8bc7958",
-        "src/audit/cli/semanticReviewStep.ts": "f28a17abd9d9669d7f012876c3000da59782d730",
-        "src/audit/orchestrator/charterClarificationExecutor.ts": "6c3b4d2e36d35925b04c1f9f1159d27696bd9db3"
-      }
-    },
-    "d46e8dfc8b0eeb7e": {
-      "reviewed_by": "claude-session-8e20a4f7",
-      "attester_class": "agent",
-      "checked": "rootLogObservations.ts: two inline error-message ternaries replaced by the identical shared errorMessage helper; no control-flow, lock or ordering change; full suite green",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "b66f6ec24de94fe2ebb1eceef356554aba86595b",
-        "ran_at": "2026-11-16T17:01:58.207Z"
-      },
-      "attested_at": "2026-11-16T17:02:12.089Z",
-      "vouches": {
-        "src/shared/observability/rootLogObservations.ts": "c7497a421c8fa84a6b19c713bc0b0bfdc9ea6ef6"
-      }
-    },
-    "d9632808536dd1ea": {
-      "reviewed_by": "dot-integrated-review",
-      "attester_class": "agent",
-      "checked": "Independently checked receipt replay vs new occurrence, read-only preflight and concurrent status, frozen input-byte revalidation, supplemental challenge planning and synthesis barrier, analyzer retry order and skips, archive reader preservation, and graph precedence and cache identity.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "e2c85e3bd3364f9c8066bd277dc9ed0c8a78ee53",
-        "ran_at": "2026-11-27T17:58:22.774Z"
-      },
-      "attested_at": "2026-11-27T17:58:23.252Z",
-      "vouches": {
-        "src/audit/cli/fanoutLanes.ts": "fbf34eedbaed1152e469181c8e252c3aa8eed266",
-        "src/audit/cli/foldTransaction.ts": "7f53856c51eccbfbefea1c12bf83b332123b0922",
-        "src/audit/cli/laneSubmissions.ts": "2a3a629cdc6ea3568ff0fc17f39d17a42ec2ed5e",
-        "src/audit/cli/nextStepCommand.ts": "e413abbf33b90a9896df279e283e9a6efa66a596",
-        "src/audit/cli/nextStepHelpers.ts": "9ac9c02fefda4d679f86fec5f934d7ddd6d5dbb6",
-        "src/audit/orchestrator/acquisitionExecutor.ts": "ab7b4c1a05b2717048054ee6e4f459ed419349e8",
-        "src/audit/orchestrator/architectureDiscovery.ts": "8494fb65e453edcf9a58e6633e656bde25790fa4",
-        "src/audit/orchestrator/dependencyMap.ts": "ac926fce100e4288b2c16e230ae40d160b8d15fd",
-        "src/audit/orchestrator/dependencySlices.ts": "d98c8ce47144b6938580339e4ed8232e6ff4e50d",
-        "src/audit/orchestrator/ingestionExecutors.ts": "682fa0c3976016c7f5d7c77f0085ffbefb4aa839",
-        "src/audit/orchestrator/nextStep.ts": "5da948b90d10365e399565b3944d405270df4bea",
-        "src/audit/orchestrator/questionPlanning.ts": "c6e51c139b72dd5c5e1ebff4e7d4fae86ad1bf73",
-        "src/audit/orchestrator/runtimeValidationUpdate.ts": "03eba8f01f21304631c9e9a8bdee77d1d075d3b5",
-        "src/audit/orchestrator/state.ts": "f28c745076dc22ebe3a52804cf7056a0f89e917b",
-        "src/audit/orchestrator/structureExecutors.ts": "e7d72bdb6860313a7f5292f81088b44f3996abda",
-        "src/audit/orchestrator/synthesisExecutors.ts": "f3b054de5fecaf6d084c23b499efa451a874d661",
-        "src/audit/systemic/reviewFileMap.ts": "3c1ed43d2ff754a8a76753c8b5783b6b1d4eb082",
-        "src/remediate/steps/planningGraph.ts": "8b8897dcf88dd6d61f69c4443fb634b35d9c1780",
-        "src/shared/submission/hostResultOutcomes.ts": "68430ea470f6dc9ab43c0fac471cb971104b5a9b",
-        "src/shared/submission/submissionLedger.ts": "e45538d4610f4e35055a8429b5fadbc64fa0ff8f"
-      }
-    },
-    "d9e2661ac6e501dd": {
-      "reviewed_by": "codex-design-check",
-      "attester_class": "agent",
-      "checked": "Checked source-bound questions for workers, critical flows, native routes and package entrypoints, explicit lens selection, docs and delta exclusions, and stable revisions for fixture-backed operations.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "9b73eb6a2360aa639bf08f8ad4075a4ecfdb2472",
-        "ran_at": "2026-11-23T08:29:18.277Z"
-      },
-      "attested_at": "2026-11-23T08:29:47.977Z",
-      "vouches": {
-        "src/audit/orchestrator/intentCheckpointExecutor.ts": "6fe8caa0ff440c505b644a66af4a7441047fe9df",
-        "src/audit/orchestrator/questionPlanning.ts": "041cd15a2e1f9d0c2ac65146b453d6e38d285880"
       }
     },
     "e36223304299f9c6": {
@@ -1120,281 +612,173 @@
         "src/shared/submission/hostResultOutcomes.ts": "ce78d3d5cde17685c404516b3eca877b48381270",
         "src/shared/submission/ingestReport.ts": "f3c921e876dd9fe378784c62b3b24aeec4027059"
       }
-    },
-    "eadba2ff8958aa32": {
-      "reviewed_by": "dot integration, suite_audit_one, asante_verify, adapters_fresh",
-      "attester_class": "agent",
-      "checked": "Reviewed bounded packet isolation, scoped evidence/authority, matching graph inputs, exact combined-wave review before dispatch and replanning, and no state-to-execution dependency cycle. Verified generated registry coverage and a full native Windows suite.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "29d9a5e3c013b72a9e00439233d35749bb80d012",
-        "ran_at": "2026-11-27T08:39:12.148Z"
-      },
-      "attested_at": "2026-11-27T08:39:12.445Z",
-      "vouches": {
-        ".claude/hooks/loop-core-patterns.mjs": "6a1f95ca13237773cab515eba51cffe054da863b",
-        "src/audit/cli/dispatch/hostHandoff.ts": "2fc7a5383fb743afd35288b82a8eb4abc18b4afa",
-        "src/audit/cli/dispatch/questionReviewAcceptance.ts": "462042e48038d08479a38021e30c5dbc808891e8",
-        "src/audit/cli/nextStepCommand.ts": "d482b61b0731b419a1c90c0a18e66597dbd10f7e",
-        "src/audit/cli/questionReviewCycle.ts": "4015f8d175aa3d98bd33d4680e4a80b44d8476a5",
-        "src/audit/cli/questionWorkloadBindings.ts": "2095e0f654d7b25e89f4b8406caf4ebbe316bed2",
-        "src/audit/orchestrator/projectRuleEvidence.ts": "718db22ba5258c3e160a8b2d636d6bdef91318da",
-        "src/audit/orchestrator/questionEvidence.ts": "03a9992625029479cf28aefedf0b7d27d92b6ddb",
-        "src/audit/orchestrator/questionPlanning.ts": "c3b5c7c970cbe258473efaf208ce0e7d374cb383",
-        "src/remediate/steps/contractPipeline.ts": "71a138e2fe8f2dc04a35fc10c3e05b1a01d38993",
-        "src/remediate/steps/contractPipelinePrompts.ts": "f828f53975c6c862a76962d6eed86c44cc195464",
-        "src/remediate/steps/dispatch/hostHandoff.ts": "8f7d39b1f95893ef3c7c2345c05005b9b5303168",
-        "src/remediate/steps/nextStep.ts": "beeaadec6291eaeba065706e2d64860d8156d714",
-        "src/remediate/steps/planningGraph.ts": "7169075398f30fb5d768dd60b8668ebb1c4e6ef8",
-        "src/remediate/steps/waveSimplification.ts": "bf4f5a984bc364b420fc783c3ba7db60d2f6acc6",
-        "src/shared/loopCorePaths.ts": "0d51fe5fbea3a30f0a781b772b486badba5f701a"
-      }
-    },
-    "eb60cd3c1af114d2": {
-      "reviewed_by": "self05724_outside,self05724_q03",
-      "attester_class": "agent",
-      "checked": "Independent source checks of confirmation binding and frozen source anchors, actual custom ordinary planning/admission/report on the CLI, accepted conceptual adjudication and prompt binding, exact downstream canonical links and generated mirror. Fully integrated source builds, lints and passes all 117 contract tests.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "e1721dab0e5f34cae3b7e773f27246131723dfa8",
-        "ran_at": "2026-11-29T02:32:47.693Z"
-      },
-      "attested_at": "2026-11-29T02:33:14.611Z",
-      "vouches": {
-        "src/audit/cli/conceptualDispatch.ts": "876be6d6228f124704045c19cc19ab7cb6cc2a3b",
-        "src/audit/cli/confirmIntentStep.ts": "f00f5a20de4bc677d586ffe1774777c41e2d5f38",
-        "src/audit/cli/nextStepHelpers.ts": "d0176f580db3fc4a281319ab31560d0495ee57ab",
-        "src/audit/orchestrator/dependencyMap.ts": "d9a06bf35871db67f13387e0f5f108ecc0287e74",
-        "src/audit/orchestrator/executorRunners.ts": "51c1e3e968ab1f2cd4896c24cb4b6cb7978f13a6",
-        "src/audit/orchestrator/intentCheckpointGate.ts": "900917c901361c4a097cbf3b8c19d1d442bb6f66",
-        "src/audit/orchestrator/questionPlanExecutor.ts": "09aa5a28ae8caeea8d290a1060ecffae05b70bc8",
-        "src/audit/orchestrator/questionPlanning.ts": "d4c396123526da57a2f0a541ed463d4471182728",
-        "src/audit/orchestrator/synthesisExecutors.ts": "297d7827607253369d5bbf4b362b3d9b399cc7ca"
-      }
-    },
-    "f20b857654eebefb": {
-      "reviewed_by": "claude-opus-5-5 session 48f746a3 (orchestrator) + four simplify reviewer subagents (reuse, simplification, efficiency, altitude)",
-      "attester_class": "agent",
-      "checked": "Behavior-neutral simplify of P04: each applied finding verified against source before the edit; byte-stability of prompt text, packet bytes and persisted arrays checked (byte-changing refactors skipped); merge_edge_kind_counts proven constant {} since one packet is one coherence component; SENSITIVE_LENSES kept a string set for custom lenses; tsc, verify:checks, staged commit legs and the full suite green on the staged tree (8555 pass, 0 fail).",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "a8da8ef9f5d0d679a22728ae820ff39410f215ac",
-        "ran_at": "2026-11-18T02:21:59.923Z"
-      },
-      "attested_at": "2026-11-18T02:22:07.147Z",
-      "vouches": {
-        "src/audit/orchestrator/architectureDiscovery.ts": "0c38f5acec1783eac412a378384f88c1166db663",
-        "src/audit/orchestrator/auditTaskUtils.ts": "991c9ca0bb5ea115e513822bb232ce41d9ea2ac6",
-        "src/audit/orchestrator/autoFixExecutor.ts": "72b61e654274f3dc85e04535d8a971b802dabdcb",
-        "src/audit/orchestrator/charterClarificationExecutor.ts": "838af26fafb3f79f1b22be1dc9c568929d4bb803",
-        "src/audit/orchestrator/charterComparisonExecutor.ts": "a448eb0b532074e467ebaf83461662ff53cd9080",
-        "src/audit/orchestrator/charterExtractionExecutor.ts": "ccc01f56984c6c8bbeb78ac99bbc76223b8ad834",
-        "src/audit/orchestrator/charterFidelityPacket.ts": "4c5996c9e78f8f6a42b3b12813ad97f2c77f78df",
-        "src/audit/orchestrator/charterPacketArchive.ts": "667a4d6639abd4ca71bc5c02a66ab354d422b409",
-        "src/audit/orchestrator/charterPackets.ts": "5f0501474da3e2cd9f030a33230a92378bc6494a",
-        "src/audit/orchestrator/dependencySlices.ts": "141296c250297ca3621ce0cf75c4241fd5658983",
-        "src/audit/orchestrator/designReviewProjection.ts": "a3c99354e9acf6ed8c6aab7eb142e81be52799ea",
-        "src/audit/orchestrator/designReviewPrompt.ts": "1cc995c5dff806f4ee5ece59ea7cd3e76eaf2ebb",
-        "src/audit/orchestrator/designReviewSnapshot.ts": "895ea881d9755589259bee33df0a99cccc7e01d3",
-        "src/audit/orchestrator/designReviewTask.ts": "3953c9c54f7f9b03e6541e1e505133a705d296a2",
-        "src/audit/orchestrator/flowPlanning.ts": "8f7eae9056d4728bfb617fad882a4ba45465729e",
-        "src/audit/orchestrator/graphEnrichmentExecutor.ts": "f4ee831a2ccc7496db6c6d4ce90ac5677f024bb9",
-        "src/audit/orchestrator/intentCheckpointExecutor.ts": "4402cb3dccd57d2d85f3410281b92eed360e31cf",
-        "src/audit/orchestrator/intentCheckpointGate.ts": "9415e4a6c794537867c39dde7d4c64d6b4f023af",
-        "src/audit/orchestrator/intentEquivalenceExecutor.ts": "4d94e291580761ba0034f1380136d9165e7b7e50",
-        "src/audit/orchestrator/lineCounts.ts": "ead7eed58aea985b951789a4fc55b868a49e38d0",
-        "src/audit/orchestrator/reviewPacketGraphContext.ts": "e7f5652d944b1ada266b778332f84e591d2bb066",
-        "src/audit/orchestrator/reviewPacketGraphEdges.ts": "414ed44c3ee35b2eb9e5ba7d032f8887d47b2d2f",
-        "src/audit/orchestrator/reviewPacketMetrics.ts": "493762a2c13b2733d3e66ac8c27217696de95236",
-        "src/audit/orchestrator/reviewPacketShared.ts": "576e6d18939c74241106cdd1a6d6fbbdb15d0141",
-        "src/audit/orchestrator/reviewPacketSizing.ts": "4f83913244419b955bd45e559f978f8843072b30",
-        "src/audit/orchestrator/reviewPackets.ts": "0c5a27b95b120be55e38682f5d4183873f9d5b62",
-        "src/audit/orchestrator/runtimeValidation.ts": "2eb868ebb61250cf00c79ac389205d6ae160f03f",
-        "src/audit/orchestrator/scope.ts": "7e6bb6f75a8f98548df67f7de07a3bd4a00c90fd",
-        "src/audit/orchestrator/selectiveDeepening/conflict.ts": "40bc34247015323126d6177acb2633af06a8c45e",
-        "src/audit/orchestrator/selectiveDeepening/findingFollowup.ts": "eec26379eca7c47d92c1cf18a722a8035963682f",
-        "src/audit/orchestrator/selectiveDeepening/highRiskClean.ts": "355e3300680c9d5708a25748a8ea2555c9109448",
-        "src/audit/orchestrator/selectiveDeepening/index.ts": "5708f8fb3ba7e685a4f664ecd65f6a8562ad95f8",
-        "src/audit/orchestrator/selectiveDeepening/lensVerification.ts": "7f45a5035e7a96de8213e3d4f84a944fdc8ce4a4",
-        "src/audit/orchestrator/selectiveDeepening/runtimeValidation.ts": "0f207db808ea95e107e6a197f2544d8d46bc80eb",
-        "src/audit/orchestrator/selectiveDeepening/shared.ts": "02513fd3b691cf0a68bbb0f1a207a7fdbd701739",
-        "src/audit/orchestrator/selectiveDeepening/stewardFollowup.ts": "ba644465b84ea6182414b5d6994c876d860a685b",
-        "src/audit/orchestrator/structureExecutors.ts": "5dc0a0e672d564a155a86ee8540620f51c3ebbfb",
-        "src/audit/orchestrator/taskAffinityGraph.ts": "259eb5c8a84f8a4e368278168aa5ab21ac4cdda6"
-      }
     }
   },
   "entries": {
     ".claude/hooks/loop-core-patterns.mjs": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "scripts/check-loop-core-attestations.mjs": {
-      "review": "4318b8e7432c3e06"
+      "review": "7e9b29f72a302bab"
     },
     "scripts/shared/loopCoreAttestationLedger.mjs": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/charterClarificationPrompt.ts": {
-      "review": "d261aef2988bbeb5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/charterExtractionPrompt.ts": {
-      "review": "380a3e547fdf760b"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/charterFidelityPrompt.ts": {
-      "review": "380a3e547fdf760b"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/conceptualDispatch.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/confirmIntentStep.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/dispatch/hostHandoff.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/dispatch/questionReviewAcceptance.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/fanoutLanes.ts": {
-      "review": "27cc336426b3691b"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/foldTransaction.ts": {
-      "review": "25937b59112c3661"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/laneSubmissions.ts": {
-      "review": "004f203675a609b6"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/laneValidators.ts": {
-      "review": "004f203675a609b6"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/legacyQuestionPartial.ts": {
       "review": "424116d43b8150b5"
     },
     "src/audit/cli/nextStepCommand.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/nextStepHelpers.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/prompts.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/purposeAuditStep.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/questionReviewCycle.ts": {
-      "review": "a712756e4b77a26a"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/questionWorkloadBindings.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/submitCommand.ts": {
-      "review": "a712756e4b77a26a"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/submitGateResult.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/io/purposePartialPublication.ts": {
       "review": "424116d43b8150b5"
     },
     "src/audit/io/rollover.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/io/runSnapshot.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/acquisitionExecutor.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/advance.ts": {
-      "review": "74f5fdb4c95e9366"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/advanceTypes.ts": {
-      "review": "ada1fcbe3ebf166f"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/analyzerCalibration.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/analyzerSelection.ts": {
-      "review": "25937b59112c3661"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/artifactMetadata.ts": {
-      "review": "e36223304299f9c6"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/auditTaskUtils.ts": {
-      "review": "aca87556da5ba611"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/autoFixExecutor.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/charterClarificationExecutor.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/charterComparisonExecutor.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/charterExtractionExecutor.ts": {
-      "review": "f20b857654eebefb"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/charterFidelityExecutor.ts": {
-      "baseline": "7b79934e86baf378"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/charterFidelityPacket.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/charterPacketArchive.ts": {
-      "review": "e36223304299f9c6"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/charterPackets.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/configDeploymentSources.ts": {
-      "review": "a6bf59c41c6e9e97"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/criticalFlowFallbackExecutor.ts": {
       "baseline": "7b79934e86baf378"
     },
     "src/audit/orchestrator/dependencyMap.ts": {
-      "review": "eb60cd3c1af114d2"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/dependencySlices.ts": {
-      "review": "d9632808536dd1ea"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/designReviewProjection.ts": {
-      "review": "aca87556da5ba611"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/designReviewPrompt.ts": {
-      "review": "a7f8d71a863163e9"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/designReviewSnapshot.ts": {
-      "review": "3ac795cb6300b0c0"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/designReviewTask.ts": {
-      "review": "f20b857654eebefb"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/edgeReasoning.ts": {
       "review": "74f5fdb4c95e9366"
     },
     "src/audit/orchestrator/executorResult.ts": {
-      "review": "ada1fcbe3ebf166f"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/executorRunners.ts": {
-      "review": "eb60cd3c1af114d2"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/executors.ts": {
-      "review": "ada1fcbe3ebf166f"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/fileIntegrity.ts": {
-      "review": "42e42270e8c264c9"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/fullFileReview.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/gitHistoryBaseline.ts": {
       "baseline": "7b79934e86baf378"
@@ -1403,169 +787,169 @@
       "baseline": "7b79934e86baf378"
     },
     "src/audit/orchestrator/graphEnrichmentExecutor.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/hostInputPause.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/ingestionExecutors.ts": {
-      "review": "3c4bf4c06b84ddc0"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/intakeExecutors.ts": {
-      "review": "ada1fcbe3ebf166f"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/intentCheckpointExecutor.ts": {
-      "review": "d9e2661ac6e501dd"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/intentCheckpointGate.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/intentEquivalenceExecutor.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/intentInterpreter.ts": {
-      "review": "aca87556da5ba611"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/intentScopeDisposition.ts": {
-      "review": "cfe244114db006a2"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/lensSelection.ts": {
-      "review": "e36223304299f9c6"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/localCommands.ts": {
       "review": "a712756e4b77a26a"
     },
     "src/audit/orchestrator/nextStep.ts": {
-      "review": "125df8465e603407"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/obligationDerive.ts": {
       "review": "585db4eb811349ff"
     },
     "src/audit/orchestrator/obligationPolicy.ts": {
-      "review": "27cc336426b3691b"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/projectRuleEvidence.ts": {
-      "review": "eadba2ff8958aa32"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/purposeChallengePolicy.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/purposeCoverage.ts": {
-      "review": "4307b59309f25f89"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/purposeFlowCoverage.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/purposeFollowup.ts": {
-      "review": "93218ce467680946"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/purposePlanning.ts": {
-      "review": "27cc336426b3691b"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/purposeReport.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/purposeResidualCoverage.ts": {
       "review": "424116d43b8150b5"
     },
     "src/audit/orchestrator/purposeRoleGuidance.ts": {
-      "review": "27cc336426b3691b"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/purposeSynthesis.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/purposeSynthesisIndex.ts": {
-      "review": "27cc336426b3691b"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/questionEvidence.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/questionPlanExecutor.ts": {
-      "review": "eb60cd3c1af114d2"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/questionPlanning.ts": {
-      "review": "0f765d698034ae8f"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/requeueUtils.ts": {
       "review": "aca87556da5ba611"
     },
     "src/audit/orchestrator/resultBaseline.ts": {
-      "review": "aca87556da5ba611"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/reviewLensPlaybooks.ts": {
-      "review": "e36223304299f9c6"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/reviewPacketGraphEdges.ts": {
-      "review": "aca87556da5ba611"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/reviewSourceScope.ts": {
       "review": "a712756e4b77a26a"
     },
     "src/audit/orchestrator/scope.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/scopeIndexBaseline.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/staleness.ts": {
-      "review": "58a44ca3a3caea9d"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/state.ts": {
-      "review": "4307b59309f25f89"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/structureExecutors.ts": {
-      "review": "d9632808536dd1ea"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/syntaxResolutionExecutor.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/synthesisExecutors.ts": {
-      "review": "eb60cd3c1af114d2"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/systemicChallengeExecutor.ts": {
-      "review": "050814608af33f5d"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/taskAffinityGraph.ts": {
-      "review": "aca87556da5ba611"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/testSuiteSubjects.ts": {
       "review": "3ac795cb6300b0c0"
     },
     "src/audit/orchestrator/unitBuilder.ts": {
-      "review": "677face55f9a5a77"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/reporting/criticalFlowFallbackPrompt.ts": {
-      "review": "491762bb82302829"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/reporting/synthesisNarrativePrompt.ts": {
-      "review": "0f765d698034ae8f"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/systemic/aggregateMetricsDigest.ts": {
       "review": "e36223304299f9c6"
     },
     "src/audit/systemic/reviewFileMap.ts": {
-      "review": "d9632808536dd1ea"
+      "review": "7e9b29f72a302bab"
     },
     "src/audit/systemic/secondOrderAdversaryPrompt.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/contractPipeline/runtimePlanAuthority.ts": {
-      "review": "0f765d698034ae8f"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/droppedFindingsRecord.ts": {
-      "review": "74f5fdb4c95e9366"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/intent/intentPersistence.ts": {
-      "review": "a712756e4b77a26a"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/review/filterDispositions.ts": {
-      "baseline": "7b79934e86baf378"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/review/reviewDecision.ts": {
-      "review": "3c4bf4c06b84ddc0"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/review/reviewGate.ts": {
-      "review": "74f5fdb4c95e9366"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/review/reviewNecessity.ts": {
       "baseline": "7b79934e86baf378"
@@ -1574,58 +958,58 @@
       "review": "41a055b0e3222d8a"
     },
     "src/remediate/state/runIdentity.ts": {
-      "baseline": "7b79934e86baf378"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/contractPipeline.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/contractPipelinePrompts.ts": {
-      "review": "0f765d698034ae8f"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/dispatch/contractConformanceReview.ts": {
-      "review": "25937b59112c3661"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/dispatch/hostContracts.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/dispatch/hostCorroboration.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/dispatch/hostHandoff.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/dispatch/requiredTests.ts": {
-      "review": "6f07c78126b62f66"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/frictionCloseout.ts": {
-      "review": "05f8b80e6a4a4b67"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/intakeResolver.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/nextStep.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/planningGraph.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/prompts.ts": {
-      "review": "3c4bf4c06b84ddc0"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/recoverIngest.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/waveSimplification.ts": {
-      "review": "6f07c78126b62f66"
+      "review": "7e9b29f72a302bab"
     },
     "src/shared/engine/obligationEngine.ts": {
       "review": "c2fa0250dd9f5ee5"
     },
     "src/shared/loopCorePaths.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/shared/observability/rootLogObservations.ts": {
-      "review": "d46e8dfc8b0eeb7e"
+      "review": "7e9b29f72a302bab"
     },
     "src/shared/steps/stepEmissionScaffold.ts": {
       "baseline": "7b79934e86baf378"
@@ -1634,34 +1018,34 @@
       "baseline": "7b79934e86baf378"
     },
     "src/shared/submission/handRecovery.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/shared/submission/hostHandoffCore.ts": {
-      "review": "aca87556da5ba611"
+      "review": "7e9b29f72a302bab"
     },
     "src/shared/submission/hostResultOutcomes.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/shared/submission/ingestReport.ts": {
-      "review": "e36223304299f9c6"
+      "review": "7e9b29f72a302bab"
     },
     "src/shared/submission/ingestionChecks.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/shared/submission/submissionClassifier.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/shared/submission/submissionIdentity.ts": {
-      "review": "0c6c1b84455cdb39"
+      "review": "7e9b29f72a302bab"
     },
     "src/shared/submission/submissionLedger.ts": {
-      "review": "424116d43b8150b5"
+      "review": "7e9b29f72a302bab"
     },
     "src/shared/submission/submissionScan.ts": {
-      "review": "609e6810324dfd7a"
+      "review": "7e9b29f72a302bab"
     },
     "src/shared/submission/workerPromptBinding.ts": {
-      "review": "a712756e4b77a26a"
+      "review": "7e9b29f72a302bab"
     }
   }
 }

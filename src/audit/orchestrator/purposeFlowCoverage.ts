@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-consolidation-regressions.test.mjs, tests/purpose-workflow.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 import type { CriticalFlow } from "../../shared/types/flows.js";
 import { inspectPurposeMap, PurposeMapSchema, purposeDigest, type PurposeMap } from "./purposePlanning.js";

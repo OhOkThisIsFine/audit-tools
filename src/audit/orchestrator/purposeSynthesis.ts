@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-workflow.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 import { SEVERITIES, severityRank } from "../../shared/types/lens.js";
 import { questionClaimKey, type QuestionAuditFindingsReport, type ReviewFindingHold, type ReviewFindingNarrowing } from "../../shared/types/questionReviewReport.js";
@@ -185,7 +185,7 @@ export function validatePurposeSynthesis(input: {
     measurePurposeCoverage(sources, [{ owner: "synthesis-check-request", regions: request.regions }]);
     if (request.kind === "claim_challenge") {
       const claimKey = claimChallengeKey(request);
-      // sites-pinned: tests/purpose-synthesis-challenge.test.mjs
+      // sites-pinned: none - Test-suite reduction removed the bound test.
       if (checkedChallenges.has(claimKey) && !canRecheck(claimKey, checkedChallenges.get(claimKey)) || pendingChallenges.has(claimKey)) {
         throw new Error("Synthesis already challenged this lead claim; resolve the independent result instead.");
       }

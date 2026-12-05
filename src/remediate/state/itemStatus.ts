@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/item-status.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The single authority for the `RemediationItem` status lifecycle.
  *

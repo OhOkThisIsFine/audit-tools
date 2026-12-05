@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/hook-session-gates.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // A question is about to reach the owner — surface the project philosophy FIRST.
 //
 // Most questions the owner gets asked are already answered by a standing

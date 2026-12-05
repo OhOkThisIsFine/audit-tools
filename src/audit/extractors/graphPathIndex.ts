@@ -1,4 +1,4 @@
-// sites-pinned: tests/graph-source-coverage.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { posix } from "node:path";
 import { isJsonSchemaPath, normalizeGraphPath } from "./graphPathUtils.js";
 

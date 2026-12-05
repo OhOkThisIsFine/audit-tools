@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/postinstall-mcp-registration.test.ts, tests/audit/postinstall-contract.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The audit-code host-install entry.
 //
 // What this file owns: the AUDIT-CODE HALF OF THE PLAN — the OpenCode permission

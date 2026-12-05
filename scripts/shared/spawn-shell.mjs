@@ -1,4 +1,4 @@
-// sites-pinned: tests/linked-prefix-and-retirement.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The win32 spawn shim — ONE home for every script that spawns a package-manager
 // shim or a `.bin` wrapper.
 //

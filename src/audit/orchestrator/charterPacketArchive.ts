@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-packet-retention.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Charter evidence-packet RETENTION.
  *

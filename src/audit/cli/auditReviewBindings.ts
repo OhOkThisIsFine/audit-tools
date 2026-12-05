@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/review-submission.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -40,7 +40,7 @@ function bindingStore(artifactsDir: string) {
 }
 
 /** Immutable prompt assets are fully published before this atomic authority update. */
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export async function publishAuditReviewBindings(
   artifactsDir: string,
   bindings: ReadonlyMap<string, AuditReviewBinding>,

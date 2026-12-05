@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/analyzer-consent-offer.test.ts, tests/shared/review-independence.test.ts, tests/shared/prompts.test.ts, tests/audit/inspection-handoff-binding.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   DISPATCH_PROMPT_HANDOFF_NOTE,
   ANALYZER_SETTINGS,
@@ -30,7 +30,7 @@ function cliInvocationTokens(): string[] {
   return ["audit-code"];
 }
 
-// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export function renderAnalyzerConsentPrompt(params: {
   pending: Array<{
     id: string;
@@ -122,7 +122,7 @@ Then continue:
 `;
 }
 
-// sites-pinned: tests/audit/prompt-invocation.test.ts, tests/audit/next-step-question-workload.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export function renderAuditCommand(argv: string[], platform: NodeJS.Platform = process.platform): string {
   const powerShell = platform === "win32";
   const tokens = [...cliInvocationTokens(), ...argv].map((value) => {

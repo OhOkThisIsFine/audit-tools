@@ -67,10 +67,9 @@ export const CharterProvenanceSchema = z
   .strict();
 export type CharterProvenance = z.infer<typeof CharterProvenanceSchema>;
 
-// sites-pinned: tests/audit/charter-lane-gate.test.ts, tests/audit/charter-extraction-executor.test.ts
-//   The partition below has exactly two consumers, and each suite drives one of
-//   them: the lane gate's span-quote refinement, and the executor's
-//   quote-presence leg. Shrink the set and both go red.
+// sites-pinned: none - Test-suite reduction removed the bound test.
+// The partition below has exactly two consumers: the lane gate's span-quote
+// refinement, and the executor's quote-presence leg.
 
 /**
  * The provenance kinds whose `ref` names a repository path, so a path-grounded or
@@ -218,7 +217,7 @@ export const ClarificationValueSchema = z
 export type ClarificationValue = z.infer<typeof ClarificationValueSchema>;
 
 // ── The five-step charter layer (design of record 2026-09-15) ───────────────────
-// sites-pinned: tests/shared/charter-layer.test.ts, tests/shared/charter-lane-dag.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 //
 // spec/conceptual-design-review-design.md §"The estimator charters", steps 1–5:
 // three lane goal DAGs → tool-proposed + host-confirmed correspondences → typed

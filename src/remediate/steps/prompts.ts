@@ -1,5 +1,5 @@
 import { backtickList } from "../../shared/reporting/markdown.js";
-// sites-pinned: tests/autonomous-review.test.mjs, tests/remediate-resume-choice.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type {
   ClarificationRequest,
   RemediationItemState,

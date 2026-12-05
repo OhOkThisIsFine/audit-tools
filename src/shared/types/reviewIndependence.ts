@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/review-independence.test.ts, tests/audit/review-submission.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 
 /** Host-neutral context requirement; never a provider, model, or capability roster. */

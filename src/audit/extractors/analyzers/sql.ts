@@ -1,4 +1,4 @@
-// sites-pinned: tests/sql-relationships.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { resolveWithinRoot, type GraphEdge } from "audit-tools/shared";
 import { isSqlSourcePath } from "../fileInventory.js";
 import { graphEdge, normalizeGraphPath } from "../graphPathUtils.js";

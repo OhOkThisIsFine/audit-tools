@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/lead-lineage.test.ts, tests/audit/graph-signal-metrics.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { Finding, UnitManifest } from "../types.js";
 import type { GraphBundle, CriticalFlowManifest, RiskRegister } from "audit-tools/shared";
 import { compareCodeUnits } from "audit-tools/shared";

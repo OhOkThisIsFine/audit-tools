@@ -33,7 +33,7 @@ const DOC_EXTENSION = /\.(md|markdown|adoc|rst|txt)$/i;
  * segment (baseline JSON included). Those state no intent, and admitting them
  * filled a dogfood stated packet with fixture data.
  */
-// sites-pinned: tests/audit/charter-packets.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export function isDocIntentFile(path: string, status: string): boolean {
   if (status === "excluded" || status === "binary") return false;
   return DOC_EXTENSION.test(toPosixPath(path));
@@ -70,7 +70,7 @@ function partitionGroups(partition: Partition): string[][] {
 export async function buildStructureDecomposition(
   params: BuildStructureDecompositionParams,
 ): Promise<StructureDecomposition> {
-  // sites-pinned: tests/audit/structure-decomposition.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   // In-scope code universe = disposition-included files; doc files (prose
   // intent) are the `isDocIntentFile` set — prose by extension, whatever the
   // status, so a doc_only fixture or log never names files into a doc group.

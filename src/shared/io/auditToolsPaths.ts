@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/audit-tools-path-guard.test.ts, tests/remediate/host-handoff.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { dirname, join, resolve, sep } from "node:path";
 
 /**

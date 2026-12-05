@@ -1,4 +1,4 @@
-// sites-pinned: tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { ConformanceReviewIssueCode, RemediationHostResult, RemediationHostDecision, RemediationHostWorkItem } from "./hostContracts.js";
 import { readSubmissionDocument } from "../../../shared/submission/submissionClassifier.js";
 import { join, resolve } from "node:path";

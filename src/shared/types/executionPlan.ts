@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/contractPipeline-types.test.ts, tests/shared/shared-core-invariants.test.ts, tests/remediate/executable-plan-identity.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 
 const text = z.string().trim().min(1);

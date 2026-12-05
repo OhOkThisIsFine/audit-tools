@@ -1,4 +1,4 @@
-// sites-pinned: tests/checked-in-artifacts.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Modules reachable ONLY through loop-core that are deliberately NOT in
 // `LOOP_CORE_PATTERNS`, each with a CHECKED claim and a reason.
 //

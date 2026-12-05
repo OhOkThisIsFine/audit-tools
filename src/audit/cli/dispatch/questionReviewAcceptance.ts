@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/question-review-acceptance.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { compareCodeUnits, pathMatchesPrefix, stableStringify } from "audit-tools/shared";
 import { fileInspectionPartId, FILE_INSPECTION_PREFIX } from "../../orchestrator/fullFileReview.js";
 import { isProjectRulePath } from "../../orchestrator/projectRuleEvidence.js";

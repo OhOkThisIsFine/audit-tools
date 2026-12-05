@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-consolidation-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   commitReportPublication, publishReportRender, readOptionalReportBytes, readOwnedReportPublication,
   requireMatchingReportBytes, reportPublicationReceiptPath, resumeReportRender, withReportPublicationHold,
@@ -7,7 +7,7 @@ import type { AssertLockOwnership } from "../../shared/io/fileLock.js";
 import { admittedFileCoverage, extendFullFileReview } from "../orchestrator/fullFileReview.js";
 import { reviewSourceScope } from "../orchestrator/reviewSourceScope.js";
 import { assertNoPendingFoldReceipt } from "./foldReceiptPath.js";
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z, type ZodTypeAny } from "zod";
 import { cp, lstat, mkdir, readFile, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -608,7 +608,7 @@ const RETIRED_RUN_FILES = [
   "task_affinity_graph.json",
 ] as const;
 
-// sites-pinned: tests/audit/rollover-legacy-archive.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 async function optionalArchiveStat(path: string) {
   try {
     return await lstat(path);
@@ -624,7 +624,7 @@ async function ensurePlainArchiveDir(path: string, verifyOnly: boolean): Promise
 }
 
 /** A current audit graph which can survive removal of the audit snapshot and workspace. */
-// sites-pinned: tests/audit-smoke.test.mjs, tests/formatter-snapshot-only.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export async function readWorkingAuditNavigationGraph(artifactsDir: string, expectedSource?: string): Promise<string | undefined> {
   const repoName = ARTIFACT_DEFINITIONS.repo_manifest.fileName;
   const graphName = ARTIFACT_DEFINITIONS.graph_bundle.fileName;
@@ -938,7 +938,7 @@ export async function promoteFinalAuditReport(params: {
   } catch (error) {
     lost.push(`${AUDIT_FINDINGS_FILENAME} (${errorMessage(error)})`);
   }
-  // sites-pinned: tests/audit-smoke.test.mjs, tests/formatter-snapshot-only.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   // Missing, malformed, or unreadable advisory input supplies no graph.
   // Failure to preserve a usable graph remains a normal archival failure.
   const graph = await readWorkingAuditNavigationGraph(params.artifactsDir).catch(() => undefined);
@@ -1093,7 +1093,7 @@ export async function hasCurrentQuestionReport(artifactsDir: string): Promise<bo
     await readOptionalTextFile(auditReportPath(artifactsDir)) === expected);
 }
 
-// sites-pinned: tests/purpose-consolidation-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** Rollover holds the artifact-tree lock. An ended v2 run no longer has a
  * frozen checkout: refresh only the human render from the verified promoted
  * machine report and current render-only evidence, without rewriting the

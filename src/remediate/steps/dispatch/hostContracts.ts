@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediation-entrypoints-regression.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { SUBMISSION_ISSUE_CODES, WORKLOAD_ISSUE_CODES, type LaneDemand, type SubmissionIssue, type WorkItemOutcome } from "audit-tools/shared";
 import { REMEDIATION_STATE_CONTRACT_VERSION, type RemediationState } from "../../state/store.js";
 import type { RemediationPlan, RemediationItemState, RemediationHostHandoffRecord, ConformanceReviewBinding } from "../../state/types.js";

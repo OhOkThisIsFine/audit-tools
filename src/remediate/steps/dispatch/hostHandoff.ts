@@ -14,10 +14,7 @@ import type { ExecutionUnit, ExecutionRequirement } from "../../../shared/types/
 import { executionPlanReferenceIssues } from "../../../shared/types/executionPlan.js";
 import { executionPlanContextIssues } from "../../contractPipeline/executionPlan.js";
 import { acceptedExecutionContext, assertApprovedRuntimePlan as assertCurrentPlanAuthority, RemediationPlanAuthorityError } from "../../contractPipeline/runtimePlanAuthority.js";
-// sites-pinned: tests/remediation-entrypoints-regression.test.mjs
-//   host-handoff-corroboration-required-test-runner: the bounded required-test failure message.
-//   host-handoff: the "landing gates" block fails when the close-owns-the-gates prompt line
-//   or the id-glossary write scope is reverted.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { mkdir } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 

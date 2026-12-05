@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/graph-manifest-toml.test.ts, tests/audit/graph-manifest-edges.test.ts, tests/shared/repoConventions.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { parse as parseToml } from "smol-toml";
 import { isRecord } from "../validation/basic.js";
 

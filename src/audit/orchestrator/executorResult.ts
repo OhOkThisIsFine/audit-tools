@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/observability-signals.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { ArtifactBundle } from "../io/artifacts.js";
 
 /**

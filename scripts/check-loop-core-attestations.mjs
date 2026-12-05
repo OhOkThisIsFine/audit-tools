@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/loop-core-attestation-ledger.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Gate: every loop-core path in the tree carries the content its tracked
 // attestation-ledger entry vouches for.
 //

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/extractors-remediation.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { AuditUnit, Lens, RepoManifest, UnitManifest } from "../types.js";
 import type { FileDisposition } from "audit-tools/shared";
 import { compareCodeUnits } from "audit-tools/shared";

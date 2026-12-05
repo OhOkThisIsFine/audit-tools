@@ -285,7 +285,7 @@ function main() {
   process.exitCode = 1;
 }
 
-// sites-pinned: tests/shared/script-entry-regressions.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 if (isScriptEntry(import.meta.url, process.argv)) {
   main();
 }

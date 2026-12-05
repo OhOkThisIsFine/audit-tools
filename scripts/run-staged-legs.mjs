@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/run-staged-legs.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Run the commit gate's derived legs for the STAGED set, without committing.
 //
 //   npm run staged:legs        # exit 1 when a leg judged the staged tree red

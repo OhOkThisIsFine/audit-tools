@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-clarification.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Phase D — D2: PARTITION verified charter differences into n-ary questions.
 //
 // The charter layer produces routed, fidelity-stamped difference records. The

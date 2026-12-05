@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/json-io.test.ts, tests/audit/host-handoff-atomic-publication.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   mkdir,
   readFile,

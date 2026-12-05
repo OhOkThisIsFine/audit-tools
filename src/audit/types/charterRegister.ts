@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-extraction-executor.test.ts, tests/audit/charter-comparison-executor.test.ts, tests/audit/charter-fidelity-executor.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { Finding } from "../types.js";
 import type {
   CharterPacketCoverage,

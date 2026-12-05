@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/intent-constraint-clauses.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";

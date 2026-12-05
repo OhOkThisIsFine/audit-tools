@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/publish-source-contract.test.ts, tests/audit/publish-registry-readback.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isScriptEntry } from "./primitives.mjs";

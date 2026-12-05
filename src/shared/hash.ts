@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/fs-intake.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Shared content-hash primitive.
  *

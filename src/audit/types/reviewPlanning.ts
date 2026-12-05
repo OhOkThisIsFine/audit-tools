@@ -14,7 +14,7 @@ export const ReviewPacketQualitySchema = z.object({
   unexplained_file_count: z.number(),
 });
 
-// sites-pinned: tests/audit/review-packets.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export const WeaklyExplainedPacketSampleSchema = z.object({
   packet_id: z.string(),
   primary_gap: PrimaryGapSchema,
@@ -31,7 +31,7 @@ export const WeaklyExplainedPacketSampleSchema = z.object({
  * and referenced.
  */
 export const PacketQualitySchema = z.object({
-  // sites-pinned: tests/audit/review-packets.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   average_cohesion_score: z.number().min(0).max(1),
   boundary_crossing_count: z.number(),
   /** Present only on historical metrics. */

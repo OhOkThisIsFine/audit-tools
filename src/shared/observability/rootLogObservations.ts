@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/root-log-observations.test.ts, tests/remediate/host-handoff.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { opendir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";

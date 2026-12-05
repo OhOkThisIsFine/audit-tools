@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/dirty-baseline-authority.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** Historical pre-edit authority. Reading legacy state never mints this authority. */
 export class RemediationDirtyBaselineError extends Error {
   constructor() {

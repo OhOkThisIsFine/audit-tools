@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/guidance-bootstrap.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 

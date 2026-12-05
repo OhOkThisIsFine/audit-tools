@@ -1,13 +1,13 @@
-// sites-pinned: tests/remediate/clarification-round-contract.test.ts, tests/remediate/phase-triage.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { WaveSimplificationSchema, type WaveSimplification } from "./types.js";
 import { DecisionApplicationReceiptSchema, reconcileDecisionCleanup, type DecisionApplicationReceipt } from "./decisionConsumption.js";
-// sites-pinned: tests/remediate/clarification-round-contract.test.ts, tests/remediate/artifacts-validation.test.ts, tests/remediate/store.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 import { executionPlanReferenceIssues } from "../../shared/types/executionPlan.js";
 import { ITEM_STATUSES, isTerminalStatus } from "./itemStatus.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-// sites-pinned: tests/functional-regressions.test.mjs, tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   type AssertLockOwnership,
   FileLockOwnershipLostError,
@@ -440,7 +440,7 @@ export class StateStore {
     });
   }
 
-  // sites-pinned: tests/functional-regressions.test.mjs, tests/plan-authority.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   /** Caller MUST hold phase.lock, including automatic plan-only boundaries. */
   async setOperatorLifecycleUnderPhaseLock(
     assertPhaseOwnership: AssertLockOwnership,

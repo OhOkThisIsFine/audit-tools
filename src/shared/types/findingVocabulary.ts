@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/lens-selection.test.ts, tests/shared/review-question-contract.test.ts, tests/audit/worker-schema-generation.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 
 /** Canonical finding severity vocabulary (most-severe-first). */

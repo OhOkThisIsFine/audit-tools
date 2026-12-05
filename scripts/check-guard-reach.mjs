@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/release-qualification-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 //
 // Guard-reach reconciliation gate (nightly determination ec64d159).
 //

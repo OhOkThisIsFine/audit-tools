@@ -21,7 +21,7 @@ import { EXTERNAL_ANALYZER_CANDIDATES } from "audit-tools/shared";
  * graph-enrichment executor. Single-sourcing them here keeps the drain loop and
  * the primary fold from drifting on WHERE the pipeline pauses for the operator.
  */
-// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export interface HostInputPauseInputs {
   /** Repo root — the analyzer plan resolves dependencies against it. */
   root?: string;

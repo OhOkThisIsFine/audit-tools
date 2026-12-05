@@ -1,5 +1,5 @@
 import { buildGraphPathIndex, type GraphPathIndex } from "./graphPathIndex.js";
-// sites-pinned: tests/functional-regressions.test.mjs, tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { posix } from "node:path";
 import type { GraphEdge } from "audit-tools/shared";
 import { scanStringAware, compareCodeUnits } from "audit-tools/shared";

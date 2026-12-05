@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/config-deployment-sources.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { posix } from "node:path";
 import { parseArgs, parseEnv } from "node:util";
 import { hashContent, isRecord, parseCommandString, scanStringAware, uniqueSorted } from "audit-tools/shared";

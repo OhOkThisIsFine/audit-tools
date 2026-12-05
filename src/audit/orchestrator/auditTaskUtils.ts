@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/audit-task-utils.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { Lens } from "../types.js";
 import { LENS_REGISTRY } from "../types.js";
 

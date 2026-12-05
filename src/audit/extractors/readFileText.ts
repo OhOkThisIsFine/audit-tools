@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/read-file-text.test.ts, tests/audit/bounded-reader-integration.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { open } from "node:fs/promises";
 
 /**

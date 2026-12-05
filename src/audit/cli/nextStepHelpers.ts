@@ -1,7 +1,7 @@
 import { deriveIntentEquivalenceStatus, validateIntentVerdictBinding, type IntentEquivalenceVerdictSubmission } from "../orchestrator/intentEquivalenceExecutor.js";
 import { reportPublicationReceiptPath, withReportPublicationHold } from "../io/reportPublication.js";
 import type { AssertLockOwnership } from "../../shared/io/fileLock.js";
-// sites-pinned: tests/locked-json-publication.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { assertOutsideAuthoritativeGuards, withExclusiveLifecycle } from "../../shared/io/processFileMutex.js";
 import { QuestionAuditFindingsReportSchema } from "../../shared/types/questionReviewReport.js";
 import { analyzerCalibrationRequest, currentAnalyzerCalibration, CODEBASE_MEMORY, type AnalyzerCalibrationRequest } from "../orchestrator/analyzerCalibration.js";
@@ -1234,7 +1234,7 @@ async function consumeConceptualSubmission(
     const quarantinePath = await quarantineMisshapedSubmission(artifactsDir, incoming.path, lane, error.message, delivery);
     return { status: "quarantined", quarantinePath, lane, reason: error.message };
   }
-  // sites-pinned: tests/audit-workflow-pins.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   // Copy digests from tool-issued bindings, not from judge data. An input IO or
   // authority problem is not a reason to quarantine an already decoded result.
   const promptDigests = new Map(await Promise.all([...manifest.perspectives, manifest.judge].map(async lane => {
@@ -2832,7 +2832,7 @@ const HOST_SELECTION_OBLIGATION_ORDER = PRIORITY.flatMap(id =>
 
 type CalibrationInputs = { selection: unknown; receipt: unknown };
 
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 async function measureCalibrationIndex(bundle: ArtifactBundle, params: NextStepParams, attempt?: string) {
   const scope = reviewSourceScope(bundle);
   const files = [...new Set([...scope.allowedSourcePaths, ...scope.allowedContractPaths])]

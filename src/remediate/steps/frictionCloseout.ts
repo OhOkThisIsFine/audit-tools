@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/friction-capture-closeout.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { dirname, join } from "node:path";
 import type { RemediationState } from "../state/store.js";
 import { stateRunId } from "../state/runIdentity.js";

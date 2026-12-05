@@ -1,4 +1,4 @@
-// sites-pinned: tests/maintainer-behavior.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // One-item-per-call lane dispatch driver (P28 wrapper half, nightly sol-3).
 //
 // Extracted from scripts/shared/triage-backlog.mjs, which grew the correct

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/next-step-critical-flow-fallback.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { CriticalFlowManifest } from "audit-tools/shared";
 
 type CriticalFlow = CriticalFlowManifest["flows"][number];

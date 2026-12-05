@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/intent-checkpoint.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { AuditScopeManifest } from "../types/auditScope.js";
 import type { FileDispositionStatus } from "audit-tools/shared";

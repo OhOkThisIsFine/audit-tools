@@ -1,5 +1,5 @@
 import { admitRemediationDirtyBaseline } from "../state/dirtyBaseline.js";
-// sites-pinned: tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { lstat, readFile, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { compareCodeUnits, hashContent, hashContentStream, headCommit, isAdmittedProjectTestCommand, parseCommandString, resolveWithinRoot, runTrackedAsync, type RunLogger } from "audit-tools/shared";

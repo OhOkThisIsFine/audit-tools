@@ -1,6 +1,6 @@
 import { DirtyPathDiscoveryError } from "audit-tools/shared";
 import { admitRemediationDirtyBaseline, RemediationDirtyBaselineError } from "../state/dirtyBaseline.js";
-// sites-pinned: tests/remediate/arbitrary-repository-gates.test.ts, tests/remediate/final-gate-red-pause.test.ts, tests/remediate/final-gate-extraction-equivalence.test.ts, tests/remediate/final-acceptance-window.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // ---------------------------------------------------------------------------
 // Tool-owned final completion gate (INV-RS-10)
 // ---------------------------------------------------------------------------
@@ -414,7 +414,7 @@ export function finalGateVerdictPath(artifactsDir: string): string {
  * a cache miss costs a gate run, a false hit certifies a tree nobody checked.
  * Never throws.
  */
-// sites-pinned: tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export async function readFinalGateVerdict(
   artifactsDir: string,
   scope: string,

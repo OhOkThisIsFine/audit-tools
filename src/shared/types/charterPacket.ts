@@ -1,6 +1,4 @@
-// sites-pinned: tests/audit/charter-extraction-executor.test.ts, tests/shared/charter-layer.test.ts
-//   The packet and coverage shapes here are written by the emit pass and read by
-//   the executor's citation legs; those two suites drive both ends.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The charter evidence PACKET contract — what a blind lane was handed, stated in
  * a shape the lane can copy a citation out of and a consumer can measure.

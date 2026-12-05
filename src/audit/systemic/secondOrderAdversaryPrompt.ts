@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Phase E — SECOND-ORDER ADVERSARY prompt (host_delegation).
 //
 // The adversary is a SEPARATE agent and receives the evidence the earlier

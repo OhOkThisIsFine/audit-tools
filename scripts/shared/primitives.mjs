@@ -95,7 +95,7 @@ export function resolveWithinRoot(root, candidate, options = {}) {
   return absolutePath;
 }
 
-// sites-pinned: tests/shared/dispatch-lane-worktree.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Whether a process with this pid exists. `kill(pid, 0)` sends no signal; it
  * reports deliverability, so an EPERM answer still means the process EXISTS.
@@ -111,7 +111,7 @@ export function processAlive(pid) {
   }
 }
 
-// sites-pinned: tests/shared/doc-code-citations-gate.test.ts, tests/shared/review-routing-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Match a module URL against the script path supplied by Node.
  * @param {string} moduleUrl

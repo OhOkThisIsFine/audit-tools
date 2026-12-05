@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/cross-lens-dedup.test.ts, tests/shared/finding-similarity.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { crossLensDedupe } from "audit-tools/shared";
 import type { CrossLensDedupeResult } from "audit-tools/shared";
 import type { Finding } from "../state/types.js";

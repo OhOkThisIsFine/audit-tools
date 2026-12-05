@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/closeout-render.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Closeout section registry — the canonical declaration of every section of the
 // end-of-sprint hand-back, and which ones may fall silent.
 //

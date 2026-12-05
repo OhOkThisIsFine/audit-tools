@@ -54,7 +54,7 @@ function primarySpan(spans: ClippySpan[] | undefined): ClippySpan | undefined {
  * item shape. Degrades to `[]` on empty/malformed input; individual unparseable
  * lines are skipped rather than throwing the whole parse.
  */
-// sites-pinned: tests/shared/analyzer-candidates.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export function parseClippy(stdout: string): ExternalAnalyzerParsedItem[] {
   if (!stdout || stdout.trim().length === 0) return [];
   const items: ExternalAnalyzerParsedItem[] = [];

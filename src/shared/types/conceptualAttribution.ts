@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 
 const id = z.string().min(1);

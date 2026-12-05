@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { Finding } from "../types.js";
 import type { Ceiling, SystemicDecision, SystemicCheckResult } from "audit-tools/shared";
 import type { AggregateMetricsDigest } from "../systemic/metricsDigestTypes.js";

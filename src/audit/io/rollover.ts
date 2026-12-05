@@ -1,5 +1,5 @@
 import { reportPublicationReceiptPath, withReportPublicationHold } from "./reportPublication.js";
-// sites-pinned: tests/locked-json-publication.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { assertOutsideAuthoritativeGuards, withExclusiveLifecycle } from "../../shared/io/processFileMutex.js";
 import { hasPendingFoldReceipt } from "./foldReceiptPath.js";
 /**

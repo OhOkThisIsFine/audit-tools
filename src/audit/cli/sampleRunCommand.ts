@@ -1,5 +1,5 @@
 import { assertNoPendingFoldReceipt } from "../io/foldReceiptPath.js";
-// sites-pinned: tests/audit/audit-cli-correctness.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";

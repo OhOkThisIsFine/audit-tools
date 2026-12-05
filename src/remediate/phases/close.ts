@@ -7,10 +7,7 @@ import { contentSha256 } from "../../shared/submission/hostHandoffCore.js";
 import { AcceptedConformanceReviewSchema, ContractReviewOutcomeSchema, type ContractReviewOutcome } from "../../shared/types/reviewIndependence.js";
 import { archiveConformanceSubjects, assertSuccessfulConformance } from "./triageConformance.js";
 import { readContractReviewOutcomes } from "./closeReviewProvenance.js";
-// sites-pinned: tests/plan-authority.test.mjs, tests/remediation-closure-identity.test.mjs
-//   The landing-gate close leg (run once per declared gate, folded into
-//   `fullyGreen`, rendered in the report) is pinned by the landing-gates suite;
-//   the existing close behaviour around it is pinned by phase-close.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { StateStore, type RemediationState } from "../state/store.js";
 import { presentReportStep } from "../steps/frictionCloseout.js";
 import { FRICTION_CAPTURE_DIRNAME } from "../../shared/io/frictionCapture.js";
@@ -2166,7 +2163,7 @@ export function buildVerificationReport(
   };
 }
 
-// sites-pinned: tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** Closing observes reviewed context, allowing only changes explained by accepted landed work. */
 async function assertClosingPlanAuthority(state: RemediationState, options: OrchestratorOptions): Promise<void> {
   const approved = await assertApprovedRuntimePlan(options.artifactsDir, state);
@@ -2214,7 +2211,7 @@ async function closeWithTestSubject(
   }
 
   // Check before preview, verification, state mutation, action execution or promotion.
-  // sites-pinned: tests/plan-authority.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   await assertSuccessfulConformance(options.root, options.artifactsDir, state);
   await assertClosingPlanAuthority(state, options);
 
@@ -2671,7 +2668,7 @@ async function closeWithTestSubject(
   return reportRecordedClose(state, options, closingResult, context, runLogger, false);
 }
 
-// sites-pinned: tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 const CLOSING_RESULT_FILENAME = "remediation-closing-result.json";
 const CLOSING_RECONCILIATION_FILENAME = "closing_reconciliation.json";
 

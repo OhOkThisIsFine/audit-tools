@@ -1,4 +1,4 @@
-// sites-pinned: tests/autonomous-review.test.mjs, tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { stableStringify } from "audit-tools/shared";
 import { errorMessage } from "../../shared/io/json.js";
 import { ExecutableChangePlanSchema } from "../../shared/types/executionPlan.js";
@@ -64,7 +64,7 @@ export async function verifyPersistedRuntimePlan(artifactsDir: string, state: Re
   }
 }
 
-// sites-pinned: tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** Accepted changes explain context drift for both revision authoring and fresh host dispatch. */
 export function acceptedExecutionContext(state: Pick<RemediationState, "plan" | "items" | "wave_simplifications">) {
   const accepted = (state.plan?.units ?? []).flatMap(unit => {

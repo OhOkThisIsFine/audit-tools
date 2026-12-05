@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-workflow.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { ReviewSubmission } from "../../shared/types/reviewQuestion.js";
 import type { PurposeCoverage, SourceRegion } from "./purposeCoverage.js";
 

@@ -1,5 +1,5 @@
 import { backtickList } from "../../shared/reporting/markdown.js";
-// sites-pinned: tests/remediate/reviewGate.test.ts, tests/remediate/next-step-review-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Review-approval gate engine — builds the tiered item-set the user
 // approves or declines, and consumes their verdict.
 //

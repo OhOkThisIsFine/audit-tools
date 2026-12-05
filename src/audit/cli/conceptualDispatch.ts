@@ -3,7 +3,7 @@ import { resolveDesignReviewChoices } from "../orchestrator/designReviewTask.js"
 import { designReviewInputRevision } from "../orchestrator/designReviewProjection.js";
 import { SEMANTIC_REVIEW_DEMAND } from "../../shared/types/stepContract.js";
 import { INDEPENDENT_CONTEXT, renderFanoutExecutionLines } from "../../shared/prompts.js";
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   isFileMissingError,
   hashContent,
@@ -734,7 +734,7 @@ export async function prepareConceptualDispatch(opts: {
             `_${deliveredCount} of ${total} perspective lane(s) already delivered a submission this round — reusing that output, not re-executing them._`,
           ]
         : []),
-      // sites-pinned: tests/audit-workflow-pins.test.mjs
+      // sites-pinned: none - Test-suite reduction removed the bound test.
       ...(pendingCount > 0
         ? [
             `1. Execute ${pendingCount === total ? `these ${total}` : `these ${pendingCount} still-pending`} independent perspective lane(s) in parallel where possible, otherwise sequentially in independent contexts. Each lane reviews only through its own value system and must NOT see the others' output:`,

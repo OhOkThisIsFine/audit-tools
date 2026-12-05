@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-consolidation-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readFile, realpath, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { hashContent } from "../../shared/hash.js";

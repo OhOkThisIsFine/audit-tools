@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/prompt-renders-its-contract.test.ts, tests/audit/charter-emit-order.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Render the charter-FIDELITY host prompt (step 4, judgment half; owner-reviewed
  * 2026-09-17 — the earlier "approved host text §9b" label was DERIVED from the

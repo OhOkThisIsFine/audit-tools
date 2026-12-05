@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/analyzer-latest-version.test.ts, tests/audit/acquisition-executor.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { ExternalAnalyzerCandidate } from "./acquisitionEngine.js";
 import type { BinaryFetcher, BinarySpec } from "./binaryAcquisition.js";
 import { isRecord } from "../validation/basic.js";

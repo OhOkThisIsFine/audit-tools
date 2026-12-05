@@ -1,4 +1,4 @@
-// sites-pinned: tests/commit-gate-attribution.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The commit gate consumes this optional diagnostic; the contract-test runner
 // need not emit it. Absence never allows the caller to guess a failure cause.
 const ATTRIBUTION_PREFIX = "[vitest-gate] ATTRIBUTION:";

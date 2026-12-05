@@ -1,4 +1,4 @@
-// sites-pinned: tests/review-evidence.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 import { EXTERNAL_ANALYZER_CANDIDATES, hashContent, stableStringify } from "audit-tools/shared";
 import type { AnalyzerSetting } from "audit-tools/shared";

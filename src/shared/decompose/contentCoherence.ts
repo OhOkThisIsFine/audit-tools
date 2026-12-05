@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/content-coherence.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Provider-neutral content-coherence decomposition.
  *
@@ -293,7 +293,7 @@ function normalizeItems(value: unknown): NormalizedContentCoherenceItem[] {
   return items.sort((left, right) => compareCodeUnits(left.id, right.id));
 }
 
-// sites-pinned: tests/shared/content-coherence.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function pairKey(left: string, right: string): string {
   return compareCodeUnits(left, right) <= 0 ? `${left}\u0000${right}` : `${right}\u0000${left}`;
 }
@@ -346,7 +346,7 @@ function normalizeRelationshipEvidence(
   return evidenceByPair;
 }
 
-// sites-pinned: tests/shared/content-coherence.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** Invocation-local lookup scratch; normalized arrays remain the public trace. */
 interface CoherenceEvidenceIndex {
   filePaths: ReadonlySet<string>;
@@ -545,7 +545,7 @@ export function buildContentCoherenceTrace(
     input.relationships,
     itemIds,
   );
-  // sites-pinned: tests/shared/content-coherence.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   // Index only after item and relationship validation, preserving first errors.
   // Each item's five sets and parent directories are built once per invocation.
   const evidenceIndexes = normalizedItems.map(indexEvidence);

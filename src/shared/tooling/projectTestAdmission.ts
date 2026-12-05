@@ -1,7 +1,4 @@
-// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
-//   The `landing-gate` role addition (admit a command only when discovery emits
-//   it, same spawn path as test/e2e) is pinned by the landing-gate close suite,
-//   which drives the leg through this runner.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { StringDecoder } from "node:string_decoder";
 import { beginOwnedProcessTermination, OWNED_PROCESS_DRAIN_GRACE_MS, spawnOwnedProcess, watchOwnedGroupEmpty } from "./ownedProcessLifecycle.js";
 import { discoverProjectCommands } from "./testCommand.js";

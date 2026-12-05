@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-report.test.mjs, tests/purpose-followup.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 import { hashContent } from "../../shared/hash.js";
 import { uniqueSorted } from "../../shared/compareCodeUnits.js";

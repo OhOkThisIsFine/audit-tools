@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-workflow.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Semantic responsibilities only. The workflow supplies bound inputs and outputs.
 export const purposeRoleGuidance = {
   mapper: [

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/spec-artifact-prefixes-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Category-prefix gate for the artifact rows of spec/audit/artifact-contract.md.
 //
 // A row whose Purpose cell opens with a category prefix (`Durable host input:`,

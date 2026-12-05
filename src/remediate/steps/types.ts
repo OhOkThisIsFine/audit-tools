@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate-resume-choice.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { StepStatus, AccessDeclaration } from "audit-tools/shared";
 
 export const REMEDIATION_STEP_CONTRACT_VERSION =

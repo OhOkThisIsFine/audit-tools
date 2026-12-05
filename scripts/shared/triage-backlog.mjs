@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/maintainer-behavior.test.mjs
-//   The unearned-shipped downgrade (P65) and the verdict vocabulary are pinned there.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Mechanically triage every backlog entry through the offload lane — one entry,
 // one call.
 //
@@ -134,7 +133,7 @@ if (IS_CLI && OUT_ARG?.startsWith('-')) {
   console.error(USAGE);
   process.exit(1);
 }
-// sites-pinned: tests/maintainer-behavior.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 const CONCURRENCY = Number(process.env.TRIAGE_CONCURRENCY || 3);
 
 // Ceiling on one entry's dispatch — carried over unchanged from the retired

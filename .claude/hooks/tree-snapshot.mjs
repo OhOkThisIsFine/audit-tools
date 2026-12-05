@@ -1,5 +1,5 @@
 // The git/tree-snapshot substrate the two commit hooks share (P53).
-// sites-pinned: tests/shared/pre-commit-gate-roundtrip-journal.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 //
 // The staged-snapshot round-trip REWRITES the working tree and, at restore, the
 // real index, so it needs a crash journal and a lock — and the journal must be

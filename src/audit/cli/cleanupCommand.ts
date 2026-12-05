@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/cleanup.test.ts, tests/audit/run-snapshot-ownership.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { outputJson } from "./cliHelpers.js";
 import { relative } from "node:path";
 import { auditArtifactsDir } from "audit-tools/shared";

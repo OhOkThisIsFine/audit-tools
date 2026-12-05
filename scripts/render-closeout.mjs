@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // @generated-artifact runtime-state
-// sites-pinned: tests/maintainer-behavior.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 //
 // Renderer + refusal for the end-of-sprint hand-back.
 //

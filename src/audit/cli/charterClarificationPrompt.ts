@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/prompt-renders-its-contract.test.ts, tests/audit/charter-clarification.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { CharterDifferenceQuestion, CharterLaneKind } from "audit-tools/shared";
 import { CharterLaneKindSchema } from "audit-tools/shared";

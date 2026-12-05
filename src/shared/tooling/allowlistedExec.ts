@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/allowlisted-exec.test.ts, tests/shared/allowlisted-exec-runner-internals.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Allowlisted read-only command runner + a DEFAULT-DENY per-executable flag
  * allowlist — single source for both orchestrators (drift-plan E2; CRIT

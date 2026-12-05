@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/browser-extension-utils.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { posix } from "node:path";
 import type { Lens, RepoManifest } from "../types.js";
 import type { FileDisposition, GraphBundle, GraphEdge, SurfaceRecord } from "audit-tools/shared";

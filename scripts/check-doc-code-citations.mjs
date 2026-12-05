@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/doc-code-citations-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Backticked repo-path citation gate for tracked markdown.
 //
 // Docs here cite code overwhelmingly as a path in backticks (`src/shared/types/finding.ts`),

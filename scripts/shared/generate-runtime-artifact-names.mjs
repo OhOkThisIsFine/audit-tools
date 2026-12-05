@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/checked-in-artifacts.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Regenerate `scripts/shared/runtime-artifact-names.generated.mjs` — the set of
 // RUN-artifact basenames (`repo_manifest.json`, `state.json`, `host-workload.json`,
 // …) that the doc-citation gate must treat as runtime layout, not repo files.

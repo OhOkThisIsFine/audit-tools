@@ -1,4 +1,4 @@
-// sites-pinned: tests/review-evidence.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { access, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, posix } from "node:path";
 import { z } from "zod";
@@ -213,7 +213,7 @@ async function queryPage(binary: string, home: string, q: Query, includeRustFile
   return queryRows(binary, home, cypher, columns, q.limit, q.cursor);
 }
 
-// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 async function queryRows(binary: string, home: string, cypher: string, columns: string[], limit: number, cursor?: string) {
   const raw = await run(binary, home, "query_graph", {
     project: PROJECT, format: "json", query: cypher, max_rows: limit, max_output_tokens: 4000,

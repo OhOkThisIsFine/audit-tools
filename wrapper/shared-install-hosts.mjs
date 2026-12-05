@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/installer-host-compatibility.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readFile, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
@@ -23,7 +23,7 @@ export function requireFlagValue(argv, name) {
   return value;
 }
 
-// sites-pinned: tests/repo-root-artifact-suffix.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** Keep ensure receipts and refresh ordering shared, not host install policy. */
 export async function ensureHostBootstrap(argv, {
   defaultHost,

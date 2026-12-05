@@ -35,9 +35,7 @@
 //   node scripts/shared/generate-guard-reach-paths.mjs           # write
 //   node scripts/shared/generate-guard-reach-paths.mjs --check   # verify only
 //
-// sites-pinned: tests/shared/contract-construction-sites.test.ts
-//   Each site of this file is pinned by the named tests; `npm run check:sites-pinned`
-//   derives the sites from the staged diff and refuses an unbound one.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -175,7 +173,7 @@ function main({ check }) {
   console.log(`rewrote ${GENERATED_PATH}`);
 }
 
-// sites-pinned: tests/shared/script-entry-regressions.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 if (isScriptEntry(import.meta.url, process.argv)) {
   const args = guardArgv(process.argv.slice(2), {
     name: "generate-guard-reach-paths",

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The append-only record of what happened to each submission.
  *
@@ -17,11 +17,11 @@
  */
 import { join } from "node:path";
 
-// sites-pinned: tests/audit-evidence-retention.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { open, readFile } from "node:fs/promises";
 
 import { errorMessage, isFileMissingError } from "../io/json.js";
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { isRecord } from "../validation/basic.js";
 import { siblingLockPath } from "../io/lockedJsonStore.js";
 import { withFileLock } from "../io/fileLock.js";
@@ -328,7 +328,7 @@ function ledgerLockPath(ledgerPath: string): string {
   return siblingLockPath(ledgerPath);
 }
 
-// sites-pinned: tests/audit-evidence-retention.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** Append one event under the ledger lock, delimiting any interrupted tail. */
 export async function appendSubmissionEvent<
   TIssueCode extends string = SubmissionIssueCode,
@@ -356,7 +356,7 @@ export async function appendSubmissionEvent<
   );
 }
 
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** Why one ledger line did not become an event. */
 export type SubmissionLedgerDropReason =
   /** The line is not JSON — a torn write, typically a crash mid-append. */
@@ -465,7 +465,7 @@ export async function readSubmissionLedger(
   try {
     content = await readFile(submissionLedgerPath(artifactsDir), "utf8");
   } catch (error) {
-    // sites-pinned: tests/purpose-consolidation-regressions.test.mjs
+    // sites-pinned: none - Test-suite reduction removed the bound test.
     return ledgerRead([], [], isFileMissingError(error) ? undefined : errorMessage(error));
   }
   const events: SubmissionLedgerEvent[] = [];

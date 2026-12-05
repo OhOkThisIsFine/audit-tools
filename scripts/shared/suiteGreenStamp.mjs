@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/suite-green-stamp.test.ts, tests/shared/ledger-suite-transition.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Evidence that the FULL suite went green on a specific worktree CONTENT.
 //
 // The trap this closes: a suite run BEFORE the last edit is not evidence for

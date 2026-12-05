@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/nightly-probe-target.test.ts, tests/shared/nightly-probe-retired-doc.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';

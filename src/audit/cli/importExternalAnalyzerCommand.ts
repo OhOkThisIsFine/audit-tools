@@ -1,4 +1,4 @@
-// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readJsonFile } from "audit-tools/shared";
 import type { ExternalAnalyzerResults } from "audit-tools/shared";
 import { runAuditStep } from "./auditStep.js";

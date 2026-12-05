@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/retired-infrastructure.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The register of RETIRED infrastructure — held as data, so a retirement is a
 // one-line edit here rather than a sweep somebody has to remember.
 //

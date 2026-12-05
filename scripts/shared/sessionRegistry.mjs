@@ -1,4 +1,4 @@
-// sites-pinned: tests/maintainer-behavior.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Session registry + the `-z` porcelain identity the session-scoped gates
 // share. Consumers: session-start-guards (registration + baseline capture),
 // closeout-challenge-gate (partition read + child skip), and the

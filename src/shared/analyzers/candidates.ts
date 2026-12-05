@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-external-analyzer-import.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { parseGitleaksVersion, parseOsvScannerVersion, parseHadolintVersion, parseActionlintVersion } from "./binaryVersions.js";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { normalizeRepoRelPath } from "../paths.js";
@@ -1012,7 +1012,7 @@ const HADOLINT_BINARY: BinarySpec = {
  * message }]`. Count malformed rows rather than mistaking a partial report
  * for an authoritative clean scan.
  */
-// sites-pinned: tests/hadolint-receipt.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function parseHadolint(stdout: string): ExternalAnalyzerParseReport {
   let findings: unknown;
   try {
@@ -1060,7 +1060,7 @@ function explicitHadolintConfig(root: string): string | undefined {
   }
 }
 
-// sites-pinned: tests/hadolint-receipt.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 const hadolintCandidate: ExternalAnalyzerCandidate = {
   id: "hadolint",
   runner: "binary",
@@ -1319,7 +1319,7 @@ function parseTypeCoverage(stdout: string): ExternalAnalyzerParseReport {
   };
 }
 
-// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 const typeCoverageCandidate: ExternalAnalyzerCandidate = {
   id: "type-coverage",
   runner: "npx",

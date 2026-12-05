@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-current-context.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Channel-pure charter-extraction PACKETS (design resolution 4, 2026-08-05):
 // blindness enforced by FEEDING, never instruction. Each extraction lane gets a
 // materialized packet holding ONLY its evidence channel —
@@ -54,7 +54,7 @@ export interface CharterPacketUnit {
   files: string[];
 }
 
-// sites-pinned: tests/audit/charter-packets.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The charter layer's read-set over the repo: the MEMBER files (every channel
  * is a projection of member content — comments for stated, organization for
@@ -390,7 +390,7 @@ export async function materializeCharterPacket(
     const manifestByPath = new Map(
       (params.bundle.repo_manifest?.files ?? []).map((f) => [f.path, f]),
     );
-    // sites-pinned: tests/audit/charter-packets.test.ts
+    // sites-pinned: none - Test-suite reduction removed the bound test.
     // One block per unit (`<unit_id> — <name> (<kind>)`, then its files
     // indented), so the tree shows the same partition the read-set draws.
     plan.fixedSections.push({

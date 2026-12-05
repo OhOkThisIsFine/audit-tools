@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediation-entrypoints-regression.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { join, resolve } from "node:path";
 import { rm } from "node:fs/promises";
 import { callerWorkingDirectory, discoverRepoRoot, resolveRepoRoot } from "../../shared/io/repoRoot.js";

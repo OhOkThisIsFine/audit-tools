@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/orchestrator-remediation.test.ts, tests/audit/question-planning.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { ReviewQuestion, ReviewSourceRef } from "../../shared/types/reviewQuestion.js";
 import { compareCodeUnits } from "../../shared/compareCodeUnits.js";
 

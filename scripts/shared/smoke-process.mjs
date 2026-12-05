@@ -1,4 +1,4 @@
-// sites-pinned: tests/linked-prefix-and-retirement.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Process + logging substrate shared by every smoke script.
 //
 // The linked and packaged smokes are the same flow run against two installation

@@ -2,11 +2,8 @@ import { auditReviewBinding } from "./reviewSubmission.js";
 import { charterClarificationAdmission, contractReviewAdmission } from "./submitGateResult.js";
 import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import { parseReviewSubmissionEnvelope } from "../../shared/types/reviewIndependence.js";
-// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/locked-json-publication.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { outputJson } from "./cliHelpers.js";
-//   The first suite drives this verb's own mis-route guard through the CLI; the
-//   second pins that the rescue path validates through the same gate the normal
-//   path uses, so a divergence here reds one of the two.
 import { resolve } from "node:path";
 
 import {

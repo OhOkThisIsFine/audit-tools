@@ -1,5 +1,5 @@
 import { CLARIFICATION_RESOLUTION_FILENAME, TRIAGE_RESOLUTION_FILENAME } from "../state/decisionConsumption.js";
-// sites-pinned: tests/remediate/gate-submit.test.ts, tests/remediate/clarification-submit.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { join } from "node:path";
 import { contentSha256, isRecord, readSubmissionDocument, writeJsonFile } from "audit-tools/shared";
 import { StateStore } from "../state/store.js";

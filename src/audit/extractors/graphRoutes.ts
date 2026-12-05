@@ -1,4 +1,4 @@
-// sites-pinned: tests/functional-regressions.test.mjs, tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { routeScriptSource, pythonRouterIdentities, routeCodeMatches } from "./graphRouteSources.js";
 import { maskCommentSpans } from "./commentDecomposition.js";
 import type { GraphEdge, RouteEdge } from "audit-tools/shared";

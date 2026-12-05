@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/backlog-budget-unit.test.ts, tests/shared/backlog-consolidated.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Size budget for the split backlog.
 //
 // WHY. The backlog grew past 1,700 lines in one file, so every pass navigated it

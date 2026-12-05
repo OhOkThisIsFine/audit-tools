@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/io-remediation.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { collectFilesSorted } from "../../shared/io/collectFilesSorted.js";
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";

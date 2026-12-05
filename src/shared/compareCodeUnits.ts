@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/task-affinity-artifacts.test.ts, tests/shared/content-coherence.test.ts, tests/shared/friction-run-linkage.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Code-unit lexical comparator — the ONE ordering primitive for every sort
  * whose result is persisted, hashed, or compared across hosts. ICU collation

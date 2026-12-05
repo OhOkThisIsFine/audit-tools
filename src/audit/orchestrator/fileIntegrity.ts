@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/fs-intake.test.ts, tests/audit/observability-signals.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { hashContent, checkFileIntegrityRecords, isFileMissingError } from "audit-tools/shared";
 import { readFile } from "node:fs/promises";
 import { join, isAbsolute } from "node:path";

@@ -1,5 +1,5 @@
 import type { SystemicChallengeRegister } from "../types/systemicChallenge.js";
-// sites-pinned: tests/audit-smoke.test.mjs, tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { Finding } from "../types.js";
 import type { AuditScopeManifest } from "../types/auditScope.js";
 import type {

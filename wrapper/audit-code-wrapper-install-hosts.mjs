@@ -1,4 +1,4 @@
-// sites-pinned: tests/repo-root-artifact-suffix.test.mjs, tests/remediation-entrypoints-regression.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, unlink } from 'node:fs/promises';
 import { assertDirectoryExists, collectVerifyCheck, ensureFile, ensureHostBootstrap, getFlag, hasFlag, normalizeNewlines, renderPromptFile, requireFlagValue, splitFrontmatter, toRepoRelativePath } from './shared-install-hosts.mjs';
@@ -1048,7 +1048,7 @@ export async function detectBootstrapRefreshReason(root, host) {
   return null;
 }
 
-// sites-pinned: tests/repo-root-artifact-suffix.test.mjs, tests/remediation-entrypoints-regression.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export async function ensureBootstrap(argv) {
   // The existing slash loader is already available when it calls quiet ensure.
   // Refreshing project-local assets here can alter the very tree it will audit.

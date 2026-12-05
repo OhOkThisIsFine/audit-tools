@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/ingestion-checks-drift.test.ts, tests/remediate/host-handoff-corroboration.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The ONE declared list of checks result ingestion performs before it accepts a
  * host result — the source `docs/audit-pkg/contracts.md`'s check block is

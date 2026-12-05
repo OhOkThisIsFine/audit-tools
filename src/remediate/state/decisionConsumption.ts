@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/decision-consumption-recovery.test.ts, tests/remediate/clarification-round-contract.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { open, rename, link, unlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";

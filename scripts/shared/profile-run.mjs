@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/profile-run-cli.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Profiled npm-script runner. Runs each named npm script in order, timing each via
 // the shared profiler, then persists the ledger + job summary. Stops on failed
 // prerequisites; the final, independent checks smokes together own no shared output.

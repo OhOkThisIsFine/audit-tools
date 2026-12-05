@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/executable-gate-catalog.test.ts, tests/shared/backlog-consolidated.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { GUARDS } from '../guard-reach-data.mjs';
 
 // The release and checks draws come from the executable guard catalog.

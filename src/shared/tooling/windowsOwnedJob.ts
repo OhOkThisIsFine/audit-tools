@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/windows-owned-job.test.ts, tests/shared/exec-owned-bounds.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { spawn, type ChildProcess } from "node:child_process";
 import { closeSync } from "node:fs";
 import { fileURLToPath } from "node:url";

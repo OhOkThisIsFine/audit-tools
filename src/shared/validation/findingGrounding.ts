@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/quote-grounding.test.ts, tests/shared/finding-grounding.test.ts, tests/audit/host-ingest-grounding.test.ts, tests/shared/basename-grounding-regression.test.ts, tests/shared/citation-grounding.test.ts, tests/shared/source-path-containment.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Finding grounding primitives — single source for both orchestrators.
  *

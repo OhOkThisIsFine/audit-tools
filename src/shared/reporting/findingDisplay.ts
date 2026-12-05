@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/grounding-surfacing.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Single-sourced finding display (dogfood note 2 + auditor/remediator parity).
 //
 // The auditor's findings report and the remediator's host-facing prompts both

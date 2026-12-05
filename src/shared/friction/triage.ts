@@ -1,5 +1,5 @@
 import { backtickList } from "../reporting/markdown.js";
-// sites-pinned: tests/remediate/friction-capture-closeout.test.ts, tests/shared/friction-run-linkage.test.ts, tests/remediate/friction-capture-runid-injectivity.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   type FrictionCaptureArtifact,
   frictionCapturePath,

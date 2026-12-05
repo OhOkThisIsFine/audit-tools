@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/source-path-containment.test.ts, tests/shared/citation-grounding.test.ts, tests/shared/finding-grounding.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { realpathSync, statSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import { resolveWithinRoot } from "./pathContainment.js";

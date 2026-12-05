@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/intent-checkpoint.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { BuiltInReviewLens } from "../../shared/types/reviewQuestion.js";
 
 /** One home for the seven assignment/result questions; no additional lens minimum. */

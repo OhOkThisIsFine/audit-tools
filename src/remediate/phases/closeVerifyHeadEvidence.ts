@@ -1,5 +1,5 @@
 import { contentSha256 } from "../../shared/submission/hostHandoffCore.js";
-// sites-pinned: tests/remediation-closure-identity.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   auditReadOf,
   enumerateTrackedFilePaths,

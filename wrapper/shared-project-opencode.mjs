@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/installer-host-compatibility.test.ts, tests/shared/install-bootstrap-opencode-stability.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Project installs need all four operations. A missing or older build still
 // permits loading the wrapper and reports the rebuild advice at the merge.
 /** @type {Partial<typeof import('audit-tools/shared')>} */

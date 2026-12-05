@@ -1,4 +1,4 @@
-// sites-pinned: tests/release-wiring.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The canonical doc manifest, HELD AS DATA.
 //
 // WHY DATA AND NOT PROSE. The manifest used to be readable only as markdown, and

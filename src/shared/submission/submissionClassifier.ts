@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/ingest-report.test.ts, tests/remediate/host-handoff.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The ONE failure vocabulary for a host submission both orchestrators read.
  *

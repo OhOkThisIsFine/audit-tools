@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/release-qualification-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // One corpus load and grammar, independent refusal policies. Standalone
 // diagnostic/baseline CLIs retain their existing APIs; release/commit use this draw.
 import { readFileSync, readdirSync } from 'node:fs';

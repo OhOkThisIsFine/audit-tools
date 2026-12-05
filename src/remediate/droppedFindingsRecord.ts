@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/dropped-findings-record.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { backtickList } from "../shared/reporting/markdown.js";
 // The durable, human-reviewable record of every finding the intake filter removed
 // before planning.

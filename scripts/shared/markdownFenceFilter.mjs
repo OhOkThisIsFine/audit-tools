@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/backlog-status-tokens.test.ts, tests/shared/backlog-line-numbers.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Sequential line filter for fenced examples. Backlog guards allow deeper
  * indentation by default. A closer must use the opener's marker, be at least

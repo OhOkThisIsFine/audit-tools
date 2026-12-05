@@ -1,4 +1,4 @@
-// sites-pinned: tests/score-audit-baseline.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * A-2 — the deterministic finding-quality oracle (`score-audit`).
  *

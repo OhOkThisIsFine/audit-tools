@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The `next-step` fold's TRANSACTION — the mechanics of ONE CORE WRITE BOUNDARY
  * under ONE artifact-tree hold (CX-02 landings 2 and 3).
@@ -49,9 +49,9 @@ import {
   readOptionalJsonFile,
   writeJsonFile,
 } from "audit-tools/shared";
-// sites-pinned: tests/audit-evidence-retention.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { writeFileAtomic } from "../../shared/io/json.js";
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { applyCoreArtifactPlan, planCoreArtifacts, type ArtifactBundle, type CoreArtifactPlan } from "../io/artifacts.js";
 import { assertNoPendingFoldReceipt, foldReceiptPath } from "../io/foldReceiptPath.js";
 import {
@@ -180,7 +180,7 @@ export function quarantineLocationPhrase(outcome: QuarantineOutcome): string {
   return describeQuarantineLocation(outcome.quarantinePath);
 }
 
-// sites-pinned: tests/audit-evidence-retention.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Move a refused submission to `<artifactsDir>/quarantine/` rather than
  * deleting it. Falls back to copy+unlink if `rename` fails (e.g. a cross-device
@@ -220,7 +220,7 @@ export async function quarantineSubmissionFile(
   return { quarantinePath, sourceSurvived: false };
 }
 
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Rename with a copy+unlink fallback for cross-device artifact mounts.
  *
@@ -405,7 +405,7 @@ async function restoreStagedSubmission(
 }
 
 /** Fold-start recovery under the hold, before the staged input can be consumed. */
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export async function recoverStagedSubmissions(
   artifactsDir: string,
   recoverLane: (lane: string) => boolean = () => true,

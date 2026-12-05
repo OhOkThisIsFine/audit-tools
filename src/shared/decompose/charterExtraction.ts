@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/charter-layer.test.ts, tests/shared/charter-lane-dag.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The five-step charter layer — deterministic ENFORCEMENT half (design of record:
 // spec/conceptual-design-review-design.md §"The estimator charters", steps 1–5;
 // decision record docs/reviews/charter-redesign-feedback-2026-09-15.md).

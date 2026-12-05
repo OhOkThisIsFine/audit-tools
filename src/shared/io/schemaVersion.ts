@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/schema-version-read-policy.test.ts, tests/remediate/store.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Schema-version read policy — the two directions, named so the choice is
  * unmissable at the call site.

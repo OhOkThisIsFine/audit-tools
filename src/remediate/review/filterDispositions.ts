@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/intake-finding-selection.test.ts, tests/remediate/next-step-review-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { join } from "node:path";
 import { writeFile } from "node:fs/promises";
 import { writeJsonFile } from "audit-tools/shared";

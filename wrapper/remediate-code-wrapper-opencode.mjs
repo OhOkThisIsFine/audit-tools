@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/installer-host-compatibility.test.ts, tests/shared/install-bootstrap-opencode-stability.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   mergeOpenCodeAgentPermissionRule,
   withoutOpenCodeWildcard,

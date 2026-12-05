@@ -1,6 +1,4 @@
-// sites-pinned: tests/shared/citation-grounding.test.ts, tests/audit/charter-lane-gate.test.ts
-//   The grammar and the span test below are pinned by the first suite directly,
-//   and by the second through the lane gate that reads them.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Citation grounding — ONE core, two draws.
  *

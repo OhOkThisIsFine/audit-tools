@@ -1,8 +1,8 @@
 import { AccessDeclarationSchema } from "../types/accessDeclaration.js";
-// sites-pinned: tests/shared/step-contract-writer.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // (THE boundary every step renderer's prompt passes through: dropping the body
 // normalization puts a backslashed path back into every rendered prompt)
-// sites-pinned: tests/locked-json-publication.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { lstat, mkdir, writeFile, readFile, open, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { stepsDir } from "./auditToolsPaths.js";

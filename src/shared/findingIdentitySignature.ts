@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/title-citation-regression.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The single finding-identity-signature authority for the whole pipeline
  * (drift-plan R2). Before this module, three independent "is this the same

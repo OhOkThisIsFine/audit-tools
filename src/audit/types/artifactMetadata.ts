@@ -78,7 +78,7 @@ export interface IntentBaseline {
 }
 
 export interface ArtifactMetadataManifest {
-  // sites-pinned: tests/audit/runtime-validation-source.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   /** Source content observed by the runtime-validation producer; never synthesized by metadata refresh. */
   runtime_validation_source_key?: string;
   /**

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/next-step-question-workload.test.ts, tests/audit/cli-dispatcher.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { assertNoPendingFoldReceipt } from "../io/foldReceiptPath.js";
 import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import { getArtifactsDir, getFlag, getRootDir, hasFlag } from "./args.js";

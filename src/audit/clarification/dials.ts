@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-clarification.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Phase D — D2: the ATTENTION dial (control surface, currency #3).
 //
 // The three control-surface dials each meter a currency no other touches (design

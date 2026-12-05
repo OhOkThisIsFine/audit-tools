@@ -10,7 +10,7 @@ import type { GraphBundle, GraphEdge } from "../types/graph.js";
  * `normalizeGraphPath` from `extractors/graphPathUtils`.
  */
 
-// sites-pinned: tests/audit/graph-path-utils.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** Canonical repo-relative graph key: forward slashes, posix-normalized, no `./`. */
 export function normalizeGraphPath(path: string): string {
   return posix

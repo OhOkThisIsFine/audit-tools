@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/review-graph-lookup.test.ts, tests/audit/next-step-question-workload.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { compareCodeUnits, hashContent, isSha256, type GraphBundle } from "audit-tools/shared";

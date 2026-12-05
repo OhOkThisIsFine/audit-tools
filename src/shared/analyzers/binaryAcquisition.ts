@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/binary-acquisition.test.ts, tests/shared/binary-acquisition-contract.test.ts, tests/shared/binary-acquisition-process.test.ts, tests/shared/analyzer-default-runner-deadline.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { hashContent } from "../hash.js";
 import {
   chmodSync,

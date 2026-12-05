@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/pre-commit-gate-derived-legs.test.ts, tests/shared/pre-commit-gate-branch-strand.test.ts, tests/shared/pre-commit-gate-child-session.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The commit gate at GIT'S OWN BOUNDARY: block a commit until `npm run check`
 // is green on the staged snapshot and every structural refusal below is
 // satisfied. Run by git through the tracked `.githooks/pre-commit`,
@@ -178,7 +178,7 @@ const gateChildEnv = childEnvironmentWithoutGitLocals();
 const payloadSessionId = sanitizeSessionId(process.env.CLAUDE_CODE_SESSION_ID);
 const insideClaudeSession = Boolean(process.env.CLAUDE_PID || process.env.CLAUDE_CODE_SESSION_ID);
 
-// sites-pinned: tests/shared/pre-commit-gate-roundtrip-journal.test.ts, tests/shared/pre-commit-gate-commit-detection.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function refusePendingRoundTrip() {
   if (existsSync(RT_JOURNAL) || roundTripLockIsLive()) {
     console.error('[commit gate] Commit blocked: a staged-snapshot round-trip is in flight or awaiting recovery. ' +
@@ -665,7 +665,7 @@ function workingTreeDivergesFromIndex() {
   return false;
 }
 
-// sites-pinned: tests/shared/pre-commit-gate-branch-strand.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // ── Branch-strand refusal ────────────────────────────────────────────────────
 // A branch named `remediation/<runId>` used to be created by the TOOL — a
 // remediation run switched the PRIMARY checkout onto it at implement-dispatch
@@ -784,7 +784,7 @@ if (worktreeTree === null || !stagedWt.ok) {
 }
 const stagedTree = stagedWt.stdout.trim();
 
-// sites-pinned: tests/shared/pre-commit-gate-roundtrip-journal.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Read both path lists before either checkout can mutate the worktree.
 const stagedPaths = listTreePaths(stagedTree);
 const worktreePaths = listTreePaths(worktreeTree);

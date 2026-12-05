@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/content-key-seam.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The shared content-key seam (O2 ↔ F1) — the SOLE definition of the workflow's
  * derived keys (INV-CK-1). O2's append-only results ledger (re-association +

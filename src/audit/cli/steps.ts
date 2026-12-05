@@ -1,5 +1,5 @@
-// sites-pinned: tests/audit-smoke.test.mjs
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

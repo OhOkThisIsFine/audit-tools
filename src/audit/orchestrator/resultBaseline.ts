@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   METADATA_SCHEMA_VERSION,
   type ArtifactMetadataManifest,

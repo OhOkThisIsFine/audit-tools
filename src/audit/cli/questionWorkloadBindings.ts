@@ -1,4 +1,4 @@
-// sites-pinned: tests/review-evidence.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { compareCodeUnits, hashContent, stableStringify, toPosixPath } from "audit-tools/shared";
 import type { ArtifactBundle } from "../io/artifacts.js";
 import { projectRuleMatchesLens } from "../orchestrator/projectRuleEvidence.js";

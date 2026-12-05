@@ -1,5 +1,5 @@
 // <!-- comment-citation-exempt: names deliberately-retired symbols; this block records that history -->
-// sites-pinned: tests/audit/result-submit.test.ts, tests/remediate/result-submit.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The ONE per-item host-submission scan both ingests draw from.
  *
@@ -111,7 +111,7 @@ export async function scanBoundSubmission<TParsed>(params: {
   // and root containment alone would admit any other tracked file in the repo.
   resolveContainedPath(params.artifactsDir, absolutePath, label);
 
-  // sites-pinned: tests/audit/result-submit.test.ts, tests/remediate/result-submit.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   const read = params.source === undefined
     ? await readSubmissionDocument(absolutePath)
     : parseSubmissionSource(params.source);

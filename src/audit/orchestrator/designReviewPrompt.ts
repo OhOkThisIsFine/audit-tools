@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-scoped-evidence-guidance.test.mjs, tests/audit-smoke.test.mjs, tests/audit-review-scope.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { Finding } from "../types.js";
 import { compareCodeUnits, confidenceRank, severityRank, uniqueSorted } from "audit-tools/shared";

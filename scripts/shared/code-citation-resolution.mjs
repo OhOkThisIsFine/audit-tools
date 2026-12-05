@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/comment-code-citations-gate.test.ts, tests/shared/doc-code-citations-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The ONE citation-resolution engine behind the two prose-to-code gates:
 // `check:doc-code-citations` (markdown) and `check:comment-code-citations`
 // (source comments). Each gate decides which TEXT it reads; this module decides

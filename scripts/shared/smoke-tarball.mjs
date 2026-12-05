@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/release-qualification-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The single pack behind both packaged smokes.
 //
 // Both packaged smokes install the SAME single audit-tools package, and packing it

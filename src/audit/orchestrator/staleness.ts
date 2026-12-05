@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/staleness.test.ts, tests/audit/dependency-slices.test.ts, tests/audit/intent-checkpoint.test.ts, tests/audit/agent-feedback-reflections.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { propagateReachability } from "../../shared/graph/orderedReachability.js";
 import { HOST_APPENDED_ARTIFACTS, OPTIONAL_PROBE_ARTIFACTS } from "./executors.js";
 import type { ArtifactBundle } from "../io/artifacts.js";

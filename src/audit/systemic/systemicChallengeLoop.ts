@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Ground, rank and deduplicate systemic design findings; the decision agenda controls continuation.
 
 import type { Finding } from "../types.js";

@@ -1,4 +1,4 @@
-// sites-pinned: tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** Landed requirement, source-finding and execution-unit verification evidence. */
 export const CONTRACT_PIPELINE_VERIFICATION_REPORT_VERSION =
   "remediate-code-verification-report/v1alpha1" as const;

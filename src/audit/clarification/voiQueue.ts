@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-clarification.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Phase D — D1 pure primitive: the VALUE-OF-INFORMATION queue.
 //
 // Rank charter-alignment questions by how much charter-uncertainty each answer

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/tree-sitter-analyzers.test.ts, tests/audit/tree-sitter-batch.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { GraphEdge } from "audit-tools/shared";
 import { graphEdge, normalizeGraphPath } from "../graphPathUtils.js";
 import type { AnalyzerContext, AnalyzerOutput, LanguageAnalyzer } from "./types.js";

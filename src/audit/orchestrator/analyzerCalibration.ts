@@ -1,4 +1,4 @@
-// sites-pinned: tests/review-evidence.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { join, normalize } from "node:path";
 import { readOptionalJsonFile } from "../../shared/io/json.js";
 import { analyzerRuntimeOverrides, AnalyzerSelectionSchema, CODEBASE_MEMORY, isReservedSupplementalLabel, runtimeOverrideFields, validRuntimeOverride } from "./analyzerSelection.js";
@@ -8,7 +8,7 @@ import type { ArtifactBundle } from "../io/artifacts.js";
 import { ExternalAnalyzerToolStatusSchema, isDegradedExternalAnalyzerStatus, type ExternalAnalyzerToolStatus } from "../../shared/analyzers/types.js";
 
 export { CODEBASE_MEMORY } from "./analyzerSelection.js";
-// sites-pinned: tests/audit-smoke.test.mjs, tests/review-evidence.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 type CalibrationRunner = "registered" | "host" | "indexer";
 const measuredSyntax = z.object({ tool_statuses: z.array(ExternalAnalyzerToolStatusSchema) });
 

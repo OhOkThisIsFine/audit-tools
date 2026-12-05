@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/lane-demand.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 
 import { compareCodeUnits } from "../compareCodeUnits.js";

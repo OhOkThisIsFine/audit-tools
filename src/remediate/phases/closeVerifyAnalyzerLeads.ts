@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/close-verify-analyzer-leads.test.ts, tests/remediate/unit-source-outcomes.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   EXTERNAL_ANALYZER_CANDIDATES,
   loadAnalyzerPolicy,

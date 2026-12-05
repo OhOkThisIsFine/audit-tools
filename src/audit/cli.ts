@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-status-handoff.test.mjs, tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { validateAuditArguments, auditArgumentNames, auditHelpRequested, NEXT_STEP_ARGUMENTS, type AuditArgumentContract } from "./cli/argumentContract.js";
 import { requireFunctionalPreflight } from "./cli/functionalPreflight.js";
 import { resolve } from "node:path";

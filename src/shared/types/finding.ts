@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/audit-read-synthesis.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // <!-- comment-citation-exempt: names deliberately-retired symbols; this block records that history -->
 // Canonical machine contract for audit findings — the shape that flows from the
 // auditor's `audit-findings.json` into the remediator. Before Phase 0 `Finding`

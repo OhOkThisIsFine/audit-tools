@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/release-wiring.test.mjs, tests/release-qualification-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Single-package release helper for `audit-tools`. Bumps the version, tags `vX.Y.Z`,
 // pushes, creates a GitHub Release (which triggers the OIDC trusted-publishing
 // workflow), then waits for the publish run + npm registry propagation.

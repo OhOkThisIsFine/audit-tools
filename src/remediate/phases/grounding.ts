@@ -20,7 +20,7 @@ import {
   resolveBasenameToTrackedPath,
 } from "audit-tools/shared";
 import type { Finding } from "../state/types.js";
-// sites-pinned: tests/remediate/grounding.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Resolve a cited path against the repository root. A RELATIVE citation is read
  * in either separator spelling: a Windows host writes `src\a.ts`, and on a POSIX

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/step-scaffold.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { runAuditStep } from "./auditStep.js";
 import { getArtifactsDir, getFlag, getRootDir } from "./args.js";
 

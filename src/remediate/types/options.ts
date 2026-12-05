@@ -1,6 +1,4 @@
-// sites-pinned: tests/remediate/landing-gates-close.test.ts
-//   The added seam is test-only wiring for the landing-gate close leg; that
-//   suite is what fails if the option stops reaching the leg.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { AnalyzerLeadVerifyOverrides } from "../phases/closeVerifyAnalyzerLeads.js";
 import type { LandingGateVerifyOverrides } from "../phases/closeVerifyLandingGates.js";
 import type { HeadEvidenceOverrides } from "../phases/closeVerifyHeadEvidence.js";

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/remediate/fixture-generator-drift-guard.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {

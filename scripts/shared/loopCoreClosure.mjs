@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/loop-core-closure.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The loop-core set's REACH, as a property of the code rather than of whoever
 // last refactored it.
 //
@@ -131,7 +131,7 @@ const MUTATING_CALLS = new Set([
   'copyFile', 'copyFileSync', 'chmod', 'chmodSync', 'symlink', 'symlinkSync', 'truncate', 'truncateSync',
 ]);
 
-// sites-pinned: tests/shared/loop-core-closure.test.ts, tests/shared/script-entry-regressions.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function containsMutatingCall(node) {
   if (ts.isCallExpression(node)) {
     const callee = node.expression;

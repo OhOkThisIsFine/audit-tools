@@ -1,5 +1,5 @@
 import { parseReviewSubmissionEnvelope, ReviewRequirementSchema } from "../../shared/types/reviewIndependence.js";
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The audit draw of the shared submission core: how a GATE lane's bound path is
  * computed, and where the expected-set / ledger for those lanes are persisted.

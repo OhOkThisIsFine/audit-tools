@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/f1.test.ts, tests/audit/lens-coverage-real-report.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Single authority for "is this UNIT excluded by the host's STRUCTURED intent
  * scope" — the per-unit disposition derived from the shared per-file exclusion

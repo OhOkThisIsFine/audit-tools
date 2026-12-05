@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/backlog-line-numbers.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Refuse bare LINE NUMBERS in citation position in docs/backlog/*.md.
 //
 // WHY. The durable-traps rule is explicit: "Cite a SYMBOL, never a bare line

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/extractor-token-regressions.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Shared bootstrap heuristics for the extractor layer. These rules run before
  * richer graph/unit analysis exists, so they intentionally favor recall over

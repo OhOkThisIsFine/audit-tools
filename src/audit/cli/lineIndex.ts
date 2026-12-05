@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/line-index-measurements.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { resolve } from "node:path";
 import { countLines } from "./args.js";
 import { isFileMissingError } from "audit-tools/shared";

@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/prompt-renders-its-contract.test.ts, tests/audit/charter-emit-order.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { CharterProvenanceSchema } from "audit-tools/shared";
 import type { Ceiling, CharterLaneKind } from "audit-tools/shared";
 

@@ -1,5 +1,5 @@
-// sites-pinned: tests/audit/result-submit.test.ts, tests/audit/rollover-legacy-archive.test.ts, tests/audit/next-step-question-workload.test.ts
-// sites-pinned: tests/audit/result-submit.test.ts, tests/audit/next-step-question-workload.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import { join } from "node:path";

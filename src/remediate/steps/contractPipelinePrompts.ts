@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate-judge-counterexamples.test.mjs, tests/remediate-mixed-guidance.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { ReviewRequirement } from "../../shared/types/reviewIndependence.js";
 import type { AdversarialDepth } from "../riskSignal.js";
 import type { PlanReviewRole, PlanSource, CanonicalPlan, PlanReviewHistory } from "../contractPipeline/executionPlan.js";

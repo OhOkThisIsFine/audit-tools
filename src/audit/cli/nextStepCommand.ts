@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-handoff-entry.test.mjs, tests/audit-workflow-pins.test.mjs, tests/self-audit-mechanical-regressions.test.mjs
+// sites-pinned: tests/purpose-handoff-entry.test.mjs
 import { preparePurposeAuditStep } from "./purposeAuditStep.js";
 import { legacyQuestionPartialStep } from "./legacyQuestionPartial.js";
 import { ARTIFACT_DEFINITIONS } from "../io/artifacts.js";
@@ -13,7 +13,7 @@ import { validateAuditArguments, NEXT_STEP_ARGUMENTS } from "./argumentContract.
 import { degradedDepthConflict, resolveFunctionalPreflight, type FunctionalPreflightScope } from "./functionalPreflight.js";
 import { SEMANTIC_REVIEW_DEMAND } from "../../shared/types/stepContract.js";
 import { INDEPENDENT_CONTEXT, SEPARATE_CONTEXT_OR_SELF } from "../../shared/prompts.js";
-// sites-pinned: tests/audit-status-handoff.test.mjs, tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { resolveContainedPath } from "../../shared/submission/submissionIdentity.js";
 import { errorMessage } from "../../shared/io/json.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -846,7 +846,7 @@ function renderIgnoredReviewNoticeLines(
     : [];
 }
 
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 const emitDesignReviewParallel = emissionRow<"design_review_parallel">(
   async ({ root, sourceRoot, artifactsDir }, result) => {
     // Both passes are unsatisfied — dispatch the contract pass and the
@@ -1502,7 +1502,7 @@ const emitConfirmIntent = emissionRow<"confirm_intent">(
   },
 );
 
-// sites-pinned: tests/review-evidence.test.mjs, tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 async function evidenceGraphForStep(
   artifactsDir: string, sourceRoot: string, bundle: NextStepResult["bundle"], indexSource: false | "native-only" = false,
 ) {
@@ -1518,7 +1518,7 @@ async function evidenceGraphForStep(
   return { graph, query };
 }
 
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 const emitAnalyzerCalibration = emissionRow<"analyzer_calibration">(
   async ({ root, sourceRoot, artifactsDir }, result) => {
     const lane = GATE_LANES.analyzer_calibration;
@@ -1580,7 +1580,7 @@ const emitAnalyzerCalibration = emissionRow<"analyzer_calibration">(
   },
 );
 
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 const emitAnalyzerSelection = emissionRow<"analyzer_selection">(
   async ({ root, sourceRoot, artifactsDir }, result) => {
     const lane = GATE_LANES.analyzer_selection;

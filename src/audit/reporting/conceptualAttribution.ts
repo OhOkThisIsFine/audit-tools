@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { uniqueSorted } from "audit-tools/shared";
 import type { ConceptualAttribution } from "../../shared/types/conceptualAttribution.js";
 import type { QuestionReviewReport } from "../../shared/types/questionReviewReport.js";

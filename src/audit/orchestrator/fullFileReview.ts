@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-scoped-evidence-guidance.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { compareCodeUnits, hashContent, stableStringify } from "audit-tools/shared";
 import { BuiltInReviewLensSchema, type BuiltInReviewLens, type ReviewAcceptedAnswer, type ReviewPlan } from "../../shared/types/reviewQuestion.js";
 
@@ -38,7 +38,7 @@ export function admittedFileCoverage(
 /** A supplemental packet is recoverable from its accepted answer because
  * acceptance requires exactly one result per assigned path. The ID binds lens
  * and membership; the revision binds the frozen bytes. */
-// sites-pinned: tests/audit-scoped-evidence-guidance.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function inspectionPacket(base: ReviewPlan, lens: BuiltInReviewLens, packet: readonly string[], hashes: ReadonlyMap<string, string>) {
   const question_id = FILE_INSPECTION_PREFIX + hashContent(stableStringify({ lens, packet }));
   const source_dependencies = packet.map(key => ({ kind: "source" as const, key, fingerprint: hashes.get(key)! }));

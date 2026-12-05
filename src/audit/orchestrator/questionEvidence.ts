@@ -1,4 +1,4 @@
-// sites-pinned: tests/review-evidence.test.mjs, tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readFile, realpath } from "node:fs/promises";
 import { compareCodeUnits } from "../../shared/compareCodeUnits.js";
 import { resolveWithinRoot } from "../../shared/io/pathContainment.js";

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/philosophy-brief-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Philosophy-brief reconciliation gate.
 //
 // `docs/project-philosophy.md` carries THE BRIEF — the canonical condensed

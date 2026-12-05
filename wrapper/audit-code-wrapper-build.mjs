@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileExists, newestMtimeMs } from './audit-code-wrapper-io.mjs';
 import { resolveWithinRoot } from '../scripts/shared/primitives.mjs';
 
-// sites-pinned: tests/wrapper-recovery-contract.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 const repoRoot = join(import.meta.dirname, '..');
 const distEntry = join(repoRoot, 'dist', 'audit', 'index.js');
 const tsconfigPath = join(repoRoot, 'tsconfig.json');
@@ -172,7 +172,7 @@ export async function ensureBuilt() {
     return;
   }
 
-  // sites-pinned: tests/shared/wrapper-build-lock.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   const errors = [];
   try {
     if (await shouldBuildDist()) await runBuild(npmExecutable(), ['run', 'build']);

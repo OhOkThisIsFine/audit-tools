@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/phase-close.test.ts, tests/remediate/artifacts-validation.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { CONTRACT_PIPELINE_VERIFICATION_REPORT_VERSION, isRecord, type ValidationIssue } from "audit-tools/shared";
 
 export function validateVerificationReport(value: unknown, path = "verification_report"): ValidationIssue[] {

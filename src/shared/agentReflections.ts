@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/agent-reflections.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Agent meta-audit reflections: a canonical, opt-in feedback channel shared by
 // both orchestrators. Workers may append one reflection per task/item (NDJSON)
 // to `agent-feedback.jsonl` in the run's artifacts dir — shape single-sourced by

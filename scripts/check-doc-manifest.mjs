@@ -296,7 +296,7 @@ const invokedDirectly =
 
 if (invokedDirectly) main();
 
-// sites-pinned: tests/shared/doc-code-citations-gate.test.ts, tests/shared/retired-infrastructure.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** Paths the doc-manifest `excluded` row names (exact or pattern). */
 export function excludedDocMatchers() {
   const row = DOC_MANIFEST.find((r) => r.type === "excluded");

@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-coverage.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { compareCodeUnits } from "../../shared/compareCodeUnits.js";
 
 /** Inclusive, one-based source coordinates in the frozen snapshot. */

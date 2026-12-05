@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/hook-session-gates.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The "are you sure that was all taken care of?" challenge, automated.
 //
 // Asking that question by hand at the end of a sprint reliably surfaces real

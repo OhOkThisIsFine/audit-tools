@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/loader-fragments-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Canonical loader-instruction fragments, declared as DATA so the shipped
 // loader assets can be reconciled against them mechanically.
 //

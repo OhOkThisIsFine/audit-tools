@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/friction-capture-closeout.test.ts, tests/remediate/next-step-lifecycle.test.ts, tests/remediate/phase-close.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   writeStepContract,
   writeBlockedStepContract,

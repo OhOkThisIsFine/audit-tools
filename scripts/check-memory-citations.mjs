@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/memory-crosslink-gate.test.ts, tests/shared/memory-citations-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * check-memory-citations.mjs — every `memory: <name>` citation in a tracked doc
  * must resolve to a real memory file.
@@ -41,7 +41,7 @@ import { hostMemoryDir } from "./shared/hostMemoryDir.mjs";
 
 import { isScriptEntry } from "./shared/primitives.mjs";
 
-// sites-pinned: tests/shared/script-entry-regressions.test.ts, tests/shared/memory-citations-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function main() {
   // The store path is derived in ONE place (scripts/shared/hostMemoryDir.mjs): the
   // repository-identity rule, the host's slug rule, and the $AUDIT_TOOLS_MEMORY_DIR

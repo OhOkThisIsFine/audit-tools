@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/wrapper-io-parity.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { access, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname } from 'node:path';

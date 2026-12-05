@@ -1,5 +1,5 @@
 import { TRIAGE_RESOLUTION_FILENAME } from "../state/decisionConsumption.js";
-// sites-pinned: tests/remediate/artifacts-validation.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { collectFilesSorted } from "../../shared/io/collectFilesSorted.js";

@@ -1,8 +1,4 @@
-// sites-pinned: tests/shared/landing-gates.test.ts, tests/remediate/host-handoff.test.ts
-//   The discovery/vocabulary/scope rules are pinned by the shared suite; the
-//   per-item wiring that remains (the glossary write scope) is pinned by the
-//   host-handoff suite's "landing gates" block, and the close leg by
-//   tests/remediate/landing-gates-close.test.ts.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 //
 // The repository's LANDING GATES: the tree-wide guard suites and the cheap
 // release gates a LANDING must run, discovered from the target repository's own

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/agents-region-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // AGENTS.md points at the live canonical instructions. It does not copy their
 // contents, byte count or revision, so an ordinary CLAUDE.md edit needs no sync.
 // This checks the active opening directive and its target, not instruction

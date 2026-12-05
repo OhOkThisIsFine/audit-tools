@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-changed-site-pins-cycle3.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // (both draws bind their worker prompts here, so a change to where the digest
 // stops moves every `prompt_sha256` the tests re-derive from the prompt text)
 /**

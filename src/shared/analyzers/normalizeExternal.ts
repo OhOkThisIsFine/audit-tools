@@ -43,7 +43,7 @@ function normalizeExternalSeverity(value: string | undefined): SeverityEnum {
  * A path outside the repository root is left as-is: it is not repo-relative, and
  * silently rewriting it would invent an identity the tool never reported.
  */
-// sites-pinned: tests/shared/external-analyzer-normalizers.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function toRepoRelativeAnalyzerPath(
   repoRoot: string | undefined,
   rawPath: string,

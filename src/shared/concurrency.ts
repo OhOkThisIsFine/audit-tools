@@ -1,4 +1,4 @@
-// sites-pinned: tests/map-with-concurrency.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Run `fn` over `items` with a bounded number of concurrent in-flight calls,
  * preserving input order in the returned results. A small primitive for

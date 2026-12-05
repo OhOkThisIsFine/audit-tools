@@ -15,7 +15,7 @@ import { resolveWithinRoot } from "../../../shared/io/pathContainment.js";
  * floor. The runtime is initialised once and parsed grammars are cached.
  */
 
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Minimal structural typings — web-tree-sitter is an optional dependency, so we
 // avoid a hard type import and model only the surface the analyzers use.
 export interface TsNode {

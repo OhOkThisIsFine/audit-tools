@@ -15,7 +15,7 @@
  * consumers rely on (e.g. the grounding-status breakdown, where most findings
  * have no grounding verdict at all).
  */
-// sites-pinned: tests/shared/count-by.test.ts, tests/shared/findings-report-lens-coverage.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export function countBy<T>(
   items: Iterable<T>,
   selectKey: (item: T) => string | undefined,

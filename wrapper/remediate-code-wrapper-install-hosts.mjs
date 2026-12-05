@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediation-entrypoints-regression.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { mkdir, mkdtemp, readFile, rm, unlink } from 'node:fs/promises';
 import { assertDirectoryExists, collectVerifyCheck, ensureFile, ensureHostBootstrap, getFlag, normalizeNewlines, renderPromptFile, requireFlagValue, splitFrontmatter, toRepoRelativePath } from './shared-install-hosts.mjs';
 import { tmpdir } from 'node:os';
@@ -1062,7 +1062,7 @@ export async function detectBootstrapRefreshReason(root, host) {
   return null;
 }
 
-// sites-pinned: tests/repo-root-artifact-suffix.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export function ensureBootstrap(argv) {
   return ensureHostBootstrap(argv, {
     defaultHost: DEFAULT_INSTALL_HOST,

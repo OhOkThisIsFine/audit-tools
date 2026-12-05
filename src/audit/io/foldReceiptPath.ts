@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/submission-staging.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { isFileMissingError } from "../../shared/io/json.js";

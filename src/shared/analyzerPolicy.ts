@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/analyzer-run-consent.test.ts, tests/audit/analyzer-consent-offer.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { withArtifactTreeHold } from "./io/artifactTreeHold.js";
 import { AnalyzerRunConsentDecisionSchema, updateRunConsentUnlocked } from "./analyzerRunConsent.js";
 import { join, isAbsolute } from "node:path";

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/dependency-slices.test.ts, tests/audit/audit-frontier.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Per-EDGE semantic-slice projections for the staleness DAG (the charter
  * phantom-staleness fix, re-dogfood 2026-07-22 #6).

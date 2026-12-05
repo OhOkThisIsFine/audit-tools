@@ -54,7 +54,7 @@ export function renderBaseline(files) {
   return `${JSON.stringify({ note: "Pre-mechanism review records with no routing declaration. This list only SHRINKS: declare a record's routing and re-run with --update-baseline, or the stale entry is a red.", files: [...files].sort() }, null, 2)}\n`;
 }
 
-// sites-pinned: tests/shared/script-entry-regressions.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function readBaseline() {
   const path = join(root, BASELINE_PATH);
   if (!existsSync(path)) return [];
@@ -271,7 +271,7 @@ function main(args) {
   );
 }
 
-// sites-pinned: tests/shared/review-routing-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 if (isScriptEntry(import.meta.url, process.argv)) {
   const args = guardArgv(process.argv.slice(2), {
     name: "check-review-routing",

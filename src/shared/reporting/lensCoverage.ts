@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/lens-coverage-real-report.test.ts, tests/audit/lens-coverage-reports-unexercised.test.ts, tests/shared/findings-report-lens-coverage.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The ONE derivation of `lens_coverage` — what each lens the operator selected
  * actually delivered.

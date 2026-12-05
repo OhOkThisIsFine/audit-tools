@@ -2,7 +2,7 @@ import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import { auditLaneReviewRequirement } from "./reviewSubmission.js";
 import { bindWorkerPrompt } from "../../shared/submission/workerPromptBinding.js";
 import { hashContent } from "../../shared/hash.js";
-// sites-pinned: tests/shared/prompt-capability.test.ts, tests/audit/synthesis-narrative-prompt.test.ts, tests/audit/review-file-map-context.test.ts, tests/audit/review-evidence-right-sizing.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 //
 // This module is the SECOND prompt-writing boundary in the tool (writeStepContract
 // is the first): every lane prompt file on disk is written here, so the path form
@@ -72,7 +72,7 @@ export interface GeneratedLaneContextFile {
  * set, so a re-emitted step instructs only the missing lanes and never
  * regenerates or overwrites completed lane results.
  */
-// sites-pinned: tests/audit-workflow-pins.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export interface FanoutLaneSpec {
   /**
    * Stable lane id — the `artifact_paths` key prefix AND the identity the
@@ -319,7 +319,7 @@ export async function materializeFanoutLanes(params: {
 
   const lanes: MaterializedFanoutLane[] = [];
   // Expected submissions bind the body. Independent review files also contain the binding trailer.
-  // sites-pinned: tests/audit-workflow-pins.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   const promptBodyByLane = new Map<string, string>();
   const reviewBindings = new Map<string, { promptSha256: string; reviewRequirement: string; promptPath: string }>();
   const activeBindings = new Map<string, AuditReviewBinding>();

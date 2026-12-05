@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/maintainer-behavior.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Regenerate the SEEK INDEX in `docs/backlog.md` from the split backlog
 // (`docs/backlog/*.md`).
 //

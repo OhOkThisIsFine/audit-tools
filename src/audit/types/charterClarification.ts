@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-clarification.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { Finding } from "../types.js";
 import type {
   CharterDifferenceQuestion,

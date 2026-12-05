@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/artifact-tree-lock-single-surface.test.ts, tests/audit/artifact-tree-lock.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { basename } from "node:path";
 import { artifactTreeLockPath } from "./auditToolsPaths.js";
 import { withFileLock, type AssertLockOwnership } from "./fileLock.js";

@@ -1,5 +1,5 @@
 import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
-// sites-pinned: tests/audit/functional-preflight.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";

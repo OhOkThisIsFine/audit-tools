@@ -46,11 +46,7 @@
 //                     review also covers. Each such path must be named: the
 //                     attestation refuses rather than vouch for content silently.
 //
-// sites-pinned: tests/shared/ledger-suite-transition.test.ts, tests/shared/loop-core-attestation-ledger.test.ts, tests/shared/attest-derived-file-preflight.test.ts, tests/shared/pre-commit-gate-attestation.test.ts
-//   Each suite spawns this hook against a throwaway repo: the ledger suite
-//   drives the ledger write/stage and --include-unvouched refusals, the
-//   preflight suite the preflight-before-ledger ordering, and the gate suite
-//   the tree-bound attestation record the pre-commit gate reads.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

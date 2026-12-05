@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/friction-capture-closeout.test.ts, tests/remediate/recover-verb-branches.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { CurrentRemediationHostState } from "../steps/dispatch/hostContracts.js";
 import { REMEDIATION_STATE_CONTRACT_VERSION, type RemediationState } from "./store.js";
 

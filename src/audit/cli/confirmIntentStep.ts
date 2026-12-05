@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-smoke.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { IntentCheckpointSchema, FileDispositionStatusSchema } from "audit-tools/shared";
 import { BUILT_IN_REVIEW_LENSES } from "../../shared/types/reviewQuestion.js";
 import { REVIEW_LENS_PLAYBOOKS } from "../orchestrator/reviewLensPlaybooks.js";

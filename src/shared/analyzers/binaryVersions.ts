@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/binary-versions.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /** Exact tagged upstream stdout grammars. Compatibility pins are compared by the resolver. */
 function lines(stdout: string): string[] {
   const text = stdout.replace(/\r\n/g, "\n").replace(/\n$/, "");

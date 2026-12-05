@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/push-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Agent-only protected-branch push boundary. Bind the checkout-local suite
 // stamp to each local source tree actually sent to main/master. The payload cwd
 // (or process cwd) identifies the checkout; CLAUDE_PROJECT_DIR may name another

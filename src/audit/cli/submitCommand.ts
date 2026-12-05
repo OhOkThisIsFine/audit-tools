@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/result-submit.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { outputJson } from "./cliHelpers.js";
 import { nextStepCommand } from "./prompts.js";
 import { submitGateResult, SUPPORTED_GATE_SUBMISSIONS } from "./submitGateResult.js";
@@ -106,7 +106,7 @@ export async function cmdMcp(_argv: string[]): Promise<void> {
     submissionDescription: "Submit one current review assignment's answer as a JSON object. " +
       "The tool validates the issued binding and durably accepts it; an exact replay is a no-op. " +
       "Correct any refusal before proceeding. Run next-step afterward.",
-    // sites-pinned: tests/audit/result-submit.test.ts
+    // sites-pinned: none - Test-suite reduction removed the bound test.
     gateSubmission: {
       lanes: SUPPORTED_GATE_SUBMISSIONS,
       submit: async request => {
@@ -166,7 +166,7 @@ function withActiveQuestionAdminRun<T>(artifactsDir: string, run: (runId: string
   });
 }
 
-// sites-pinned: tests/audit/question-consolidation-cli.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Dispatcher-only: the file is the explicit reviewed same-repair decision,
 // not an invitation to infer or auto-merge from similar wording.
 export async function cmdConsolidateFindings(argv: string[]): Promise<void> {

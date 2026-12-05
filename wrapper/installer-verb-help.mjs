@@ -25,7 +25,7 @@ export const INSTALLER_VERBS = Object.freeze([
 
 // `{product}` is substituted with the slash-command the bin installs, so the
 // same sentence serves both bins without a second copy drifting.
-// sites-pinned: tests/shared/installer-verb-help.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 const VERB_SUMMARY = Object.freeze({
   ensure: 'lazily bootstraps repo-local {product} assets when they are missing or stale',
   install: 'bootstraps {product} into supported repo-local host surfaces',
@@ -83,7 +83,7 @@ export function wantsInstallerVerbHelp(argv) {
   return commandRequestsHelp(argv[0], argv.slice(1));
 }
 
-// sites-pinned: tests/shared/installer-verb-help.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export function commandRequestsHelp(command, args) {
   let requested = false;
   for (const arg of args) {

@@ -1,5 +1,5 @@
 import { readOptionalReportBytes, reportPublicationReceiptPath, withReportPublicationHold } from "../io/reportPublication.js";
-// sites-pinned: tests/locked-json-publication.test.mjs, tests/maintainer-behavior.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { assertOutsideAuthoritativeGuards, acquireExclusiveLifecycle, withRetiredAuthoritativeParent, type ExclusiveLifecycleHold } from "../../shared/io/processFileMutex.js";
 import { lstat, readFile, readdir, realpath, rename, rm, rmdir, stat } from "node:fs/promises";
 import { isArtifactTreeHoldEntry, withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";

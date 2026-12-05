@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/nightly-decision-key.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Does a free-text decision field actually cite a nightly ledger key it claims?
 //
 // THE TRAP. Both attestation producers (`.claude/hooks/attest-loop-core-review.mjs`

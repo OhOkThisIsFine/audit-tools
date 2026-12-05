@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/backlog-budget-unit.test.ts, tests/shared/backlog-consolidated.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // The ONE definition of "a backlog entry", shared by the budget gate
 // (scripts/check-backlog-budget.mjs) and the roadmap/seek-index generators
 // (scripts/shared/generate-handoff-roadmap.mjs). Both files previously carried a

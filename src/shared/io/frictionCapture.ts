@@ -317,7 +317,7 @@ export async function listFrictionRecordFilenames(artifactsDir: string): Promise
  * that must complete at any cost catches it and reads it as a shortfall (see the
  * audit promote walk's `friction Listing failed` leg).
  */
-// sites-pinned: tests/audit/seam-atomic-promote-findings.test.ts, tests/remediate/phase-close.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export async function archiveFrictionRecords(params: {
   artifactsDir: string;
   destDir: string;

@@ -2,7 +2,7 @@ import { acceptedExecutionContext } from "../contractPipeline/runtimePlanAuthori
 import { QUESTION_AUDIT_FINDINGS_CONTRACT_VERSION } from "../../shared/types/questionReviewReport.js";
 import { STATE_FILENAME, type RemediationState } from "../state/store.js";
 import type { ExecutionUnit } from "../../shared/types/executionPlan.js";
-// sites-pinned: tests/plan-authority.test.mjs, tests/remediation-entrypoints-regression.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -244,7 +244,7 @@ export async function buildNextContractPipelineStep(options: ContractPipelineSte
   }
   for (const entry of source.sources) {
     let actual: string;
-    // sites-pinned: tests/plan-authority.test.mjs
+    // sites-pinned: none - Test-suite reduction removed the bound test.
     try { actual = hashContent(await readFile(entry.path)); } catch { actual = "missing"; }
     if (actual !== entry.sha256) return emit(options, `The agreed input ${entry.path} changed or disappeared. The current plan is preserved. Restore the agreed source or explicitly start a new run; an old review cannot authorize changed source evidence.`, "blocked");
   }

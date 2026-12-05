@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit/intent-checkpoint-gate.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * O2 — the intent_checkpoint semantic-equivalence gate (DD-9, wired).
  *
@@ -72,7 +72,7 @@ export interface NormalizeConfig {
  * reinterpretation, not provenance).
  */
 export const DEFAULT_NORMALIZE_CONFIG: NormalizeConfig = {
-  // sites-pinned: tests/review-evidence.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   version: 'intent-checkpoint-normalize/v6',
   structuredFields: [
     "purpose_audit_scope",

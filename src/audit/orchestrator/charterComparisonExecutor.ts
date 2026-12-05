@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-comparison-executor.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { ExecutorRunResult } from "./executorResult.js";
 import type { CharterRegister } from "../types/charterRegister.js";

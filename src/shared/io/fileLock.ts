@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/fileLock.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { access, writeFile, unlink, stat, readFile, mkdir, utimes } from "node:fs/promises";
 import { constants } from "node:fs";
 import { dirname } from "node:path";

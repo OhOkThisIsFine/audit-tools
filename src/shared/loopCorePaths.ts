@@ -1,4 +1,4 @@
-// sites-pinned: tests/checked-in-artifacts.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Single source of truth for the "loop-core" path set — the persisted workflow,
 // host-handoff, verification, and orchestrator-step substrate whose changes carry
 // the highest blast radius. The surviving consumers are pre-build enforcement

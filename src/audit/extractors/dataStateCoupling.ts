@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/structure-decomposition.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Data/state coupling extractor (Phase B behavior-exhibited source; design of
 // record spec/conceptual-design-review-design.md §"Structure decomposition
 // sources"): "code touching the same artifact/state even with no direct call."

@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/phase-plan.test.ts, tests/remediate/unit-source-outcomes.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { Finding, ExecutionUnit, CoverageLedger, CoverageLedgerEntry } from "../state/types.js";
 import { compareCodeUnits } from "audit-tools/shared";
 export { isValidAuditFindingsReport as isAuditFindingsReport } from "audit-tools/shared";

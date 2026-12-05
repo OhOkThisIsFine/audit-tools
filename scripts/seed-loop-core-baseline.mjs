@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/loop-core-attestation-ledger.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Writes the loop-core attestation ledger's one BASELINE: the loop-core content
 // of a commit, recorded as exactly that and nothing more — no reviewer, no
 // verdict. A baseline entry passes `check:loop-core-attestations` only while the

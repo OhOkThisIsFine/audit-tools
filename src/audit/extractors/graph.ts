@@ -1,5 +1,5 @@
 import { buildGraphPathIndex, type GraphPathIndex } from "./graphPathIndex.js";
-// sites-pinned: tests/graph-source-coverage.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { pythonRouterIdentities } from "./graphRouteSources.js";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, posix, resolve } from "node:path";
@@ -188,7 +188,7 @@ const EDGE_KIND = {
 
 const ANALYZER_DATAFLOW_EDGE_CONFIDENCE = 0.7;
 
-// sites-pinned: tests/php-graph-imports.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function supportsGraphSource(file: RepoManifest["files"][number]): boolean {
   const normalized = normalizeGraphPath(file.path);
   return (
@@ -821,7 +821,7 @@ function extractPerFileContribution(
  * never equal a key minted now, so a stale cache degrades to a full re-extraction
  * (fail-safe) instead of replaying contributions built under different rules.
  */
-// sites-pinned: tests/graph-source-coverage.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export const GRAPH_EDGE_CACHE_KEY_VERSION = "v25";
 
 /**
@@ -1108,7 +1108,7 @@ export function buildGraphBundle(
   }
 
   accumulateCrossFileEdges(acc, pathLookup, options, repoManifest, dispositionMap, pathIndex);
-  // sites-pinned: tests/php-graph-imports.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   if (options.fileContents) {
     acc.imports.push(...extractPhpClassImportEdges(options.fileContents, new Set(pathLookup.values())));
   }

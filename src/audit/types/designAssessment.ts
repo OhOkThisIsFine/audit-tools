@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Finding } from "../types.js";
 
-// sites-pinned: tests/audit/prompt-contract-dogfood-defects.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The categories the deterministic design-assessment producers stamp on their
  * LEADS (`src/audit/extractors/designAssessment.ts`). One home: each producer's

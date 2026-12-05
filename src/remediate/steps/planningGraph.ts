@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/planning-graph.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { AUDIT_TOOLS_DIRNAME, auditArtifactsDir, auditFindingsPath, hashContent, readOptionalTextFile, writeTextFile } from "audit-tools/shared";

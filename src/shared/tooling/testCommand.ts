@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/testCommand.test.ts, tests/shared/maven-command-discovery.test.ts, tests/shared/command-discovery-integration.test.ts, tests/remediate/arbitrary-repository-gates.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 

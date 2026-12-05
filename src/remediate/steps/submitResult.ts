@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/result-submit.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { StateStore } from "../state/store.js";
 import { currentHostBoundaryState, requireStateRunId } from "../state/runIdentity.js";
 import { submitRemediationHostResult, type RemediationSubmitReport } from "./dispatch/hostHandoff.js";

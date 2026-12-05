@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/binary-fetcher.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { BinaryFetcher } from "./binaryAcquisition.js";
 
 /** Response-owning transport. Cancellation requests are bounded, never cleanup awaits. */

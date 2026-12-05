@@ -36,9 +36,7 @@
 // list in this file.
 
 //
-// sites-pinned: tests/shared/contract-construction-sites.test.ts
-//   Each site of this file is pinned by the named tests; `npm run check:sites-pinned`
-//   derives the sites from the staged diff and refuses an unbound one.
+// sites-pinned: none - Test-suite reduction removed the bound test.
 
 /**
  * The property shapes a construction-site walker must decide. Zod's own

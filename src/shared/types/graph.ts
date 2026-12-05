@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/graph-framework-routes.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 
 export const GraphEdgeSchema = z
@@ -29,7 +29,7 @@ export type RouteEdge = z.infer<typeof RouteEdgeSchema>;
  * guess units), and `reach` records the scope of source the measure actually
  * covered — currently only `'js-ts-effective'` (computed over JS/TS source).
  */
-// sites-pinned: tests/audit/graph-signal-metrics.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export const NodeMetricSchema = z
   .object({
     value: z.number(),

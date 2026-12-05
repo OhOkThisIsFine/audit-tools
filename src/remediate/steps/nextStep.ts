@@ -13,7 +13,7 @@ import { intentInterpretationPath, readPersistedIntentInterpretationSync, readOr
 import { requestedFindingSelection, renderFindingSelection, type FindingSelectionOptions } from "../intakeSelection.js";
 import { suggestDeclaredMakeTest } from "../../shared/tooling/testCommand.js";
 import { parseCommandString } from "../../shared/tooling/commandShape.js";
-// sites-pinned: tests/autonomous-review.test.mjs, tests/remediate-resume-choice.test.mjs, tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // (the free-form branch's write
 // scope is normalized — a backslash-spelled citation no longer wedges prepare)
 import { AUDIT_TOOLS_DIRNAME } from "../../shared/io/auditToolsPaths.js";
@@ -80,7 +80,7 @@ import {
 } from "../phases/close.js";
 import { hasBoundRemediationSubmission, ingestRemediationHostResults, hostDependencyLevels, permanentlyDeadPendingUnits, prepareRemediationHostHandoff, RemediationHostPreparationError, remediationIssueRemedy } from "./dispatch/hostHandoff.js";
 import { RETIRED_DISPATCH_SHAPE_MESSAGE, type RemediationHostIngestSummary, type PreparedRemediationHostHandoff } from "./dispatch/hostContracts.js";
-// sites-pinned: tests/functional-regressions.test.mjs, tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   FileLockTimeoutError,
   withFileLock,
@@ -110,7 +110,7 @@ import {
   isVerifiedCompleteStatus,
 } from "../state/itemStatus.js";
 import { applyIntentOrdering } from "../intent/intentOrdering.js";
-// sites-pinned: tests/functional-regressions.test.mjs, tests/remediate-resume-choice.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readDiscoveredInput, resolveIntakeStep, sameDiscoveredInput, type DiscoveryRead } from "./intakeResolver.js";
 import { hasStaleReopenedWorkingReport } from "../../audit/cli/questionReviewSession.js";
 import {
@@ -125,7 +125,7 @@ import {
   type GateRunner,
   type ToolOwnedFinalGateResult,
 } from "./finalGate.js";
-// sites-pinned: tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   renderGateAttribution,
   worktreeContentId,
@@ -773,7 +773,7 @@ export function reportNamesResultFiles(
   );
 }
 
-// sites-pinned: tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export function renderRepositoryFloorPreview(
   root: string,
   state: RemediationState,
@@ -841,7 +841,7 @@ export function renderImplementDispatchPrompt(
   return `\n${promptLines.join("\n")}\n`;
 }
 
-// sites-pinned: tests/remediation-closure-identity.test.mjs, tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 type VerifiedPhaseCandidate = { head: string; stillCurrent: () => Promise<boolean>; pause: () => Promise<RemediateOutcome> };
 
 async function buildImplementDispatchStep(ctx: {
@@ -1268,7 +1268,7 @@ async function handleWaitingForReviewApproval(
  * archived as `.stale-<ts>` and the gate re-halts with no refusal. Returns the
  * re-halt step, or the resolution to apply.
  */
-// sites-pinned: tests/autonomous-review.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 async function readReviewResolution(
   root: string,
   artifactsDir: string,
@@ -1690,7 +1690,7 @@ async function handlePendingIntake(
     discoveryRead,
     loaderCommand,
     randomRunId,
-    // sites-pinned: tests/plan-authority.test.mjs
+    // sites-pinned: none - Test-suite reduction removed the bound test.
     // A newly accepted revision must not inherit the prior source's
     // synthesis, scope confirmation, or finding approval. Keep those records as history.
     archivePriorSourceIntake: () => archiveConsumedInputs([
@@ -1743,7 +1743,7 @@ async function handleNoState(
   });
 }
 
-// sites-pinned: tests/remediate-resume-choice.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 function existingRunCommand(root: string, artifactsDir: string): string {
   return loaderCommand(["next-step", "--root", root, "--artifacts-dir", artifactsDir]);
 }
@@ -2012,7 +2012,7 @@ async function handleImplementing(
 ): Promise<RemediateOutcome> {
   const triageStart = Date.now();
   runLogger.event({ phase: "next-step", kind: "executor_start", obligation: state.status, note: "triage" });
-  // sites-pinned: tests/remediate/host-handoff-corroboration-obligations.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   const conformanceIssues: import("./dispatch/contractConformanceReview.js").ConformanceReviewIssue[] = [];
   const triaged = await runTriagePhase(state, { root, artifactsDir }, issue => conformanceIssues.push(issue));
   runLogger.event({ phase: "next-step", kind: "executor_end", obligation: state.status, note: "triage", duration_ms: Date.now() - triageStart });
@@ -2129,7 +2129,7 @@ async function emitFinalGateRedStep(ctx: {
   // SERVED, not observed. State the id and state exactly what moves it: any
   // edit to a non-ignored file outside the run's own artifacts. This is the
   // same carve-out `worktreeContentId` applies, said in the operator's terms.
-  // sites-pinned: tests/plan-authority.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   const bindingBlock =
     ctx.tree === undefined
       ? "The tool keeps no copy of this result. Each next-step runs the full build\n" +
@@ -2232,7 +2232,7 @@ function explicitFinalGateTestCommand(state: RemediationState): string[] | undef
  * pass OR the gate is GREEN — in which case the caller proceeds to dispatch the
  * phase.
  */
-// sites-pinned: tests/remediation-closure-identity.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export async function runPhaseBoundaryGate(ctx: {
   root: string;
   artifactsDir: string;
@@ -2311,7 +2311,7 @@ export async function runPhaseBoundaryGate(ctx: {
   // known and was already recorded. A HIT is therefore a full substitute,
   // including for a RED one (see {@link readFinalGateVerdict} — the pause is
   // rebuilt from the cached results rather than re-derived).
-  // sites-pinned: tests/remediation-closure-identity.test.mjs, tests/plan-authority.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   const cached = await readFinalGateVerdict(artifactsDir, scope, tree, binding, options.retryFinalGate);
   if (cached !== undefined) {
     // Recorded as a distinct outcome from a real run: the judge is `history`,
@@ -2415,7 +2415,7 @@ async function handleAllTerminalTransition(
   artifactsDir: string,
   assertOwnership: AssertLockOwnership,
 ): Promise<RemediateOutcome> {
-  // sites-pinned: tests/remediate/host-handoff-corroboration-obligations.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   if (!(await reopenStaleTriageSuccesses(root, artifactsDir, state))) {
     // Final acceptance belongs to the actual close execution, after preview
     // pauses. A transition carries no executable verification verdict.
@@ -2434,7 +2434,7 @@ async function handleClosing(
   options: NextStepOptions,
   assertOwnership: AssertLockOwnership,
 ): Promise<RemediateOutcome> {
-  // sites-pinned: tests/remediate/host-handoff-corroboration-obligations.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   if (await reopenStaleTriageSuccesses(root, artifactsDir, state)) {
     await store.saveState(state, assertOwnership);
     return { kind: "transition", state };
@@ -2695,7 +2695,7 @@ async function buildOperatorControlStep(
 }
 
 /** Operator commands serialize with every advancing or recovery writer. */
-// sites-pinned: tests/functional-regressions.test.mjs, tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export async function changeOperatorLifecycle(options: {
   root?: string; artifactsDir?: string; action: Exclude<OperatorLifecycleAction, "plan-only">;
   hostReport?: OperatorLifecycle["host_report"];
@@ -2749,7 +2749,7 @@ export async function decideNextStep(
   }
 }
 
-// sites-pinned: tests/remediate-resume-choice.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 async function buildConfirmResumeStep(ctx: {
   root: string;
   artifactsDir: string;
@@ -3025,7 +3025,7 @@ Once the file is written, run:
 }
 
 /** Execution dependencies threaded to every remediate obligation executor. */
-// sites-pinned: tests/functional-regressions.test.mjs, tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export interface RemediateCtx {
   root: string;
   artifactsDir: string;
@@ -3039,7 +3039,7 @@ export interface RemediateCtx {
 }
 
 /** The once-async-read signals the pre-intake derive()s consume synchronously. */
-// sites-pinned: tests/functional-regressions.test.mjs, tests/remediate-resume-choice.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export interface PreIntakeSnapshot {
   existingCheckpoint: IntentCheckpoint | undefined;
   /**
@@ -3120,7 +3120,7 @@ function requireState(state: RemediationState | null): RemediationState {
   return state;
 }
 
-// sites-pinned: tests/functional-regressions.test.mjs, tests/remediate-resume-choice.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The linear pre-intake gates as declarative obligations (A3 slice 1). Built per
  * call so each `derive` can close over `ctx` paths + the pre-read `snapshot` and
@@ -3429,7 +3429,7 @@ Then run:
  * which lives in the pre-intake engine — emits the report directly rather than
  * transitioning (a main transition could never select it).
  */
-// sites-pinned: tests/functional-regressions.test.mjs, tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 export function buildMainObligations(ctx: RemediateCtx, deferredReplan = false): RemediateObligation[] {
   const { root, artifactsDir, options, runLogger, store, assertPhaseOwnership } = ctx;
   const assertCloseOwnership = () => store.assertActivePhaseOwnership(assertPhaseOwnership);
@@ -3697,7 +3697,7 @@ export function buildMainObligations(ctx: RemediateCtx, deferredReplan = false):
  * `phase_busy` step; the advance re-loads under the lock, so a peer that
  * persisted between the two is never clobbered.
  */
-// sites-pinned: tests/functional-regressions.test.mjs, tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 async function decideNextStepLoop(
   root: string,
   artifactsDir: string,
@@ -3764,7 +3764,7 @@ async function emitUnresolvedClosingStep(
  * obligation fold. Runs with `<artifactsDir>/phase.lock` HELD for its whole
  * duration; never call it without that lock.
  */
-// sites-pinned: tests/functional-regressions.test.mjs, tests/plan-authority.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 async function advanceUnderPhaseLock(deps: {
   root: string;
   artifactsDir: string;
@@ -3829,11 +3829,11 @@ async function advanceUnderPhaseLock(deps: {
   // approval into a new closing phase, a revised plan, or a combined request.
   const finalizeCurrentClosing = state?.status === "closing" && unchangedPlan &&
     noOtherRequest && inputValues(options.input).length === 0 && options.finalizeClosing === true;
-  // sites-pinned: tests/functional-regressions.test.mjs, tests/plan-authority.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   if (state && reportOnlyRequest && unchangedPlan) {
     return (await retryClosing(state)) ?? handleComplete(root, artifactsDir, state, assertPhaseOwnership);
   }
-  // sites-pinned: tests/autonomous-review.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   if (await hasUnconfirmedLegacyReviewDecision(artifactsDir) &&
       (state?.plan || existsSync(executionPlanPaths(artifactsDir).canonical) || await readPlanSource(artifactsDir))) {
     return writeCurrentStep({

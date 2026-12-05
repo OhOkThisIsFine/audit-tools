@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/session-registry.test.ts, tests/shared/hook-session-start-guards.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // SessionStart registers the session and runs the lap-opening checks. Reports on stdout (the
 // agent reads it as session context) and, for the stale-main case, records a
 // marker that `tool-input-guard.mjs` turns into a deny-once on the first source

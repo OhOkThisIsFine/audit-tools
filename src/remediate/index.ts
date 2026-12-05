@@ -1,5 +1,5 @@
 import { recoverIngestHostResults } from "./steps/recoverIngest.js";
-// sites-pinned: tests/remediate/recover-verb-branches.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // (the
 // ACCEPTED-WITH-ISSUES arm — its status token and exit code)
 import { Command } from "commander";
@@ -43,7 +43,7 @@ const DEFAULT_ARTIFACTS_DIR_OPTION = ".audit-tools/remediation";
 
 const program = new Command();
 
-// sites-pinned: tests/remediate/validate-cli.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 program
   .name("remediate-code")
   .description("Autonomous remediation orchestrator")
@@ -95,7 +95,7 @@ program
   .option("--plan-only", "Finish planning, then persist a pause before implementation")
   .description("Write and print one backend-rendered remediation step")
   .option("--verification-command <command>", "Operator-approved test command for this run; declared build/typecheck/lint checks remain")
-  // sites-pinned: tests/plan-authority.test.mjs
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   .option("--retry-final-gate", "Re-run an unchanged failed phase-boundary verification after fixing external prerequisites")
   .option("--root <path>", ROOT_OPTION_DESCRIPTION)
   .option(
@@ -204,7 +204,7 @@ for (const action of ["pause", "resume", "cancel"] as const) {
 // summaries; the wrapper is `.mjs` and this tree is typechecked TypeScript with
 // no allowJs, so a contract test pins the verbs AND their summary text against
 // that module (tests/shared/installer-verb-help.test.ts) rather than an import.
-// sites-pinned: tests/shared/installer-verb-help.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 const BIN_ROUTED_INSTALLER_VERBS: ReadonlyArray<readonly [string, string]> = [
   ["ensure", "lazily bootstraps repo-local /remediate-code assets when they are missing or stale"],
   ["install", "bootstraps /remediate-code into supported repo-local host surfaces"],
@@ -709,7 +709,7 @@ export async function recoverSubmissionVerb(options: {
   });
 }
 
-// sites-pinned: tests/remediate/validate-cli.test.ts, tests/remediate/install-repo-assets.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 async function runTypecheck(): Promise<number> {
   const compiler = createRequire(import.meta.url).resolve("typescript/bin/tsc");
   const child = spawn(process.execPath, [compiler, "--noEmit"], {

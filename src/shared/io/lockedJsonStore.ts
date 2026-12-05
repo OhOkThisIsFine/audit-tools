@@ -1,4 +1,4 @@
-// sites-pinned: tests/locked-json-publication.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { withAuthoritativeJsonLock } from "./processFileMutex.js";
 import {
   isJsonParseError,

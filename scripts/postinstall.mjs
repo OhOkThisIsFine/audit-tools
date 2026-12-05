@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/postinstall-mcp-registration.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Single-package postinstall: deploy BOTH the audit-code and remediate-code host
 // assets (global slash commands, Codex/OpenCode/Antigravity skills, plugin
 // manifests). Each sub-deployer is self-contained — it computes its own package

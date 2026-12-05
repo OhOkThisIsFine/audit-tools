@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/graph-signal-consumers.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { UnitManifest } from "../types.js";
 import type { ExternalAnalyzerResults } from "audit-tools/shared";
 import type { CriticalFlowManifest, RiskItem, RiskRegister } from "audit-tools/shared";

@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/submit-mcp-server.test.ts, tests/audit/result-submit.test.ts, tests/audit/gate-submit.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * The submit-only MCP server both bins serve (decision 4, 2026-11-06).
  *
@@ -120,7 +120,7 @@ export function createSubmitMcpServer(options: SubmitServerOptions): McpServer {
         }),
       ),
   );
-  // sites-pinned: tests/audit/gate-submit.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   const gate = options.gateSubmission;
   if (gate) server.registerTool("submit_gate", {
     description: gate.description ?? "Submit a supported gate result as a JSON object or array, as required by its lane. Validates and writes its bound submission path; does not advance the workflow. Run next-step afterward.",

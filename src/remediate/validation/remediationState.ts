@@ -1,6 +1,6 @@
 import { RemediationPlanSchema } from "../state/types.js";
 import { executionPlanReferenceIssues } from "../../shared/types/executionPlan.js";
-// sites-pinned: tests/remediate/validation.test.ts, tests/remediate/clarification-round-contract.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import {
   type ValidationIssue,
   isRecord,

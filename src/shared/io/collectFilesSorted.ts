@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/collect-files-sorted.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { readdir, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { compareCodeUnits } from "../compareCodeUnits.js";

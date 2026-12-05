@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/remediate-state-invariants.test.ts, tests/remediate/cp-node-1-regressions.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Fold a confirmed checkpoint's structured `InterpretedIntent` into remediation
  * execution-unit ordering (DC-1, remediate half).

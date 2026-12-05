@@ -1,4 +1,4 @@
-// sites-pinned: tests/repo-root-artifact-suffix.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, parse, resolve, sep } from "node:path";

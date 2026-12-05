@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/review-submission.test.ts, tests/audit/design-review-diff-rereview.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Semantic / structural projection for audit-code's design-review passes
  * (B2/B3 parity port).

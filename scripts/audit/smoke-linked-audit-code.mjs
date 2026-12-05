@@ -1,4 +1,4 @@
-// sites-pinned: tests/linked-prefix-and-retirement.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Linked smoke: `npm link` this checkout into a disposable npm prefix, then run
 // the whole audit flow through that prefix's bin. Flow + assertions live in ./smoke-audit-flow.mjs, shared with
 // the packaged smoke; this file owns only the linked installation shape.

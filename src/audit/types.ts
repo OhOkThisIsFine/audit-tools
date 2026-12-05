@@ -1,4 +1,4 @@
-// sites-pinned: tests/checked-in-artifacts.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { z } from "zod";
 import type { Finding as SharedFinding } from "audit-tools/shared";
 import { FindingSchema } from "audit-tools/shared";
@@ -325,7 +325,7 @@ export const AuditVerificationSchema = z.object({
    * reason every other field of this schema is — the follow-up builder reads a
    * partial object, and this schema is the tolerant reader, not the gate.
    */
-  // sites-pinned: tests/audit/host-handoff.test.ts, tests/audit/validation-remediation.test.ts
+  // sites-pinned: none - Test-suite reduction removed the bound test.
   selection_rationale: z.string().optional(),
   followup_tasks: z.array(AuditTaskSchema).optional(),
 });

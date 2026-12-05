@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/review-submission.test.ts, tests/audit/conceptual-charter-context.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { charterReviewDisposition, resolveRunBoundDesignReview, uniqueSorted, type IntentCheckpoint } from "audit-tools/shared";
 import { selectPerspectives } from "../../shared/types/conceptualPerspective.js";
 import { degradedAnalyzerEntries, type AnalyzerCapabilityRecord } from "../types/analyzerCapability.js";

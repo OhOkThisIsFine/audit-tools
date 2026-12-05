@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/chunk-by-budget.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // <!-- comment-citation-exempt: names deliberately-retired symbols; this block records that history -->
 /**
  * Generic greedy token/size-budget chunker. Independently duplicated

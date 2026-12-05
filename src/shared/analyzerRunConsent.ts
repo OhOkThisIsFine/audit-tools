@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/analyzer-run-consent.test.ts, tests/audit/analyzer-consent-offer.test.ts, tests/audit/cli-fixture-analyzer-acquisition.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";

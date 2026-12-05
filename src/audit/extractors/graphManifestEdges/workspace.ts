@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/graph-manifest-edges.test.ts, tests/audit/graph-edge-cache.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { posix } from "node:path";
 import type { GraphEdge } from "audit-tools/shared";
 import { graphEdge, normalizeGraphPath } from "../graphPathUtils.js";

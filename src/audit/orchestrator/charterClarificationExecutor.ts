@@ -1,4 +1,4 @@
-// sites-pinned: tests/purpose-consolidation-regressions.test.mjs
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { ExecutorRunResult } from "./executorResult.js";
 import type { CharterClarificationRegister } from "../types/charterClarification.js";

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/host-handoff.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // (the remedy map decides which section a refusal renders under, so inverting
 // any entry moves a work item to the wrong heading in the semantic-review
 // prompt)

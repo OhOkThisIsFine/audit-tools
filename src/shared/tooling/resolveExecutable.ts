@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/resolve-executable.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 

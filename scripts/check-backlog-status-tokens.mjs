@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/backlog-status-tokens.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 // Refuse status MARKERS in docs/backlog/**.
 //
 // WHY. Every backlog file's own header says the same thing — "A living to-do list,

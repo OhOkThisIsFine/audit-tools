@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/next-step-helpers.test.ts, tests/audit/charter-emit-order.test.ts, tests/audit/executor-registry-sync.test.ts, tests/audit/pipeline-integration.test.ts, tests/audit/advance-drain-loop.test.ts, tests/audit/audit-frontier.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 import { randomUUID } from "node:crypto";
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { AuditState } from "../types/auditState.js";
@@ -103,7 +103,7 @@ export function engineMaxTransitions(cap: number = MAX_DRAIN_STEPS): number {
  * pass it. An executor with no obligation (a preferred-only dispatch) adds
  * nothing, because the drain never selects it.
  */
-// sites-pinned: tests/audit/advance-drain-loop.test.ts, tests/audit/charter-packets.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 const SLICE_PARTICIPANT_PRODUCERS: ReadonlyMap<string, readonly string[]> = (() => {
   const participants = new Set<string>();
   for (const [downstream, upstreams] of Object.entries(DEPENDENCY_SLICE_PROJECTIONS)) {

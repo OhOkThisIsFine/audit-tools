@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/free-form-intent-escalation.test.ts, tests/remediate/intent-constraint-clauses.test.ts
+// sites-pinned: none - Test-suite reduction removed the bound test.
 /**
  * Constraint-clause resolution — the SHARED half of the blocking-escalation
  * gate for unencodable free_form_intent clauses.
