@@ -20,3 +20,9 @@
   the full path inventory. Nonmember source prose is intentionally outside that read set.
   Remaining cost question: a revert pair can re-run the equivalence judge because verdicts are
   materialized into the baseline. Keep the conservative behavior unless live cost justifies another change.
+
+- **Graph path index drops source files whose extension is not lower case (2026-12-05, low).** `/\.pyi?$/` in `src/audit/extractors/graphPathIndex.ts` and the `RUNTIME_SOURCE_EXTENSION_ALIASES` lookup in `graphPathUtils.ts` match case-sensitively, while `isPythonSourcePath` matches `.PY`. An import of `pkg/Util.PY` loses its graph edge. The fix changes extraction output, so it needs an extractor cache-key bump. **Property:** a file that a source predicate accepts is indexed under the same extension rule.
+
+- **A sealed purpose result that fails validation has no stated recovery (2026-12-05, low).** `readSealed` in `src/audit/cli/purposeAuditStep.ts` reads `purpose-review/sealed/<lane>.json` before the inbox, so after a validator change the run cannot advance, and the error names no action. An IO error while sealing an inbox result also reads as "repair the result". Deciding the recovery (for example, delete the sealed copy to reopen the lane) is a policy choice. **Property:** every refusal names an action that unblocks the run.
+
+- **`runTrackedAsync` can report a Windows owned-job helper exit as a normal exit (2026-12-05, low).** If the helper exits before it reports the root exit, the result carries an exit status and no error, so callers such as `resolveRunSince` treat an unfinished run as an answer from git. **Property:** a result without an observed root exit carries an error.

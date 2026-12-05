@@ -24,17 +24,21 @@
 > Titles are each entry's own bold lead-in, verbatim, so this index restates nothing and cannot
 > drift. **Line numbers move under every edit** — regenerate rather than hand-patching them:
 > `node scripts/shared/generate-backlog-index.mjs` (`--check` gates it in `verify:checks`
-> and at commit). 95 entr(y/ies) indexed.
+> and at commit). 99 entr(y/ies) indexed.
 
 ### [`open-bugs.md`](backlog/open-bugs.md)
 
 - `open-bugs.md:9` — The attestation gate judges an edit to itself with the edited copy (2026-10-04, medium).
 - `open-bugs.md:12` — Qualify additional analyzer coverage receipts and reuse (2026-11-27, medium).
+- `open-bugs.md:14` — Remediation close verification fails outside npm-with-lockfile repos (2026-12-05, high).
 
 ### [`minor-bugs.md`](backlog/minor-bugs.md)
 
 - `minor-bugs.md:14` — File-lock checks are cooperative, not an atomic write fence (2026-10-06, low).
 - `minor-bugs.md:16` — DD-9 + charter slice-staleness — residual only, revisit on live evidence (2026-07-23, low, accepted).
+- `minor-bugs.md:24` — Graph path index drops source files whose extension is not lower case (2026-12-05, low).
+- `minor-bugs.md:26` — A sealed purpose result that fails validation has no stated recovery (2026-12-05, low).
+- `minor-bugs.md:28` — `runTrackedAsync` can report a Windows owned-job helper exit as a normal exit (2026-12-05, low).
 
 ### [`forward-tracks.md — Open tracks`](backlog/forward-tracks.md)
 
