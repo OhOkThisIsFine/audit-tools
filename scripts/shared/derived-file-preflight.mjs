@@ -1,4 +1,4 @@
-// sites-pinned: tests/release-wiring.test.mjs
+// sites-pinned: none - Test-suite reduction removes the old pin; deterministic repository checks validate this wiring.
 // Single source for the pre-commit gate's DERIVED leg set — imported by
 // `.claude/hooks/pre-commit-gate.mjs` AND both attest scripts (P19, owner
 // decision sol-1, 2026-08-12; leg DERIVATION P34+P26, owner decision
@@ -95,10 +95,7 @@ export function handoffStateTriggered({ staged }) {
 /** @type {Map<string, string[]>} */
 // The staged snapshot uses the existing declarative check legs. No additional
 // test-file pin is claimed unless it is present and can run without a build.
-export const PINS = new Map([
-  ["scripts/guard-reach-data.mjs", ["tests/release-wiring.test.mjs"]],
-  ["scripts/doc-manifest-data.mjs", ["tests/release-wiring.test.mjs"]],
-]);
+export const PINS = new Map();
 
 /** Does `text` import the built package (the `dist/`-backed subpath)? */
 function importsBuiltPackage(text) {

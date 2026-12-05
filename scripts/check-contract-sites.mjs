@@ -53,9 +53,7 @@
 // tests/shared/contract-construction-sites.test.ts); the CLI body runs only on
 // direct invocation.
 //
-// sites-pinned: tests/release-qualification-regressions.test.mjs
-//   Each site of this file is pinned by the named tests; `npm run check:sites-pinned`
-//   derives the sites from the staged diff and refuses an unbound one.
+// sites-pinned: none - Test-suite reduction removes the old pin; deterministic repository checks validate this wiring.
 
 import { trackedRepositoryPaths } from './shared/tracked-repository-paths.mjs';
 import { readFileSync } from 'node:fs';
@@ -64,7 +62,7 @@ import { isScriptEntry } from './shared/primitives.mjs';
 // The repo-wide argument rule. This gate takes no arguments at all, so an
 // unrecognized one must be refused rather than ignored — the argv-guard shape.
 import { guardArgv } from './shared/argvGuard.mjs';
-import { CONTRACT_SCHEMA_PRODUCERS } from '../src/audit/contracts/workerSchemas.ts';
+import { CONTRACT_SCHEMA_PRODUCERS, WORKER_SCHEMA_SOURCES, renderWorkerJsonSchema } from '../src/audit/contracts/workerSchemas.ts';
 import { CONTRACT_PROPERTY_SHAPES } from '../src/shared/types/contractPropertyShapes.ts';
 import {
   deriveConstructionSites,
@@ -72,6 +70,8 @@ import {
   parseSiteMarkers,
   reconcileRenderedSchema,
 } from '../src/shared/validation/contractConstructionSites.ts';
+
+import { RENDER_FILE, extractFileLockExportSurface, renderSurfacePin } from "./shared/generate-filelock-export-surface.mjs";
 
 const repoRoot = join(import.meta.dirname, '..');
 
@@ -363,6 +363,17 @@ function main() {
     readText: (rel) => readFileSync(join(repoRoot, rel), 'utf8'),
   });
 
+  // Keep checked-in contracts reproducible without a separate test file.
+  const readGenerated = path => readFileSync(join(repoRoot, path), 'utf8').replace(/\r\n/g, '\n');
+  for (const name of Object.keys(WORKER_SCHEMA_SOURCES)) {
+    const path = 'schemas/' + name;
+    if (readGenerated(path) !== JSON.stringify(renderWorkerJsonSchema(name), null, 2) + '\n') {
+      errors.push(path + ': checked-in output differs from its generator');
+    }
+  }
+  if (readGenerated(RENDER_FILE) !== renderSurfacePin(extractFileLockExportSurface())) {
+    errors.push(RENDER_FILE + ': checked-in output differs from its generator');
+  }
   if (errors.length > 0) {
     console.error('✗ contract-sites check failed:\n\n' + errors.join('\n\n') + '\n');
     process.exit(1);

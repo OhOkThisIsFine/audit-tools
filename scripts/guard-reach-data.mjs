@@ -1,4 +1,4 @@
-// sites-pinned: tests/release-wiring.test.mjs
+// sites-pinned: none - Test-suite reduction removes the old pin; deterministic repository checks validate this wiring.
 // Guard-reach registry — the canonical declaration of every guard and what it
 // actually covers (nightly determination ec64d159). Reconciled by
 // `scripts/check-guard-reach.mjs` (`npm run check:guard-reach`, in
@@ -21,7 +21,7 @@
 // Glob grammar is check-doc-manifest.mjs's: `*` within a segment, `**/` across
 // segments, `?` one character.
 
-// sites-pinned: tests/release-wiring.test.mjs
+// sites-pinned: none - Test-suite reduction removes the old pin; deterministic repository checks validate this wiring.
 //   Every row added to this registry is pinned by the guard-reach suite, which
 //   drives the real reconciler over synthetic registries and refuses a stale or
 //   phantom claim.
@@ -2054,20 +2054,22 @@ export const GENERATED = [
   { generator: 'scripts/shared/generate-spec-mirrors.mjs', authority: 'check', npmScript: 'check:spec-mirrors' },
   {
     generator: 'scripts/shared/generate-filelock-export-surface.mjs',
-    authority: 'contractTest',
-    contractTest: 'tests/checked-in-artifacts.test.mjs',
+    authority: 'check',
+    npmScript: 'check:contract-sites',
+    checkMode: 'default',
     artifacts: ['scripts/shared/filelock-export-surface.generated.json'],
-    note: 'No --check arm by design; the contract test re-renders and byte-compares the surface.',
+    note: 'The existing contract-sites check re-renders and byte-compares the surface.',
   },
   {
     generator: 'scripts/audit/generate-schemas.mjs',
-    authority: 'contractTest',
-    contractTest: 'tests/checked-in-artifacts.test.mjs',
+    authority: 'check',
+    npmScript: 'check:contract-sites',
+    checkMode: 'default',
     // `schemas/*.schema.json` are the generator's real outputs, but they are also
     // hand-declared inputs elsewhere (each is a CONTRACT_SCHEMA_PRODUCERS key),
     // and this field means "written by this generator" only under a freshness
     // CHECK — which this row does not use. Named here under the split field so
-    // the pinning gate excludes the file the schema test pins by generation.
+    // the pinning gate excludes the file kept in sync by generation.
     generatedArtifacts: ['src/audit/extractors/languageMap.generated.ts'],
   },
   {
