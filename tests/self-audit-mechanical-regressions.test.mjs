@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import test from "node:test";
 import { mineGitHistory } from "../dist/shared/git.js";
 import { runTrackedAsync } from "../dist/shared/tooling/exec.js";
@@ -136,7 +136,17 @@ test("#10 retry deduplicates the same Actionlint observation when its comparison
   const binary = join(root, "synthetic-actionlint");
   const oldPath = process.env.PATH;
   const gitPath = (await import("../dist/shared/tooling/exec.js")).resolveExecutableFile("git");
-  if (gitPath) process.env.PATH = (await import("node:path")).dirname(gitPath);
+  assert.ok(gitPath, "the fixture requires Git to enumerate workflow files");
+  if (process.platform === "win32") {
+    process.env.PATH = dirname(gitPath);
+  } else {
+    // Git may share /usr/bin with optional Actionlint helpers on CI.
+    // Only Git is needed for this fixture; keep the ambient helpers out of PATH.
+    const gitOnlyPath = join(root, "git-only-path");
+    await mkdir(gitOnlyPath);
+    await symlink(gitPath, join(gitOnlyPath, "git"));
+    process.env.PATH = gitOnlyPath;
+  }
   t.after(() => { if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath; });
   const options = {
     enabled: true, resolveExecutable: name => name === "actionlint" ? binary : null,
