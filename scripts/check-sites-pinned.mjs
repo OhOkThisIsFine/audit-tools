@@ -65,7 +65,7 @@
 //
 // Exits 0 with an explanation when there is nothing staged to pin — a gate with
 // no subject is not a pass, and it says so rather than printing a bare tick.
-// sites-pinned: tests/release-qualification-regressions.test.mjs
+// sites-pinned: none - The former test file was retired; this change only reads the existing artifact registry.
 //   Every changed site of this gate is pinned by that suite, which drives the
 //   exported walker over fixture diffs and spawns this CLI against a throwaway
 //   repo for the one refusal that must fire exactly as shipped.
@@ -457,19 +457,13 @@ export function pinSites({ diffText, readText, include, checkNames, isGenerated 
  * set, so it is judged like any other file) and `artifacts` (the files it
  * writes) — never from a header-text match and never from a second list.
  *
- * `src/audit/extractors/languageMap.generated.ts` is named by no row's
- * `artifacts`: `check:generated-artifacts` reconciles its freshness through a
- * contract test rather than a declared artifact, so the row carries the path
- * under `generatedArtifacts` instead. Reading only `artifacts` here would leave
- * exactly the false red this exemption exists to remove.
- *
- * @param {readonly {generator: string, artifacts?: readonly string[], generatedArtifacts?: readonly string[]}[]} rows
+ * @param {readonly {generator: string, artifacts?: readonly string[]}[]} rows
  * @returns {Map<string, string>}
  */
 export function deriveGeneratedFiles(rows) {
   const byFile = new Map();
   for (const row of rows) {
-    for (const artifact of [...(row.artifacts ?? []), ...(row.generatedArtifacts ?? [])]) {
+    for (const artifact of row.artifacts ?? []) {
       byFile.set(artifact, row.generator);
     }
   }

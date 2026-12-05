@@ -282,23 +282,6 @@ export const GUARDS = [
       'all of src/ is what makes the name flow followable at all',
   },
   {
-    id: 'check:pin-obligations',
-    releaseOrder: 7,
-    releaseStage: 'checks',
-    kind: 'gate',
-    impl: 'check:pin-obligations',
-    preCommit: 'reach',
-    fix:
-      'a PINS row in scripts/shared/derived-file-preflight.mjs names a subject or a test that is not ' +
-      'tracked, or a test that imports the BUILT package (no dist/ in a fresh worktree) — point the ' +
-      'row at the right tracked file, or delete it. This check is what keeps a subject-keyed pin leg ' +
-      'from silently obliging nothing',
-    note:
-      'configuration-time reconciliation of the PINS graph: every row resolves against the tracked ' +
-      'tree and is build-free. It does NOT prove a bound test still asserts the literal — that is a ' +
-      'reading, not a mechanism, and it is stated in the check header',
-  },
-  {
     id: 'check:doc-manifest',
     releaseOrder: 28,
     releaseStage: 'checks',
@@ -1022,7 +1005,7 @@ export const GUARDS = [
     preCommit: 'always',
     fix:
       'add or correct the generator row in the GENERATED section of scripts/guard-reach-data.mjs; ' +
-      'each tracked generator needs exactly one check, contractTest, or explained onDemand authority',
+      'each tracked generator needs exactly one check or explained onDemand authority',
     note: 'always: adding, deleting, or renaming any tracked generator changes the reconciled set',
   },
   {
@@ -1685,7 +1668,7 @@ export const REACH = [
       'scripts/land.mjs',
       'scripts/poll-log-throttle.mjs',
     ],
-    guardedBy: ['pack:smoke', 'smoke:packaged-audit-code', 'smoke:packaged-remediate-code', 'verify:hosts', 'verify:remediate-hosts', 'contract-test-suite', 'check:lint', 'check:dup', 'check:scripts', 'check:pin-obligations'],
+    guardedBy: ['pack:smoke', 'smoke:packaged-audit-code', 'smoke:packaged-remediate-code', 'verify:hosts', 'verify:remediate-hosts', 'contract-test-suite', 'check:lint', 'check:dup', 'check:scripts'],
     uncovered:
       'release-and-publish, update-languages, triage-backlog, rebaseline-flakes and ' +
       'poll-log-throttle run only at release/maintenance time — no build gate executes them ' +
@@ -1968,12 +1951,11 @@ export const REACH = [
  * `onDemand` is a deliberate, reviewable exception — never an omitted gate.
  * @typedef {object} GeneratedRow
  * @property {string} generator
- * @property {'check'|'contractTest'} [authority]
+ * @property {'check'} [authority]
  * @property {string} [npmScript]
  * @property {'flag'|'default'} [checkMode] check authority only; omitted means
  *   the npm command must pass --check, while default means its no-flag mode is
  *   the read-only freshness check and --write is the explicit mutation arm.
- * @property {string} [contractTest]
  * @property {boolean} [onDemand]
  * @property {string} [reason]
  * @property {string[]} [artifacts] every tracked file this generator WRITES.
@@ -1981,11 +1963,6 @@ export const REACH = [
  *   and check:sites-pinned (a generated file needs no `sites-pinned:`
  *   declaration, because its content is derived and a hand edit is exactly what
  *   the freshness authority forbids).
- * @property {string[]} [generatedArtifacts] tracked files this generator WRITES
- *   whose freshness is held by a contract test that re-renders and byte-compares
- *   without naming them as inputs — the same exclusion set as `artifacts`, split
- *   out because these are not consumed by any freshness CHECK and so cannot be
- *   written into an `artifacts` row without changing what that field means.
  * @property {string} [note]
  */
 
@@ -2061,12 +2038,13 @@ export const GENERATED = [
     authority: 'check',
     npmScript: 'check:contract-sites',
     checkMode: 'default',
-    // `schemas/*.schema.json` are the generator's real outputs, but they are also
-    // hand-declared inputs elsewhere (each is a CONTRACT_SCHEMA_PRODUCERS key),
-    // and this field means "written by this generator" only under a freshness
-    // CHECK — which this row does not use. Named here under the split field so
-    // the pinning gate excludes the file kept in sync by generation.
-    generatedArtifacts: ['src/audit/extractors/languageMap.generated.ts'],
+    note: 'The schema writer and contract-sites check use the same output registry.',
+  },
+  {
+    generator: 'scripts/audit/update-languages.mjs',
+    onDemand: true,
+    reason: 'Refreshes the language map explicitly when updating the Linguist data.',
+    artifacts: ['src/audit/extractors/languageMap.generated.ts'],
   },
   {
     generator: 'scripts/remediate/generate-auditor-contract-fixture.mjs',

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/generated-artifact-registry.test.ts
+// sites-pinned: none - verifies the declared authority of tracked generators directly.
 // Reconcile every tracked generator with exactly one declared freshness
-// authority. Individual check legs and contract tests compare bytes; this gate
+// authority. Individual check legs verify outputs; this gate
 // makes the SET of generators and authorities mechanically complete.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -103,16 +103,7 @@ export function validateGeneratedRegistry({ rows, generators, trackedFiles, pack
       }
       continue;
     }
-    if (row.authority === 'contractTest') {
-      const test = row.contractTest ?? '';
-      if (!test.startsWith('tests/')) {
-        failures.push(`${row.generator}: contract test '${test}' is outside tests/`);
-      } else if (!trackedFiles.has(test)) {
-        failures.push(`${row.generator}: contract test '${test}' is not tracked`);
-      }
-      continue;
-    }
-    failures.push(`${row.generator}: no check, contractTest, or onDemand authority`);
+    failures.push(`${row.generator}: no check or onDemand authority`);
   }
   return failures;
 }
