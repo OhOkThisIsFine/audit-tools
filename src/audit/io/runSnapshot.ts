@@ -887,8 +887,11 @@ export async function ensureRunSourceRoot(root: string, artifactsDir: string): P
  * The commit a `--since` ref named when this run first saw it, resolved against
  * the LIVE root (a pseudo-ref such as the branch upstream @{u} or ORIG_HEAD does
  * not resolve in the detached snapshot) and persisted, so a moving HEAD cannot move the
- * delta mid-run. An unresolvable ref is returned unchanged, for the scope
- * resolver's own full-audit fallback. The caller holds the artifact-tree lock.
+ * delta mid-run. An unresolvable ref (git answered with an exit code, or git is
+ * absent) is returned unchanged, for the scope resolver's own full-audit
+ * fallback. A git run that did not finish (deadline, output bound, signal,
+ * spawn fault) proves nothing about the ref, so it throws and binds nothing.
+ * The caller holds the artifact-tree lock.
  */
 export async function resolveRunSince(root: string, artifactsDir: string, since: string): Promise<string> {
   const record = await readRunSnapshot(artifactsDir);
@@ -899,6 +902,10 @@ export async function resolveRunSince(root: string, artifactsDir: string, since:
     encoding: "utf8",
     timeout: TRACKED_CHILD_DEADLINE_MS,
   });
+  // `runTrackedAsync` sets `error` for a deadline, output bound, signal or spawn fault.
+  if (result.error && (result.error as NodeJS.ErrnoException).code !== "ENOENT") {
+    throw new Error(`Could not resolve --since ${since}: git rev-parse did not finish (${result.error.message}). Nothing was bound; run the step again.`);
+  }
   const sha = result.status === 0 ? result.stdout.trim() : "";
   const resolved = sha || since;
   const prior = Object.values(record?.since ?? {});

@@ -11,7 +11,7 @@ import { readContractReviewOutcomes } from "./closeReviewProvenance.js";
 import { StateStore, type RemediationState } from "../state/store.js";
 import { presentReportStep } from "../steps/frictionCloseout.js";
 import { FRICTION_CAPTURE_DIRNAME } from "../../shared/io/frictionCapture.js";
-import { cp, mkdtemp, rm, rmdir } from "node:fs/promises";
+import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { OrchestratorOptions } from "../types/options.js";
 import { basename, extname, isAbsolute, join, relative } from "node:path";
@@ -2868,7 +2868,8 @@ async function createCloseTestProjection(
         console.warn("Could not remove the isolated verification checkout:", checkout);
         return;
       }
-      await rmdir(lease);
+      // Recursive: a failed `worktree add` can leave a partial checkout in the lease.
+      await rm(lease, { recursive: true, force: true });
     } catch { console.warn("Could not remove the isolated verification directory:", lease); }
   });
   let head = parent;

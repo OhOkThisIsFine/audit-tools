@@ -287,7 +287,6 @@ export type NextStepParams = {
   /** One absolute invocation budget; never reset at a fold dispatch. */
   deadline?: SpawnDeadline;
   narrativeEnabled?: boolean;
-  purposeHandoffEnabled?: boolean;
   analyzers?: Record<string, AnalyzerSetting>;
   graphLlmEdgeReasoning?: boolean;
   /**
@@ -2087,12 +2086,12 @@ export async function writeCharterLaneAssets(params: {
 }
 
 export async function handleCharterExtractionBranch(
-  params: Pick<NextStepParams, "root" | "sourceRoot" | "artifactsDir" | "scopeIndexMemo" | "purposeHandoffEnabled">,
+  params: Pick<NextStepParams, "root" | "sourceRoot" | "artifactsDir" | "scopeIndexMemo">,
   bundle: ArtifactBundle,
   state: AuditState,
   tx: FoldTransaction,
 ): Promise<CharterExtractionBranchResult> {
-  if (usePurposeHandoff(bundle, params.purposeHandoffEnabled)) {
+  if (usePurposeHandoff(bundle)) {
     return { action: "return", result: { kind: "charter_extraction", state, bundle } };
   }
   // Shallow ceiling (default): omit deterministically, no host turn, no lanes.
@@ -3319,7 +3318,7 @@ async function runDeterministicFold(
       let intakeExecutions = 0;
       await recoverFoldReceipt(params.artifactsDir, assertOwnership);
       let startBundle = await loadArtifactBundle(params.artifactsDir, {});
-      if (params.purposeHandoffEnabled && startBundle.review_plan && startBundle.audit_state?.status !== "complete") {
+      if (startBundle.review_plan && startBundle.audit_state?.status !== "complete") {
         // Read the historical binding; never acquire a replacement snapshot,
         // mutate the legacy review, or admit another legacy host lane here.
         params.sourceRoot = await readRunSourceRoot(params.root, params.artifactsDir);
@@ -3396,7 +3395,7 @@ async function runDeterministicFold(
         }
         // The historical charter is evidence for the same purpose mapper, not
         // authorization to revisit the retired charter comparison graph.
-        if (params.purposeHandoffEnabled && startBundle.audit_state?.status !== "complete" &&
+        if (startBundle.audit_state?.status !== "complete" &&
             startBundle.charter_register && startBundle.intent_checkpoint && startBundle.repo_manifest) {
           return { state: startBundle, step: { kind: "charter_extraction" as const,
             state: deriveAuditState(startBundle, { emitStaleness: false }), bundle: startBundle }, executions: 0 };

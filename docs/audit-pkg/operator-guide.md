@@ -174,7 +174,9 @@ once all current review questions have accepted answers. It does not accept
 staged results, skip earlier obligations, or finish the narrative and report
 handoff. Run `next-step` to advance any of those steps.
 
-Use `audit-code plan` to prepare the question plan without dispatching review.
+Use `audit-code plan` to run the deterministic preparation steps without
+dispatching review. It stops at the first step that needs the host. The
+purpose review is one of those stops; `plan` never runs the step behind it.
 Submit a response to an issued question with the exact `audit-code submit`
 command in its assignment. Submit validates the binding and records the result
 in the current run; a refusal does not change the ledger.

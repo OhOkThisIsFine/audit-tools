@@ -152,6 +152,26 @@
     }
   },
   "reviews": {
+    "1cf911e70252bf35": {
+      "reviewed_by": "claude-opus-5-5-independent-review-subagent",
+      "attester_class": "agent",
+      "checked": "Independent Opus reviewer read the staged diff: purposeHandoffEnabled deletion (all callers of advanceAudit, runDeterministicForNextStep, classifyObligationBranch, handleCharterExtractionBranch traced; no caller relied on the flag being absent), resolveRunSince unfinished-run guard checked against runTrackedAsync error semantics, close projection teardown, purpose review messages. Its doc and comment corrections were applied; full npm test green on this staged tree.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "9fd7cda065f631ebfbf38c08318ce053106904fd",
+        "ran_at": "2026-12-05T10:12:40.726Z"
+      },
+      "attested_at": "2026-12-05T10:12:47.016Z",
+      "vouches": {
+        "src/audit/cli/nextStepCommand.ts": "477a864192f965afc2095d0f5ee372ed8a683207",
+        "src/audit/cli/nextStepHelpers.ts": "cdbc7caad5fcfb13a0b2b7b06c491325ac5cc748",
+        "src/audit/cli/purposeAuditStep.ts": "4bfcfd75e338b27b6601aa2786d188ce3b1e6b2c",
+        "src/audit/io/runSnapshot.ts": "8281b45c2b3c2b159a827244a0e9372467a519cd",
+        "src/audit/orchestrator/obligationPolicy.ts": "70246e35d78f3a5fb911085f95433af0e3c0092a"
+      }
+    },
     "3ac795cb6300b0c0": {
       "reviewed_by": "Independent audit reviewers and integration reviewer (agents)",
       "attester_class": "agent",
@@ -661,16 +681,16 @@
       "review": "424116d43b8150b5"
     },
     "src/audit/cli/nextStepCommand.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "1cf911e70252bf35"
     },
     "src/audit/cli/nextStepHelpers.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "1cf911e70252bf35"
     },
     "src/audit/cli/prompts.ts": {
       "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/purposeAuditStep.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "1cf911e70252bf35"
     },
     "src/audit/cli/questionReviewCycle.ts": {
       "review": "7e9b29f72a302bab"
@@ -691,7 +711,7 @@
       "review": "7e9b29f72a302bab"
     },
     "src/audit/io/runSnapshot.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "1cf911e70252bf35"
     },
     "src/audit/orchestrator/acquisitionExecutor.ts": {
       "review": "7e9b29f72a302bab"
@@ -826,7 +846,7 @@
       "review": "585db4eb811349ff"
     },
     "src/audit/orchestrator/obligationPolicy.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "1cf911e70252bf35"
     },
     "src/audit/orchestrator/projectRuleEvidence.ts": {
       "review": "7e9b29f72a302bab"

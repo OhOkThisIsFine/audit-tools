@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import { renderFanoutExecutionLines, toPromptPathToken, readAuditReadState, auditFindingsPath, auditReportPath, promotedAuditFindingsPath, promotedAuditReportPath } from "audit-tools/shared";
-import { writeTextFile, writeJsonFile, readOptionalJsonFile } from "../../shared/io/json.js";
+import { writeTextFile, writeJsonFile, readOptionalJsonFile, errorMessage } from "../../shared/io/json.js";
 import { resolveContainedPath } from "../../shared/submission/submissionIdentity.js";
 import { hashContent } from "../../shared/hash.js";
 import { ARTIFACT_DEFINITIONS, type ArtifactBundle } from "../io/artifacts.js";
@@ -155,8 +155,7 @@ export async function preparePurposeAuditStep(opts: {
         unavailableLanes.add(spec.id);
         return undefined;
       }
-      throw new Error("Purpose review: repair the result at " + path + " before continuing. " +
-        (error instanceof Error ? error.message : String(error)), { cause: error });
+      throw new Error("Purpose review: repair the result at " + path + " before continuing. " + errorMessage(error), { cause: error });
     }
   };
   const unavailableLanes = new Set<string>();
@@ -182,8 +181,11 @@ export async function preparePurposeAuditStep(opts: {
           unavailableLanes.add(spec.id);
           return undefined;
         }
-        throw new Error("Purpose review: repair the result at " + incoming + " before continuing. " +
-          (error instanceof Error ? error.message : String(error)), { cause: error });
+        // The sealed copy is read first and wins, so an edit to the inbox cannot clear its fault.
+        const fault = first === undefined
+          ? "repair the result at " + incoming + " before continuing."
+          : "the sealed result at " + sealed + " no longer validates.";
+        throw new Error("Purpose review: " + fault + " " + errorMessage(error), { cause: error });
       }
     });
   }

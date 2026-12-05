@@ -60,7 +60,6 @@ export interface ObligationPolicyInputs extends HostInputPauseInputs {
    * deterministic omit arm — which is exactly what the inner drain did at HEAD.
    */
   narrativeEnabled?: boolean;
-  purposeHandoffEnabled?: boolean;
   /**
    * Pure lane-file presence probe, injected by the caller that owns lane IO.
    * Absent → no submission is ever seen as pending.
@@ -104,9 +103,12 @@ export function synthesisNarrativeOmits(inputs: ObligationPolicyInputs): boolean
   return !inputs.narrativeEnabled;
 }
 
-/** A fresh conversational audit hands off at the existing charter slot. */
-export function usePurposeHandoff(bundle: ArtifactBundle, enabled?: boolean): boolean {
-  return enabled === true && !bundle.charter_register && !bundle.review_plan;
+/**
+ * A fresh audit hands off at the existing charter slot. Both draws read this
+ * one predicate, so no caller can opt out and split their classification.
+ */
+export function usePurposeHandoff(bundle: ArtifactBundle): boolean {
+  return !bundle.charter_register && !bundle.review_plan;
 }
 
 /** Shallow ceiling → charter extraction settles deterministically (omitted). */
@@ -244,7 +246,7 @@ const POLICY_CLASSIFIERS: Readonly<Record<string, Classifier>> = {
   }),
 
   charter_extraction_current: async (bundle, inputs) => {
-    if (usePurposeHandoff(bundle, inputs.purposeHandoffEnabled)) return hostBoundary("The purpose auditor owns discovery through publication.");
+    if (usePurposeHandoff(bundle)) return hostBoundary("The purpose auditor owns discovery through publication.");
     if (charterExtractionOmits(bundle)) return DETERMINISTIC;
     const ceiling = resolveCharterCeiling(bundle.intent_checkpoint);
     for (const kind of charterExtractionKindsForCeiling(ceiling)) {
