@@ -21,10 +21,6 @@
 // Glob grammar is check-doc-manifest.mjs's: `*` within a segment, `**/` across
 // segments, `?` one character.
 
-// sites-pinned: none - Test-suite reduction removes the old pin; deterministic repository checks validate this wiring.
-//   Every row added to this registry is pinned by the guard-reach suite, which
-//   drives the real reconciler over synthetic registries and refuses a stale or
-//   phantom claim.
 
 import { RUNTIME_NAME_SOURCES } from "./shared/generate-runtime-artifact-names.mjs";
 import { LOOP_CORE_PATTERNS } from "../.claude/hooks/loop-core-patterns.mjs";

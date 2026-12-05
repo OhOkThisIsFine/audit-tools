@@ -58,7 +58,7 @@ async function primary(step,key,id,{source=value, declared=[source], contents, e
         source_refs:[source],evidence_ids:[],observation_ids:["obs"],verification}] : []}}},mode);
   return {answer_id:seed.submission_id,finding_id};
 }
-async function fixture(t,focused, auditReview, delta=false) {
+async function fixture(t) {
   const temp=await realpath(tmpdir());
   const root=await mkdtemp(join(temp,"auditor-handoff-entry-"));
   t.after(async () => {
@@ -67,7 +67,7 @@ async function fixture(t,focused, auditReview, delta=false) {
     await rm(root,{recursive:true,force:true});
   });
   const bin=resolve("dist/audit/index.js");
-  const env={...process.env,PATH:delta ? process.env.PATH : [dirname(process.execPath),...(process.env.SystemRoot ? [join(process.env.SystemRoot,"System32")] : [])].join(delimiter),
+  const env={...process.env,PATH:[dirname(process.execPath),...(process.env.SystemRoot ? [join(process.env.SystemRoot,"System32")] : [])].join(delimiter),
     AUDIT_CODE_STATE_DIR:join(root,"state")};
   delete env.AUDIT_TOOLS_CBM_BIN;
   const invoke = async (...argv) => JSON.parse((await promisify(execFile)(process.execPath,[bin,...argv],
@@ -77,22 +77,9 @@ async function fixture(t,focused, auditReview, delta=false) {
   await writeFile(join(root,"src/app.ts"),"export const apply = (state: string[]) => { state.splice(0); return false; };\n");
   await writeFile(join(root,"src/value.ts"),"export const display = (amount: number) => String(amount);\n");
   await persistAnalyzerSettings(root,Object.fromEntries([...EXTERNAL_ANALYZER_CANDIDATES.map(x=>x.id),"typescript","python","css","html","sql"].map(id=>[id,"skip"])));
-  let deltaBase;
-  if (delta) {
-    const git = async (...args) => (await promisify(execFile)("git",args,{cwd:root,env,windowsHide:true,timeout:15000})).stdout.trim();
-    await git("init","--quiet");
-    await git("add","src");
-    const commit=(message)=>git("-c","user.name=Audit Fixture","-c","user.email=fixture@example.invalid","-c","commit.gpgsign=false",
-      "commit","--quiet","-m",message);
-    await commit("Add fixture");
-    deltaBase = await git("rev-parse","HEAD");
-    await writeFile(join(root,"src/value.ts"),"export const display = (amount: number) => String(amount + 1);\n");
-    await git("add","src/value.ts");
-    await commit("Change display");
-  }
   for (let i=0;i<14;i++) {
-    const step=await next(...(i===0&&deltaBase?["--since",deltaBase]:[]));
-    if (step.step_kind==="purpose_review") return {next,step,invoke,deltaBase};
+    const step=await next();
+    if (step.step_kind==="purpose_review") return {next,step};
     const prompt=await readFile(step.prompt_path,"utf8");
     const artifacts=step.artifact_paths;
     switch (step.step_kind) {
@@ -109,9 +96,7 @@ async function fixture(t,focused, auditReview, delta=false) {
             recovery:{failure:"complete",disposition:"exhausted",detail:"Fixture PATH checked"}}],unresolved:[]}); break;
       case "confirm_intent":
         await put(artifacts.intent_checkpoint,{schema_version:"intent-checkpoint/v1",confirmed_at:new Date().toISOString(),confirmed_by:"host",
-          scope_summary:focused ? "The one display operation" : "Repository-wide",
-          intent_summary:focused ? "Check the display operation" : "full-audit",purpose_audit_scope:focused?"focused":"broad",
-          ...(auditReview ? { audit_review:auditReview } : {})}); break;
+          scope_summary:"Repository-wide",intent_summary:"full-audit",purpose_audit_scope:"broad"}); break;
       case "critical_flow_fallback":
         await put(artifacts.critical_flow_fallback_results,{flows:[{id:"display",name:"Display",entrypoints:["src/value.ts:1"],paths:["src/value.ts"],concerns:[]}]}); break;
       default:
@@ -120,11 +105,11 @@ async function fixture(t,focused, auditReview, delta=false) {
   }
   assert.fail("The normal entry point did not reach the auditor");
 }
-async function plan(t,focused, auditReview, mapFlows=false) {
-  const {step,next:invokeNext,invoke}=await fixture(t,focused,auditReview);
+async function plan(t) {
+  const {step,next:invokeNext}=await fixture(t);
   const next=async(...args)=>{
     const step=await invokeNext(...args);
-    if (mapFlows || !step.progress?.summary.includes("repair behavior mapping") || args.includes("--pause-audit")) return step;
+    if (!step.progress?.summary.includes("repair behavior mapping") || args.includes("--pause-audit")) return step;
     const mapper=one(step,"mapper");
     const issued=await packet(step,mapper,"coverage-map-repair.json");
     await worker(step,mapper,{repairs:issued.map(({task})=>({id:task.id,action:"keep",reason:"No route was established in this fixture.",evidence:[value]}))});
@@ -137,20 +122,19 @@ async function plan(t,focused, auditReview, mapFlows=false) {
     {id:"out",kind:"outcome",purpose:"Display value",regions:[value]},
     {id:"apply",kind:"step",purpose:"Apply an operation",regions:[app],uncertainty:"Not part of display flow."},
   ],edges:[{from:"start",to:"out",when:"The value is supplied"}],
-  critical_traces:flows.map(flow=>mapFlows ? {flow_id:flow.id,paths:[["start","out"]]} :
-      {flow_id:flow.id,paths:[],uncertainty:"Fixture flow not yet independently traced."})});
+  critical_traces:flows.map(flow=>({flow_id:flow.id,paths:[],uncertainty:"Fixture flow not yet independently traced."}))});
   const planning=await next();
   await worker(planning,one(planning,"lens_designer_owned"),{lenses:[
     {id:"behavior",purpose:"What does display return?",distinct_contribution:"Display contract",nodes:["start","out"],primary_regions:[value],inspect_regions:[],
       prompt:"Trace whether display preserves the supplied number."},
-    ...(!focused ? [{id:"reliability",purpose:"What happens if applying fails?",distinct_contribution:"State after failure",nodes:["apply"],primary_regions:[app],
-      inspect_regions:[],prompt:"Trace existing state after apply returns false."}] : []),
+    {id:"reliability",purpose:"What happens if applying fails?",distinct_contribution:"State after failure",nodes:["apply"],primary_regions:[app],
+      inspect_regions:[],prompt:"Trace existing state after apply returns false."},
   ]},"degraded");
-  return {next,invoke,discovery:await next(),flowIds:flows.map(flow=>"flow:"+flow.id)};
+  return {next,discovery:await next()};
 }
 
 test("normal entry: parallel blind reviewer, unavailable resume, seal, preserved merge and publication",async t=>{
-  const {next,discovery}=await plan(t,false);
+  const {next,discovery}=await plan(t);
   const behavior=one(discovery,"behavior");
   const leadKeys=laneKeys(discovery,"lead");
   assert.equal(leadKeys.length,2);

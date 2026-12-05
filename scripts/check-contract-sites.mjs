@@ -62,7 +62,7 @@ import { isScriptEntry } from './shared/primitives.mjs';
 // The repo-wide argument rule. This gate takes no arguments at all, so an
 // unrecognized one must be refused rather than ignored — the argv-guard shape.
 import { guardArgv } from './shared/argvGuard.mjs';
-import { CONTRACT_SCHEMA_PRODUCERS, WORKER_SCHEMA_SOURCES, renderWorkerJsonSchema } from '../src/audit/contracts/workerSchemas.ts';
+import { CONTRACT_SCHEMA_PRODUCERS } from '../src/audit/contracts/workerSchemas.ts';
 import { CONTRACT_PROPERTY_SHAPES } from '../src/shared/types/contractPropertyShapes.ts';
 import {
   deriveConstructionSites,
@@ -71,7 +71,8 @@ import {
   reconcileRenderedSchema,
 } from '../src/shared/validation/contractConstructionSites.ts';
 
-import { RENDER_FILE, extractFileLockExportSurface, renderSurfacePin } from "./shared/generate-filelock-export-surface.mjs";
+import { workerSchemaOutputs } from './audit/generate-schemas.mjs';
+import { RENDER_FILE, extractFileLockExportSurface, renderSurfacePin } from './shared/generate-filelock-export-surface.mjs';
 
 const repoRoot = join(import.meta.dirname, '..');
 
@@ -365,9 +366,9 @@ function main() {
 
   // Keep checked-in contracts reproducible without a separate test file.
   const readGenerated = path => readFileSync(join(repoRoot, path), 'utf8').replace(/\r\n/g, '\n');
-  for (const name of Object.keys(WORKER_SCHEMA_SOURCES)) {
-    const path = 'schemas/' + name;
-    if (readGenerated(path) !== JSON.stringify(renderWorkerJsonSchema(name), null, 2) + '\n') {
+  for (const { filename, text } of workerSchemaOutputs()) {
+    const path = 'schemas/' + filename;
+    if (readGenerated(path) !== text) {
       errors.push(path + ': checked-in output differs from its generator');
     }
   }
