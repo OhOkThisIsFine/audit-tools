@@ -1,6 +1,6 @@
 // sites-pinned: none - Test-suite reduction removed the bound test.
 import { randomUUID } from "node:crypto";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runTrackedAsync, TRACKED_CHILD_DEADLINE_MS } from "./tooling/exec.js";
@@ -100,13 +100,15 @@ export async function headCommit(root: string): Promise<string | null> {
  *
  * `excludePaths` (repository-relative) are subtracted the same way: a caller's
  * own placements that are not content, such as an audit snapshot's links.
+ * `trackedOnly` instead retains tracked scratch and ignores untracked files
+ * except explicitly named `includePaths` in the prospective commit scope.
  *
  * `null` is "cannot tell" — not a repository, or any plumbing step failing. A
  * partial id is never returned. Never throws.
  */
 export async function workingTreeTree(
   root: string,
-  options: { excludePaths?: readonly string[]; retainTrackedScratch?: boolean; onlyPaths?: readonly string[] } = {},
+  options: { excludePaths?: readonly string[]; trackedOnly?: boolean; onlyPaths?: readonly string[]; includePaths?: readonly string[] } = {},
 ): Promise<string | null> {
   const indexFile = join(
     process.env.TMPDIR ?? tmpdir(),
@@ -126,14 +128,22 @@ export async function workingTreeTree(
     if ((await git(head === null ? ["read-tree", "--empty"] : ["read-tree", head])) === null) return null;
     if (options.onlyPaths) {
       if (options.onlyPaths.length && await git(["--literal-pathspecs", "add", "-A", "--", ...options.onlyPaths]) === null) return null;
+    } else if (options.trackedOnly) {
+      // The temporary index starts from HEAD. Include files added to the
+      // actual index and any explicitly approved new commit paths, not test output.
+      const added = await readGitPathList(root, ["diff", "--cached", "--no-renames", "--diff-filter=A", "--name-only", "-z"]);
+      if (!added.ok || await git(["add", "-u", "--", "."]) === null) return null;
+      const explicit = [...new Set([...added.paths, ...(options.includePaths ?? [])])].filter(path => {
+        try { lstatSync(join(root, path)); return true; }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+          throw error;
+        }
+      });
+      if (explicit.length && await git(["--literal-pathspecs", "add", "-Af", "--", ...explicit]) === null) return null;
     } else {
       if ((await git(["add", "-A", "--", `:(top,glob,exclude)${AUDIT_TOOLS_DIRNAME.replace(/^\./u, "[.]")}/**`])) === null) return null;
-      if (options.retainTrackedScratch) {
-        const tracked = await git(["ls-files", "-z", "--", `${AUDIT_TOOLS_DIRNAME}/`]);
-        if (tracked === null || tracked && await git(["add", "-u", "--", `${AUDIT_TOOLS_DIRNAME}/`]) === null) return null;
-      } else {
-        if (await git(["rm", "-r", "-q", "--cached", "-f", "--ignore-unmatch", `${AUDIT_TOOLS_DIRNAME}/`]) === null) return null;
-      }
+      if (await git(["rm", "-r", "-q", "--cached", "-f", "--ignore-unmatch", `${AUDIT_TOOLS_DIRNAME}/`]) === null) return null;
     }
     for (const path of options.excludePaths ?? []) {
       await git(["rm", "-r", "-q", "--cached", "-f", "--ignore-unmatch", "--", path]);

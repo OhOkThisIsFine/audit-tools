@@ -1205,6 +1205,7 @@ export async function executeClosingAction(
   recordCommand?: (receipts: ClosingCommandResult[], inFlight: string[] | null, terminal?: ClosingResult) => Promise<void>,
   prepare?: LocalPreparation,
   verifiedTagTarget?: string,
+  verifiedCommitScope?: readonly string[],
 ): Promise<ClosingResult> {
   admitRemediationDirtyBaseline(state);
   const action = state.closing_plan!.action;
@@ -1257,6 +1258,9 @@ export async function executeClosingAction(
     );
     leftoverFiles = staging.leftover;
     const files = staging.files;
+    if (verifiedCommitScope && stableStringify(files) !== stableStringify(verifiedCommitScope)) {
+      throw new RemediationPlanAuthorityError("Closing scope changed during verification; no files were staged. Reverify the current candidate.");
+    }
     if (isDeliveryAction(action) && (!prepare || stableStringify(files) !== stableStringify(prepare.files))) {
       return deliveryFailure(action, [], "Nothing was delivered: local preparation was unavailable or the staging scope changed.");
     }
@@ -2279,13 +2283,11 @@ async function closeWithTestSubject(
   const tagCandidate = action === "tag" ? await readGitObjectId(options.root, "HEAD") : undefined;
   const matchesTagCandidate = async () => {
     if (!tagCandidate || await readGitObjectId(options.root, "HEAD") !== tagCandidate) return false;
-    const [tracked, staged, untracked] = await Promise.all([
+    const [tracked, staged] = await Promise.all([
       readGitPathList(options.root, ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", tagCandidate]),
       readGitPathList(options.root, ["diff", "--cached", "--no-ext-diff", "--no-renames", "--name-only", "-z", tagCandidate]),
-      readGitPathList(options.root, ["ls-files", "--others", "--exclude-standard", "-z"]),
     ]);
     return tracked.ok && !tracked.paths.length && staged.ok && !staged.paths.length &&
-      untracked.ok && untracked.paths.every(path => path.startsWith(".audit-tools/")) &&
       await readGitObjectId(options.root, "HEAD") === tagCandidate;
   };
   if (action === "tag" && !await matchesTagCandidate()) {
@@ -2293,7 +2295,11 @@ async function closeWithTestSubject(
   }
   // Capture the tested subject once. Plan/read-set authority alone does not
   // identify the working tree seen by a whole-repository suite.
-  const liveSubject = await readCloseTestSubject(options.root);
+  const createsCommit = action === "commit" || isDeliveryAction(action) && !prepared;
+  const commitScope = createsCommit ? (await collectStagingFiles(
+    options.root, resolveEditSurfaceManifest(state), toolDeliverablePaths(options),
+  )).files : undefined;
+  const liveSubject = await readCloseTestSubject(options.root, commitScope);
   const changedTestSubject = () => new RemediationPlanAuthorityError(action === "tag"
     ? "Tag withheld: the verified commit changed during close verification."
     : "Close withheld: the verification subject changed or could not be identified. Reverify the current candidate before closing.");
@@ -2302,10 +2308,6 @@ async function closeWithTestSubject(
       liveSubject.tree !== await readCloseCommitTree(options.root, prepared.candidate))) {
     throw new RemediationPlanAuthorityError("Prepared delivery withheld: tests must run on the exact approved commit, not a different working tree.");
   }
-  const createsCommit = action === "commit" || isDeliveryAction(action) && !prepared;
-  const commitScope = createsCommit ? (await collectStagingFiles(
-    options.root, resolveEditSurfaceManifest(state), toolDeliverablePaths(options),
-  )).files : undefined;
   const requireCommitTree = async (files: string[]) => {
     if (await workingTreeTree(options.root, { onlyPaths: files }) !== tested.tree) {
       throw new RemediationPlanAuthorityError("Close withheld: the approved commit excludes content present during verification. Verify that commit's exact content before closing.");
@@ -2314,27 +2316,26 @@ async function closeWithTestSubject(
   const projectedTree = commitScope
     ? await workingTreeTree(options.root, { onlyPaths: commitScope }) : liveSubject.tree;
   if (!projectedTree) throw changedTestSubject();
-  // A matching Git digest is not a clean checkout: ignored local inputs are
-  // invisible to both digests. Only a report-only close may test the live tree.
-  const projection = action === "none" ? undefined
-    : await createCloseTestProjection(options.root, liveSubject.head, projectedTree, cleanup);
+  // Prefer a clean copy when we know how to provision its dependencies.
+  // Otherwise test in the operator's checkout, still binding the tracked
+  // subject and any approved new files to the prospective commit.
+  const lockInputs = action === "none" ? undefined : await readGitPathList(options.root,
+    ["ls-tree", "--name-only", "-z", projectedTree, "--", "package.json", "package-lock.json", "npm-shrinkwrap.json"]);
+  const copy = lockInputs?.ok && lockInputs.paths.includes("package.json") && lockInputs.paths.some(path => path !== "package.json")
+    ? await createCloseTestProjection(options.root, liveSubject.head, projectedTree, cleanup) : undefined;
+  const projection = copy && await provisionCloseTestDependencies(copy.root) ? copy : undefined;
+  if (!projection && liveSubject.tree !== projectedTree) {
+    throw new RemediationPlanAuthorityError("Close withheld: the live checkout contains tracked changes outside the approved commit. Verify the intended content in a checkout containing only that candidate.");
+  }
   const testOptions = projection ? { ...options, root: projection.root } : options;
   const tested = projection?.subject ?? liveSubject;
   const requireLiveSubject = async () => {
-    const after = await readCloseTestSubject(options.root);
+    const after = await readCloseTestSubject(options.root, commitScope);
     if (!after || liveSubject.head !== after.head || liveSubject.tree !== after.tree) throw changedTestSubject();
   };
   const requireVerificationSubject = async () => {
     if (!projection) return requireLiveSubject();
-    // The projection was inspected once against the complete pinned tree.
-    // Subsequent checks only need its HEAD and changes to any tracked file
-    // or unignored non-scratch path. Do not rebuild three Git indices at
-    // every local verification boundary.
-    const status = await readGitPathList(projection.root, [
-      "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=none",
-    ]);
-    if (!status.ok || !status.paths.every(row => row.startsWith("?? .audit-tools/")) ||
-        await readGitObjectId(projection.root, "HEAD") !== tested.head) throw changedTestSubject();
+    if (!await cleanCloseProjection(projection.root, tested.head)) throw changedTestSubject();
   };
   const requireTestSubject = async () => {
     await requireVerificationSubject();
@@ -2346,8 +2347,10 @@ async function closeWithTestSubject(
     await requireVerificationSubject();
     return result;
   };
-  if (projection) await provisionCloseTestDependencies(projection.root);
-  await requireVerificationSubject();
+  if (action !== "none" && !projection) {
+    console.log("Isolated dependencies unavailable; running close checks against the bound live checkout.");
+  }
+  await requireTestSubject();
   const acceptance = await runCloseAcceptance({
     state, options: testOptions, runLogger, assertOwnership: options.assertOwnership,
     runCombined: runBoundCombined, assertTestSubject: requireVerificationSubject,
@@ -2605,15 +2608,25 @@ async function closeWithTestSubject(
       }
     }
   };
+  const publishOutputs = action === "publish" && projection && suitesPassed
+    ? await readGitPathList(projection.root, ["ls-files", "--others", "--exclude-standard", "-z"])
+    : undefined;
   let closingResult: ClosingResult;
-  if (suitesPassed && action !== "none") console.log(`Executing closing action: ${action}`);
   if (action !== "none" && !suitesPassed) {
     closingResult = { contract_version: "remediate-code-closing-result/v1alpha1", action,
       status: "failed", commands: [], nondelivery_reason: "Closing action withheld: a required combined or end-to-end suite did not pass." };
-
+  } else if (action === "publish" && !projection) {
+    // Live verification can use an existing installation, but npm publication
+    // must not pick up untracked contents of the operator's checkout.
+    closingResult = { contract_version: "remediate-code-closing-result/v1alpha1", action,
+      status: "failed", commands: [], nondelivery_reason: "Publication withheld: the isolated checkout could not be provisioned. Provision it and reverify before publishing." };
+  } else if (action === "publish" && (!publishOutputs?.ok || publishOutputs.paths.length)) {
+    closingResult = { contract_version: "remediate-code-closing-result/v1alpha1", action,
+      status: "failed", commands: [], nondelivery_reason: "Publication withheld: the isolated checkout has untracked output or its contents could not be checked." };
   } else if (!isDeliveryAction(action)) {
-    const actionOptions = action === "publish" || action === "custom" ? testOptions : options;
-    closingResult = await executeClosingAction(state, actionOptions, record, undefined, tagTarget);
+    if (action !== "none") console.log(`Executing closing action: ${action}`);
+    const actionOptions = action === "publish" ? testOptions : options;
+    closingResult = await executeClosingAction(state, actionOptions, record, undefined, tagTarget, commitScope);
   } else if (prepared) {
     // The floor and advisory checks may have executed arbitrary local commands.
     // Re-derive the exact approval and live parent, then recheck raw ancestry
@@ -2645,7 +2658,7 @@ async function closeWithTestSubject(
     } else {
       const commit_message = state.closing_plan.closing_action_preview?.commit_message ?? generateCommitMessage(state);
       preparation = { parent, files, commit_message, ...(leftover.length ? { leftover_files: leftover } : {}) };
-      const local = await executeClosingAction(state, options, record, preparation);
+      const local = await executeClosingAction(state, options, record, preparation, undefined, commitScope);
       const candidate = local.status === "success" ? preparedCandidate : undefined;
       const body = { ...intent, ...preparation, started_at: state.started_at,
         review_revision_sha256: state.plan.review_revision_sha256, action,
@@ -2849,10 +2862,19 @@ async function closeCommand(options: ClosingOptions, argv: string[]): Promise<Cl
 
 type CloseTestSubject = { head: string; tree: string };
 
-async function readCloseTestSubject(root: string): Promise<CloseTestSubject | undefined> {
+async function readCloseTestSubject(root: string, includePaths?: readonly string[]): Promise<CloseTestSubject | undefined> {
   const head = await readGitObjectId(root, "HEAD");
-  const tree = head && await workingTreeTree(root, { retainTrackedScratch: true });
+  const tree = head && await workingTreeTree(root, { trackedOnly: true, ...(includePaths ? { includePaths } : {}) });
   return head && tree && await readGitObjectId(root, "HEAD") === head ? { head, tree } : undefined;
+}
+
+async function cleanCloseProjection(root: string, head: string): Promise<boolean> {
+  // HEAD pins the projected tree. Test-generated untracked files are not
+  // changes to that tree, but staged or unstaged tracked mutations are.
+  const status = await readGitPathList(root, [
+    "status", "--porcelain=v1", "-z", "--untracked-files=no", "--no-renames", "--ignore-submodules=none",
+  ]);
+  return status.ok && status.paths.length === 0 && await readGitObjectId(root, "HEAD") === head;
 }
 
 /** Give required tests only those source bytes the authorized scoped commit can deliver. */
@@ -2861,15 +2883,27 @@ async function createCloseTestProjection(
 ): Promise<{ root: string; subject: CloseTestSubject }> {
   const lease = await mkdtemp(join(tmpdir(), "audit-close-projection-"));
   const checkout = join(lease, "tree");
-  let created = false;
+  let attempted = false;
   cleanup.push(async () => {
     try {
-      if (created && (await runTrackedCommand(root, "git", ["worktree", "remove", "--force", checkout])).exit_code !== 0) {
-        console.warn("Could not remove the isolated verification checkout:", checkout);
-        return;
+      if (attempted) {
+        // Even a failed add can register and lock this exact checkout. Never
+        // prune unrelated worktrees, and don't remove a still-registered path.
+        const remove = () => runTrackedCommand(root, "git", ["worktree", "remove", "--force", "--force", checkout]);
+        const first = await remove();
+        if (!isSuccess(first)) {
+          const worktrees = await runTrackedAsync(["git", "worktree", "list", "--porcelain", "-z"],
+            { cwd: root, windowsHide: true, timeout: CLOSING_CHILD_DEADLINE_MS });
+          const registered = worktrees.stdout.split("\0").some(line =>
+            line.startsWith("worktree ") && relative(checkout, line.slice(9)) === "");
+          if (worktrees.error || worktrees.status !== 0 || registered && !isSuccess(await remove())) {
+            console.warn("Could not remove the isolated verification checkout:", checkout, first.stderr ?? "");
+            return;
+          }
+        }
       }
       // Recursive: a failed `worktree add` can leave a partial checkout in the lease.
-      await rm(lease, { recursive: true, force: true });
+      await rm(lease, { recursive: true, force: true, maxRetries: 3 });
     } catch { console.warn("Could not remove the isolated verification directory:", lease); }
   });
   let head = parent;
@@ -2881,32 +2915,37 @@ async function createCloseTestProjection(
     }
     head = commit.stdout;
   }
+  attempted = true;
   const added = await runTrackedCommand(root, "git", ["-c", "core.hooksPath=" + join(lease, "no-hooks"),
     "worktree", "add", "--detach", checkout, head]);
   if (added.exit_code !== 0) {
     throw new RemediationPlanAuthorityError("Close withheld: could not materialize the projected commit for verification.");
   }
-  created = true;
-  const subject = await readCloseTestSubject(checkout);
-  if (!subject || subject.head !== head || subject.tree !== tree) {
+  if (!await cleanCloseProjection(checkout, head)) {
     throw new RemediationPlanAuthorityError("Close withheld: the isolated checkout did not match the projected commit.");
   }
-  return { root: checkout, subject };
+  return { root: checkout, subject: { head, tree } };
 }
 
 /** Do not copy a live installation, ignored source, or host environment files into the projection. */
-async function provisionCloseTestDependencies(root: string): Promise<void> {
+async function provisionCloseTestDependencies(root: string): Promise<boolean> {
   const manifest = join(root, "package.json");
   if (!existsSync(manifest) || !(existsSync(join(root, "package-lock.json")) ||
-      existsSync(join(root, "npm-shrinkwrap.json"))) || existsSync(join(root, "node_modules"))) return;
-  const data = JSON.parse(readFileSync(manifest, "utf8")) as Record<string, unknown>;
-  if (!["dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "workspaces"].some(field =>
-    data[field] && typeof data[field] === "object" && Object.keys(data[field]).length > 0)) return;
-  const result = await runTrackedCommand(root, "npm", ["ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"]);
-  if (!isSuccess(result)) {
-    throw new RemediationPlanAuthorityError("Close withheld: could not provision locked npm dependencies in the clean checkout. " +
-      "Make the locked dependencies available in the local npm cache and retry. " + (result.stderr ?? result.stdout ?? "").slice(-1500));
+      existsSync(join(root, "npm-shrinkwrap.json")))) return false;
+  let data: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(manifest, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+    data = parsed as Record<string, unknown>;
+  } catch {
+    return false;
   }
+  if (typeof data.packageManager === "string" && !data.packageManager.startsWith("npm@")) return false;
+  if (existsSync(join(root, "node_modules"))) return true;
+  if (!["dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "workspaces"].some(field =>
+    data[field] && typeof data[field] === "object" && Object.keys(data[field]).length > 0)) return true;
+  const result = await runTrackedCommand(root, "npm", ["ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"]);
+  return isSuccess(result);
 }
 
 async function readCloseCommitTree(root: string, commit: string): Promise<string | undefined> {

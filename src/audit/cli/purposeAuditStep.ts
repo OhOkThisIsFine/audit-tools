@@ -38,6 +38,7 @@ import { readAuditReviewBinding } from "./auditReviewBindings.js";
 import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import { promoteCompletedReport } from "./nextStepHelpers.js";
 import { renderAuditCommand } from "./prompts.js";
+import { invalidPurposeSeal, readPurposeSeal, purposeSealPath } from "./reopenPurposeLaneCommand.js";
 import { SEMANTIC_REVIEW_DEMAND } from "../../shared/types/stepContract.js";
 import { readRunSnapshotLinks } from "../io/runSnapshot.js";
 import { writePurposePartial } from "../io/purposePartialPublication.js";
@@ -161,32 +162,34 @@ export async function preparePurposeAuditStep(opts: {
   const unavailableLanes = new Set<string>();
   async function readSealed<T>(spec: FanoutLaneSpec, schema: z.ZodType<T>, validate: (result: T) => void): Promise<T | undefined> {
     const incoming = laneSubmissionPath(artifactsDir, spec.id);
-    const sealed = join(artifactsDir, "purpose-review", "sealed", spec.id + ".json");
+    const sealed = purposeSealPath(artifactsDir, spec.id);
     return withArtifactTreeHold(artifactsDir, undefined, async assertOwnership => {
-      const first = await readOptionalJsonFile(sealed);
-      const raw = first ?? await readOptionalJsonFile(incoming);
-      if (raw === undefined) return undefined;
+      const first = await readPurposeSeal(sealed);
+      let result: T;
+      let raw: unknown;
       try {
+        raw = first ? JSON.parse(first.toString("utf8")) : await readOptionalJsonFile(incoming);
+        if (!first && raw === undefined) return undefined;
         const parsed = await decodeAuditReviewSubmission(artifactsDir, spec.id, raw, spec.semanticInputRevision);
         if (!parsed.ok) throw new Error(parsed.issue);
-        const result = schema.parse(parsed.result);
+        result = schema.parse(parsed.result);
         validate(result);
-        if (first === undefined) {
-          await assertOwnership();
-          await writeJsonFile(sealed, raw);
-        }
-        return result;
       } catch (error) {
-        if (first === undefined && error instanceof ReviewUnavailableError) {
+        if (first) throw await invalidPurposeSeal({ root, artifactsDir, lane: spec.id, bytes: first, error, assertOwnership });
+        if (error instanceof ReviewUnavailableError) {
           unavailableLanes.add(spec.id);
           return undefined;
         }
-        // The sealed copy is read first and wins, so an edit to the inbox cannot clear its fault.
-        const fault = first === undefined
-          ? "repair the result at " + incoming + " before continuing."
-          : "the sealed result at " + sealed + " no longer validates.";
-        throw new Error("Purpose review: " + fault + " " + errorMessage(error), { cause: error });
+        throw new Error("Purpose review: repair the result at " + incoming + " before continuing. " + errorMessage(error), { cause: error });
       }
+      if (!first) {
+        await assertOwnership();
+        await writeJsonFile(sealed, raw).catch(error => {
+          throw new Error("Purpose review: the result validated, but could not be sealed at " + sealed +
+            ". Restore write access to the artifact directory and run next-step again. " + errorMessage(error), { cause: error });
+        });
+      }
+      return result;
     });
   }
   const purposeDir = join(artifactsDir, "purpose-review");
@@ -451,12 +454,19 @@ export async function preparePurposeAuditStep(opts: {
     // A new duplicate must not win against an older seal merely by acquiring
     // the artifact lock first. The ordinary acceptance still validates the
     // sealed envelope, semantic binding, schema, and source references.
-    for (const spec of specs) {
-      const raw = await readOptionalJsonFile<{ result?: { submission?: { submission_id?: unknown } } }>(
-        join(purposeDir, "sealed", spec.id + ".json"));
-      const id = raw?.result?.submission?.submission_id;
-      if (typeof id === "string") registerAnswer(id, spec);
-    }
+    await withArtifactTreeHold(artifactsDir, undefined, async assertOwnership => {
+      for (const spec of specs) {
+        const bytes = await readPurposeSeal(purposeSealPath(artifactsDir, spec.id));
+        if (!bytes) continue;
+        try {
+          const raw = JSON.parse(bytes.toString("utf8")) as { result?: { submission?: { submission_id?: unknown } } } | null;
+          const id = raw?.result?.submission?.submission_id;
+          if (typeof id === "string") registerAnswer(id, spec);
+        } catch (error) {
+          throw await invalidPurposeSeal({ root, artifactsDir, lane: spec.id, bytes, error, assertOwnership });
+        }
+      }
+    });
   }
   await preloadSealedNativeIds([...leads, ...(behavior ? [behavior] : [])]);
   const acceptedLeads: Array<ReturnType<typeof acceptPurposeSubmission>["record"]["submission"] | undefined> = [];

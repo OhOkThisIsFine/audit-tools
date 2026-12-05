@@ -79,7 +79,7 @@ async function fixture(t) {
   await persistAnalyzerSettings(root,Object.fromEntries([...EXTERNAL_ANALYZER_CANDIDATES.map(x=>x.id),"typescript","python","css","html","sql"].map(id=>[id,"skip"])));
   for (let i=0;i<14;i++) {
     const step=await next();
-    if (step.step_kind==="purpose_review") return {next,step};
+    if (step.step_kind==="purpose_review") return {next,step,invoke};
     const prompt=await readFile(step.prompt_path,"utf8");
     const artifacts=step.artifact_paths;
     switch (step.step_kind) {
@@ -106,7 +106,7 @@ async function fixture(t) {
   assert.fail("The normal entry point did not reach the auditor");
 }
 async function plan(t) {
-  const {step,next:invokeNext}=await fixture(t);
+  const {step,next:invokeNext,invoke}=await fixture(t);
   const next=async(...args)=>{
     const step=await invokeNext(...args);
     if (!step.progress?.summary.includes("repair behavior mapping") || args.includes("--pause-audit")) return step;
@@ -130,11 +130,11 @@ async function plan(t) {
     {id:"reliability",purpose:"What happens if applying fails?",distinct_contribution:"State after failure",nodes:["apply"],primary_regions:[app],
       inspect_regions:[],prompt:"Trace existing state after apply returns false."},
   ]},"degraded");
-  return {next,discovery:await next()};
+  return {next,discovery:await next(),invoke};
 }
 
 test("normal entry: parallel blind reviewer, unavailable resume, seal, preserved merge and publication",async t=>{
-  const {next,discovery}=await plan(t);
+  const {next,discovery,invoke}=await plan(t);
   const behavior=one(discovery,"behavior");
   const leadKeys=laneKeys(discovery,"lead");
   assert.equal(leadKeys.length,2);
@@ -172,9 +172,31 @@ test("normal entry: parallel blind reviewer, unavailable resume, seal, preserved
   await worker(blocked,behavior,{},"unavailable");
   const same=await next();
   const synthesisKey=one(synthesis,"lead_synthesis");
+  // An invalid seal, unlike a valid one, can be reopened without deleting evidence.
+  const lane=behavior.replace(/_prompt$/,"");
+  const behaviorInbox=blocked.artifact_paths[behavior.replace(/_prompt$/,"_results")];
+  const artifactsDir=discovery.artifacts_dir;
+  const seal=join(artifactsDir,"purpose-review","sealed",lane+".json");
+  const goodSeal=await readFile(seal);
+  await assert.rejects(invoke("reopen-lane","--lane",lane),/No validation refusal matches/);
+  await assert.rejects(invoke("reopen-lane","--lane","../other"),/exact purpose lane ID/);
+  await writeFile(seal,"{broken JSON");
+  await assert.rejects(next(),/reopen-lane.*purpose_behavior_/);
+  const reopen=await invoke("reopen-lane","--lane",lane);
+  assert.equal(reopen.status,"reopened");
+  assert.equal(await readFile(reopen.archived_seal,"utf8"),"{broken JSON");
+  assert.equal((await readJson(reopen.archived_inbox)).review.mode,"unavailable");
+  const ledger=(await readFile(join(artifactsDir,"submissions","submission-ledger.jsonl"),"utf8")).trim().split("\n").map(line=>JSON.parse(line));
+  assert.ok(ledger.some(row=>row.lane===lane && row.kind==="removed_by_operator" && row.message.includes(reopen.archived_seal)));
+  const redispatched=await next();
+  assert.equal(one(redispatched,"behavior"),behavior);
+  assert.equal(laneKeys(redispatched,"lead").length,0);
+  await writeFile(behaviorInbox,goodSeal);
+  const reaccepted=await next();
+  assert.equal(one(reaccepted,"lead_synthesis"),synthesisKey);
   assert.equal(one(same,"lead_synthesis"),synthesisKey);
   const question={kind:"claim_challenge",members:[lead],question:"Does the format change also mutate the input?",regions:[value]};
-  await worker(same,synthesisKey,{...empty,checks:[question]},"degraded");
+  await worker(reaccepted,synthesisKey,{...empty,checks:[question]},"degraded");
   const independent=await next();
   const evidence=[{source:value,establishes:"String(amount) changes representation without mutating amount."}];
   await worker(independent,one(independent,"synthesis_check"),{answer:"Representation changes only.",outcome:"established",claim_disposition:"narrow",

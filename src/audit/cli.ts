@@ -23,6 +23,7 @@ import { cmdResynthesize } from "./cli/resynthesizeCommand.js";
 import { cmdCleanup } from "./cli/cleanupCommand.js";
 import { cmdScoreAudit } from "./cli/scoreAuditCommand.js";
 import { cmdRecoverSubmission } from "./cli/recoverSubmissionCommand.js";
+import { cmdReopenPurposeLane } from "./cli/reopenPurposeLaneCommand.js";
 
 
 /**
@@ -65,6 +66,7 @@ export const COMMAND_ROUTES: ReadonlyArray<
   ["cleanup", cmdCleanup, { switches: ["--force", "--dry-run"] }],
   ["status", cmdStatus, {}],
   ["score-audit", cmdScoreAudit, { values: ["--findings", "--labels", "--baseline", "--out"] }],
+  ["reopen-lane", cmdReopenPurposeLane, { values: ["--lane"] }],
   ["recover-submission", cmdRecoverSubmission, { values: ["--lane", "--submission-id", "--from"], acceptsSemanticResults: true }],
 ];
 

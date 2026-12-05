@@ -748,7 +748,7 @@ export async function runTrackedAsync(
         child.stdout.destroy();
         child.stderr.destroy();
         child.stdin.destroy();
-        finishResult(owned.rootStatus(), owned.rootSignal());
+        finishResult();
       });
       if (settled) cancelTermination();
     };
@@ -781,9 +781,11 @@ export async function runTrackedAsync(
       result.started = owned.started();
       resolve(result);
     };
-    const finishResult = (code: number | null, signal: string | null, spawnError?: Error): void => {
+    const finishResult = (failure?: Error): void => {
       const cleanup = owned.cleanup(stdioIncomplete);
-      let error = spawnError;
+      const code = owned.rootStatus();
+      const signal = owned.rootSignal();
+      let error = failure;
       if (killedBy !== null) {
         const bound: NodeJS.ErrnoException = new Error(
           (killedBy === "timeout"
@@ -793,6 +795,8 @@ export async function runTrackedAsync(
         );
         bound.code = killedBy === "timeout" ? "ETIMEDOUT" : "ENOBUFS";
         error = bound;
+      } else if (!error && !cleanup.root_exit_observed) {
+        error = new Error("process owner closed without reporting the command exit");
       } else if (!error && signal !== null) error = new Error(`child terminated by signal ${signal}`);
       finish({ status: code, stdout, stderr, argv: resolved, cwd: options.cwd, duration_ms: Date.now() - start, ...(error ? { error } : {}), signal, ...(killedBy !== null ? { cleanup } : {}) });
     };
@@ -887,12 +891,12 @@ export async function runTrackedAsync(
         killedBy = "timeout";
         deadlineMiss = { elapsed_ms: Date.now() - start, child_exited: owned.rootExited(), survived_grace: false };
         killForBound();
-      } else finishResult(null, null, error);
+      } else finishResult(error);
     });
-    child.on("close", (code, signal) => {
+    child.on("close", () => {
       // Capture closure says nothing about descendants which closed their own
       // writers. Do not cancel the remaining owned-group escalation for them.
-      const done = () => finishResult(owned.rootExited() ? owned.rootStatus() : code, owned.rootExited() ? owned.rootSignal() : signal ?? null);
+      const done = () => finishResult();
       const cleanup = owned.cleanup(false);
       // The Windows helper already waits for the Job to empty before a normal close.
       if (cleanup.scope === "windows_job") {
@@ -901,7 +905,7 @@ export async function runTrackedAsync(
       }
       if (cleanup.cleanup_verified || !owned.started()) { done(); return; }
       if (!timer && killedBy === null) {
-        finishResult(owned.rootStatus(), owned.rootSignal(), new Error("process closed before owned scope cleanup could be verified"));
+        finishResult(new Error("process closed before owned scope cleanup could be verified"));
         return;
       }
       cancelGroupWait = watchOwnedGroupEmpty(owned, done);

@@ -77,7 +77,7 @@ export function resolveCandidate(
 
   const runtimeExtension = posix.extname(normalized);
   const sourceExtensionAliases =
-    RUNTIME_SOURCE_EXTENSION_ALIASES[runtimeExtension];
+    RUNTIME_SOURCE_EXTENSION_ALIASES[runtimeExtension.toLowerCase()];
   if (sourceExtensionAliases) {
     const withoutRuntimeExtension = normalized.slice(
       0,
@@ -206,6 +206,13 @@ function lowerBasename(path: string): string {
 /** True for `*.schema.json` files (JSON Schema documents). */
 export function isJsonSchemaPath(path: string): boolean {
   return lowerBasename(path).endsWith(".schema.json");
+}
+
+/** Strip a Python source extension without changing the case of the path itself. */
+export function stripPythonSourceExtension(path: string): string | undefined {
+  const lower = path.toLowerCase();
+  if (lower.endsWith(".pyi")) return path.slice(0, -4);
+  return lower.endsWith(".py") ? path.slice(0, -3) : undefined;
 }
 
 /** True for pytest `conftest.py` files. */

@@ -1,6 +1,6 @@
 // sites-pinned: none - Test-suite reduction removed the bound test.
 import { posix } from "node:path";
-import { isJsonSchemaPath, normalizeGraphPath } from "./graphPathUtils.js";
+import { isJsonSchemaPath, normalizeGraphPath, stripPythonSourceExtension } from "./graphPathUtils.js";
 
 /** Immutable, invocation-local snapshot. Never retained against a mutable lookup. */
 export interface GraphPathIndex {
@@ -21,8 +21,8 @@ export function buildGraphPathIndex(pathLookup: Map<string, string>): GraphPathI
   for (const path of paths) {
     const normalized = normalizeGraphPath(path);
     if (isJsonSchemaPath(normalized)) append(schemas, posix.basename(normalized), path);
-    if (!/\.pyi?$/.test(normalized)) continue;
-    const stem = normalized.replace(/\.pyi?$/, "");
+    const stem = stripPythonSourceExtension(normalized);
+    if (stem === undefined) continue;
     const keys = new Set<string>();
     const addSuffixes = (value: string): void => {
       keys.add(value);

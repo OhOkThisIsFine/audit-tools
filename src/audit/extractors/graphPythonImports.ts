@@ -7,6 +7,7 @@ import {
   graphEdge,
   normalizeGraphPath,
   resolveCandidate,
+  stripPythonSourceExtension,
 } from "./graphPathUtils.js";
 
 // Python allows backslash escapes in both single- and double-quoted strings.
@@ -15,14 +16,10 @@ const PYTHON_SCAN_OPTIONS = {
   escapedQuotes: ['"', "'"] as const,
 } as const;
 
-const PYTHON_SOURCE_EXTENSIONS = [".py", ".pyi"] as const;
 const IMPORT_EDGE_CONFIDENCE = 0.95;
 
 export function isPythonSourcePath(path: string): boolean {
-  const normalized = normalizeGraphPath(path).toLowerCase();
-  return PYTHON_SOURCE_EXTENSIONS.some((extension) =>
-    normalized.endsWith(extension),
-  );
+  return stripPythonSourceExtension(normalizeGraphPath(path)) !== undefined;
 }
 
 function stripPythonLineComment(line: string): string {

@@ -471,6 +471,22 @@
         "src/shared/submission/workerPromptBinding.ts": "118daf84de44affb5b9c91c8928406970ee4bdc7"
       }
     },
+    "8188c44e7e6e2f79": {
+      "reviewed_by": "dot-graph-case",
+      "attester_class": "agent",
+      "checked": "Independent source review checked exact lane and archive binding against the rejection ledger and confirmed npm publish cannot inherit live inputs or unignored suite outputs. The normal-entry suite exercised rejection, reopen and resumption without rerunning the primary reviewer. Focused close replay exercised tracked drift, red suites, fallback, custom, publish refusals and exact tag binding.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "3eda9df038a5f9225ec63d2024fea119e762e1b7",
+        "ran_at": "2026-12-05T19:29:46.520Z"
+      },
+      "attested_at": "2026-12-05T19:29:47.239Z",
+      "vouches": {
+        "src/audit/cli/purposeAuditStep.ts": "6edb8c1760f9a1372b93a75bf5958c3acbff91d1"
+      }
+    },
     "a712756e4b77a26a": {
       "reviewed_by": "independent agents c4_rem_plan_critique, c4_guided_judge, c4_rem_plan_judge, g_testname",
       "attester_class": "agent",
@@ -690,7 +706,7 @@
       "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/purposeAuditStep.ts": {
-      "review": "1cf911e70252bf35"
+      "review": "8188c44e7e6e2f79"
     },
     "src/audit/cli/questionReviewCycle.ts": {
       "review": "7e9b29f72a302bab"
