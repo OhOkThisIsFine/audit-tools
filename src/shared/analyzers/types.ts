@@ -184,7 +184,7 @@ export function isDegradedExternalAnalyzerStatus(
   return false;
 }
 
-// sites-pinned: tests/audit/acquisition-executor.test.ts
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 export const ExternalAnalyzerToolStatusSchema = z
   .object({
     tool: z.string(),
@@ -193,6 +193,8 @@ export const ExternalAnalyzerToolStatusSchema = z
     /** Same scope/config receipt as the individual comparable analyzer leads. */
     comparison_fingerprint: z.string().optional(),
     stage: z.enum(["resolve", "install", "scan", "parse"]).optional(),
+    /** The analyzer itself launched; resolution, version probes and installation do not count. */
+    scan_started: z.boolean().optional(),
     resolved: z.boolean(),
     status: z.enum(EXTERNAL_ANALYZER_TOOL_STATUSES),
     exit_code: z.number().nullable().optional(),

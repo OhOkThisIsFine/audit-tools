@@ -1319,6 +1319,7 @@ function parseTypeCoverage(stdout: string): ExternalAnalyzerParseReport {
   };
 }
 
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 const typeCoverageCandidate: ExternalAnalyzerCandidate = {
   id: "type-coverage",
   runner: "npx",
@@ -1332,9 +1333,8 @@ const typeCoverageCandidate: ExternalAnalyzerCandidate = {
     network_egress: false,
     version_pinning: "pinned",
   },
-  // Fast type coverage reporter for TS projects — member of the default set.
-  // Reads tsconfig (inert-data) but does not execute code.
-  defaultRun: true,
+  // Source config is inert, but acquiring the transitive npm tree requires consent.
+  defaultRun: false,
   detect: (root) => detectNodeEcosystem(root),
   // Override package.json write settings with boolean false (minimist --no-*).
   // Preserve project thresholds/strictness; run with cwd=root for tsconfig discovery.

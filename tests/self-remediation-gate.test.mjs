@@ -48,7 +48,7 @@ test("dispatch preview lists exact issued test commands before delegation withou
     const prompt = await readFile(step.prompt_path, "utf8");
     const floor = prompt.indexOf("## Repository verification prerequisites");
     const preview = prompt.indexOf("## Issued work-item test prerequisites");
-    const delegation = prompt.indexOf("Give each item's prompt to a worker");
+    const delegation = prompt.indexOf("The file lists the issued wave. Only dispatch unstarted items.");
     assert.ok(preview >= 0 && delegation > preview, prompt);
     if (skipFinalGate) {
       assert.equal(floor, -1, prompt);

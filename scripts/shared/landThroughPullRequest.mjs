@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/land-through-pull-request.test.ts
+// sites-pinned: tests/release-qualification-regressions.test.mjs
 // The ONE way a commit reaches the protected default branch.
 //
 // Branch protection on `main` requires the `checks` status and binds admins
@@ -173,9 +173,9 @@ function collectedPages(stdout, field, sha) {
   return rows;
 }
 
-/** @param {string} command @param {string[]} args @param {string} cwd */
-function defaultRunCommand(command, args, cwd) {
-  const result = spawnSync(command, args, { cwd, encoding: "utf8", windowsHide: true, shell: false });
+/** @param {string} command @param {string[]} args @param {string} cwd @param {number} [timeout] */
+function defaultRunCommand(command, args, cwd, timeout) {
+  const result = spawnSync(command, args, { cwd, encoding: "utf8", windowsHide: true, shell: false, timeout });
   return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? String(result.error ?? "") };
 }
 
@@ -346,6 +346,92 @@ export async function landThroughPullRequest({
   return { prUrl, alreadyLanded: false };
 }
 
+const LANDING_PULL_FIELDS = "url,headRefOid,headRefName,baseRefName,isCrossRepository,state";
+
+function exactLandingPull(row, { branch, defaultBranch, sha }) {
+  return row?.headRefOid === sha && row.headRefName === branch &&
+    row.baseRefName === defaultBranch && row.isCrossRepository === false;
+}
+
+function repositoryPullUrl(prUrl, repoSlug) {
+  try {
+    const parsed = new URL(prUrl);
+    return parsed.origin === "https://github.com" && !parsed.username && !parsed.password &&
+      parsed.pathname.replace(/\/pull\/\d+$/u, "").toLowerCase() === "/" + repoSlug.toLowerCase() &&
+      /\/pull\/\d+$/u.test(parsed.pathname) && !parsed.search && !parsed.hash;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Recover exact release-branch provenance if the landing returned before its
+ * receipt was saved. Merely finding a PR with the same branch name is not enough.
+ */
+function recoverLandingPullRequest({ cwd, repoSlug, branch, defaultBranch, sha, runCommand }) {
+  const result = runCommand("gh", ["pr", "list", "--repo", repoSlug, "--head", branch,
+    "--base", defaultBranch, "--state", "all", "--limit", "100",
+    "--json", LANDING_PULL_FIELDS], cwd);
+  if (result.status !== 0) return;
+  const rows = JSON.parse(result.stdout || "null");
+  if (!Array.isArray(rows) || rows.length >= 100) return;
+  const matches = rows.filter(row => exactLandingPull(row, { branch, defaultBranch, sha }) &&
+    repositoryPullUrl(row.url, repoSlug) && ["OPEN", "MERGED"].includes(row.state));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+// Optional cleanup cannot block publish observation indefinitely. Probe once,
+// with individually bounded local network commands; retry the checkpoint later.
+const releaseCleanupCommand = (command, args, cwd) => defaultRunCommand(command, args, cwd, 10_000);
+
+/**
+ * Recheck the precise PR, including on a resumed release with a recorded URL.
+ * An unconfirmed merge is a non-destructive deferral, not an error or a wait.
+ * @param {{
+ *   cwd: string, repoSlug: string, remote: string, branch: string, defaultBranch: string,
+ *   sha: string|null, prUrl?: string, runCommand?: typeof defaultRunCommand, log?: typeof defaultLog
+ * }} options
+ */
+export function finishReleaseLandingCleanup({
+  cwd, repoSlug, remote, branch, defaultBranch, sha, prUrl = "",
+  runCommand = releaseCleanupCommand, log = defaultLog,
+}) {
+  const defer = (reason, acceptedUrl = "") => {
+    log("[land] " + remote + "/" + branch + " left in place: " + reason + ".");
+    return { done: false, prUrl: acceptedUrl, reason };
+  };
+  try {
+    if (!sha || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(sha)) return defer("missing release commit");
+    const ref = "refs/heads/" + branch;
+    const probe = runCommand("git", ["ls-remote", "--exit-code", remote, ref], cwd);
+    if (probe.status === 2) return { done: true, prUrl };
+    if (probe.status !== 0 || probe.stdout.trim() !== sha + "\t" + ref) {
+      return defer("landing branch does not match the exact release commit or could not be read");
+    }
+    let row;
+    if (prUrl) {
+      if (!repositoryPullUrl(prUrl, repoSlug)) return defer("recorded pull request is not in the release repository");
+      const view = runCommand("gh", ["pr", "view", prUrl, "--repo", repoSlug, "--json", LANDING_PULL_FIELDS], cwd);
+      if (view.status !== 0) return defer("the recorded landing pull request could not be read");
+      row = JSON.parse(view.stdout || "null");
+      if (!exactLandingPull(row, { branch, defaultBranch, sha }) ||
+          !repositoryPullUrl(row.url, repoSlug) || row.url.toLowerCase() !== prUrl.toLowerCase()) {
+        return defer("the recorded landing pull request does not match the release commit, branch and base");
+      }
+    } else {
+      row = recoverLandingPullRequest({ cwd, repoSlug, branch, defaultBranch, sha, runCommand });
+      if (!row) return defer("no uniquely identified landing pull request");
+    }
+    if (row.state !== "MERGED") return defer("GitHub has not confirmed a merge of " + row.url, row.url);
+    if (!removeLandingBranch({ cwd, remote, branch, expectedSha: sha, runCommand, log })) {
+      return defer("the landing branch could not be safely removed", row.url);
+    }
+    return { done: true, prUrl: row.url };
+  } catch (error) {
+    return defer(error instanceof Error ? error.message : String(error));
+  }
+}
+
 /**
  * Delete a landing branch once GitHub reports its pull request merged.
  *
@@ -400,7 +486,14 @@ export async function deleteLandingBranch({
     }
     await sleep(pollMs);
   }
-  const removed = runCommand("git", ["push", remote, "--delete", branch], cwd);
+  return removeLandingBranch({ cwd, remote, branch, runCommand, log });
+}
+
+function removeLandingBranch({ cwd, remote, branch, expectedSha = "", runCommand, log }) {
+  const ref = "refs/heads/" + branch;
+  const removed = runCommand("git", expectedSha
+    ? ["push", "--force-with-lease=" + ref + ":" + expectedSha, remote, ":" + ref]
+    : ["push", remote, "--delete", branch], cwd);
   if (removed.status !== 0) {
     // GitHub can delete a merged head branch itself; an absent branch is the
     // goal state. `ls-remote --exit-code` exits 2 when no ref matches.

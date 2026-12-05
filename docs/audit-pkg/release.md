@@ -40,6 +40,20 @@ digest. Otherwise it qualifies a fresh tarball before uploading; it never
 publishes an unverified package. The existing commands for releasing an already
 landed, unbumped branch remain available.
 
+### Retry a landing-branch cleanup
+
+A release can finish while GitHub still reports its landing pull request as open.
+The release log marks branch cleanup pending and continues publication checks.
+After GitHub marks that exact pull request merged, retry only the cleanup from
+the original tagged checkout:
+
+```bash
+node scripts/release-and-publish.mjs patch --retry-landing-cleanup
+```
+
+This does not bump, tag, publish, or reinstall. It leaves the branch in place
+if the release journal, branch tip, or pull-request identity cannot be verified.
+
 ## Host validation — the manual half of the release gate
 
 The automated half of multi-host validation lives in `npm run verify:hosts`

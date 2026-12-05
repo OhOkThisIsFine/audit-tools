@@ -1,3 +1,4 @@
+// sites-pinned: tests/graph-source-coverage.test.mjs
 import { posix } from "node:path";
 import type { GraphEdge } from "audit-tools/shared";
 import { graphEdge, normalizeGraphPath, isPyprojectPath } from "../graphPathUtils.js";
@@ -41,7 +42,7 @@ export function extractPyprojectTestpathLinks(
   for (const testpath of testpaths) {
     const resolvedTestpath =
       pyprojectDir === "." ? testpath : posix.join(pyprojectDir, testpath);
-    const conftestKey = posix.join(resolvedTestpath, "conftest.py").toLowerCase();
+    const conftestKey = posix.join(resolvedTestpath, "conftest.py");
     const conftestTarget = pathLookup.get(conftestKey);
     if (!conftestTarget || conftestTarget === fromPath) continue;
 

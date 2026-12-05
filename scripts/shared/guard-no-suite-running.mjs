@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// sites-pinned: tests/contract-suite-build-admission.test.mjs
 // Build owner and shared checkout-local admission for readers of dist/.
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -71,10 +72,13 @@ function main(args) {
   }
   if (args.length) throw new Error("Unexpected build arguments");
   const release = acquireDistOwnership("build");
+  const incomplete = join(repoRoot, ".audit-tools-build-incomplete");
   try {
+    writeFileSync(incomplete, "Dist build has not completed successfully.\n");
     runStage("clean-dist", [join(repoRoot, "scripts/shared/clean-dist.mjs")]);
     const compiler = createRequire(import.meta.url).resolve(join(repoRoot, "node_modules/typescript/bin/tsc"));
     runStage("TypeScript emit", [compiler, "-p", "tsconfig.json"]);
+    rmSync(incomplete);
   } finally {
     release();
   }

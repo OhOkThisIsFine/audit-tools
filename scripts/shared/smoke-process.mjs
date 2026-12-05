@@ -67,14 +67,14 @@ function buildCommandFailureMessage({
 // Returns a runCommand bound to one smoke's label + default cwd. Rejects with a
 // message carrying the command, cwd, captured output and the caller's hint —
 // a gate that catches a broken CLI must say WHY.
-export function createRunCommand({ smokeLabel, defaultCwd }) {
+export function createRunCommand({ smokeLabel, defaultCwd, spawnChild = spawn }) {
   const prefix = `[smoke:${smokeLabel}]`;
   return function runCommand(command, args, options = {}) {
     return new Promise((resolve, reject) => {
       const resolved = resolveSpawn(command, args, { verbatim: true });
       const cwd = options.cwd ?? defaultCwd;
       const label = options.label ?? formatCommand(command, args);
-      const child = spawn(resolved.command, resolved.args, {
+      const child = spawnChild(resolved.command, resolved.args, {
         cwd,
         env: options.env ?? process.env,
         stdio: ["ignore", "pipe", "pipe"],
@@ -87,16 +87,17 @@ export function createRunCommand({ smokeLabel, defaultCwd }) {
       let stdout = "";
       let stderr = "";
 
-      child.stdout.on("data", (chunk) => {
+      child.stdout.setEncoding("utf8").on("data", (chunk) => {
         stdout += String(chunk);
         if (options.liveOutput) process.stdout.write(chunk);
       });
-      child.stderr.on("data", (chunk) => {
+      child.stderr.setEncoding("utf8").on("data", (chunk) => {
         stderr += String(chunk);
         if (options.liveOutput) process.stderr.write(chunk);
       });
       child.on("error", reject);
-      child.on("exit", (code) => {
+      // close, unlike exit, waits for the captured streams to drain.
+      child.once("close", (code) => {
         if (code === 0) {
           resolve({ stdout, stderr });
           return;

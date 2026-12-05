@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, rmdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -203,7 +203,7 @@ test("a plan replays without change and closes only after approval and a verifie
   const code = "export const title = count => String(count);";
   await writeFile(join(root,"title.mjs"),code);
   await put(join(root,"package.json"),{name:"approved-close-fixture",private:true,scripts:{build:"node --version",test:"node verify.mjs"}});
-  await writeFile(join(root,"verify.mjs"),'import assert from "node:assert/strict";import {appendFileSync} from "node:fs";import {title} from "./title.mjs";appendFileSync(".audit-tools/check-runs","test\\n");assert.equal(title(2),"Items (2)");');
+  await writeFile(join(root,"verify.mjs"),'import assert from "node:assert/strict";import {appendFileSync,mkdirSync} from "node:fs";import {title} from "./title.mjs";mkdirSync(".audit-tools",{recursive:true});appendFileSync(".audit-tools/check-runs","test\\n");assert.equal(title(2),"Items (2)");');
   const git = (...args) => execFileSync("git",args,{cwd:root,windowsHide:true,encoding:"utf8"});
   const commit = label => git("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","--no-gpg-sign","-qm",label);
   git("init","--template=","-q");
@@ -313,9 +313,188 @@ test("a plan replays without change and closes only after approval and a verifie
     assert.doesNotMatch(prompt, /every path it named is a TEST|most plausibly caused/);
   }
 
+  // Use the same approved plan and real close entry point, with independent
+  // artifact directories so no close result can be replayed across cases.
+  const closeCopy = async (label) => {
+    const dir = join(root, ".audit-tools", label);
+    await cp(artifactsDir, dir, { recursive: true });
+    return { root, artifactsDir: dir, skipFinalGate: true };
+  };
+  const resetCloseReports = async () => {
+    for (const report of [".audit-tools/remediation-outcomes.json", ".audit-tools/remediation-report.md"]) {
+      if (git("ls-files", "--", report).trim()) git("restore", "--worktree", "--", report);
+      else await rm(join(root, report), {force:true});
+    }
+  };
+  const checkRuns = join(root, ".audit-tools", "check-runs");
+  const savedCheckRuns = await readFile(checkRuns, "utf8");
+  for (const failing of ["test_command", "e2e_command"]) {
+    const suiteOptions = await closeCopy("suite-red-" + failing);
+    const redState = {
+      ...structuredClone(closing),
+      items: { title: { ...closing.items.title, status: "abandoned" } },
+      plan: { ...closing.plan, [failing]: "node outside.test.mjs" },
+      closing_plan: { action: "custom", custom_command: ["node", "outside.mjs"] },
+    };
+    await writeFile(join(root, "outside.test.mjs"), "process.exitCode = 7;");
+    let closingCalls = 0;
+    await runClosePhase(redState, { ...suiteOptions, closingCommandRunner: async () => {
+      closingCalls++;
+      throw new Error("A required suite failed; no closing command may run");
+    }});
+    assert.equal(closingCalls, 0, failing);
+    const refusal = JSON.parse(await readFile(join(suiteOptions.artifactsDir, "remediation-closing-result.json"), "utf8"));
+    assert.equal(refusal.status, "failed");
+    assert.match(refusal.nondelivery_reason, /required combined or end-to-end suite/);
+    await writeFile(join(root, "outside.test.mjs"), "");
+  }
+  // The general report verdict must also identify what the required test saw.
+  const generalDrift = await closeCopy("report-subject-drift");
+  const external = join(root, "outside.mjs");
+  const externalBefore = await readFile(external, "utf8");
+  let ranOnA = false;
+  await assert.rejects(runClosePhase(closing, {
+    ...generalDrift, skipFinalGate: false, finalGateRunner: async () => {
+      if (!ranOnA) {
+        assert.equal(await readFile(external, "utf8"), externalBefore);
+        execFileSync(process.execPath, ["verify.mjs"], { cwd: root, windowsHide: true });
+        ranOnA = true;
+        await writeFile(external, "export const afterVerification = 1;\n");
+      }
+      return { status: 0 };
+    },
+  }), /Close withheld: the verification subject changed/);
+  assert.equal(ranOnA, true);
+  await assert.rejects(readFile(join(generalDrift.artifactsDir, "remediation-closing-result.json")), { code: "ENOENT" });
+  await writeFile(external, externalBefore);
+
+  // Prepared delivery has a stricter requirement: tests must start on exactly
+  // the approved commit, not merely a stable tree with unrelated dirt.
+  const dirtyDelivery = await closeCopy("delivery-subject-dirty");
+  const { contentSha256 } = await load("shared/submission/hostHandoffCore.js");
+  git("switch", "-c", "verify-prepared-fixture");
+  await writeFile(join(root, "delivery.mjs"), "export const delivery = true;");
+  const trackedReport = ".audit-tools/reports/review.md";
+  await mkdir(join(root, ".audit-tools", "reports"), {recursive:true});
+  await writeFile(join(root, trackedReport), "Tracked review deliverable.");
+  git("add", "delivery.mjs", trackedReport);
+  commit("Prepare local delivery");
+  const candidate = git("rev-parse", "HEAD").trim();
+  const pushState = { ...structuredClone(closing), started_at: new Date().toISOString(),
+    applied_edit_surface: ["title.mjs", "delivery.mjs", trackedReport], closing_plan: { action: "push" } };
+  const prepared = {
+    root, action: "push", plan_id: closing.plan.plan_id, started_at: pushState.started_at,
+    review_revision_sha256: closing.plan.review_revision_sha256, candidate, parent: landed,
+    files: [trackedReport, "delivery.mjs"], commit_message: "Prepare local delivery",
+    receipts: [
+      { command: ["git", "--literal-pathspecs", "add", "--", trackedReport, "delivery.mjs"], exit_code: 0 },
+      { command: ["git", "--literal-pathspecs", "commit", "-m", "Prepare local delivery", "--", trackedReport, "delivery.mjs"], exit_code: 0 },
+    ],
+  };
+  await put(join(dirtyDelivery.artifactsDir, "remediation-closing-result.json"),
+    { prepared_local: { ...prepared, sha256: contentSha256(prepared) } });
+  await writeFile(external, "export const unrelatedDirtyWorkingTree = true;\n");
+  await assert.rejects(runClosePhase(pushState, dirtyDelivery), /tests must run on the exact approved commit/);
+  assert.equal(git("rev-parse", "HEAD").trim(), candidate);
+  await writeFile(external, externalBefore);
+  // A missing remote still blocks delivery, but tracked reports do not spoof tree drift.
+  await runClosePhase(pushState, dirtyDelivery);
+  const deliveryReceipt = JSON.parse(await readFile(join(dirtyDelivery.artifactsDir, "remediation-closing-result.json"), "utf8"));
+  assert.match(deliveryReceipt.nondelivery_reason, /destination|branch/);
+  git("switch", "-");
+
+  git("switch", "-c", "verify-scoped-close-fixture");
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "fixture@example.invalid");
+  const scopedState = {...structuredClone(closing), applied_edit_surface:["title.mjs","delivery.mjs"],
+    plan:{...closing.plan,test_command:"node delivery.mjs",test_command_source:"explicit"},
+    closing_plan:{action:"commit",pre_authorized:true}};
+  await writeFile(join(root,"formatter.mjs"),'export const value = "expected";');
+  await writeFile(join(root,"delivery.mjs"),'import {value} from "./formatter.mjs"; if (value !== "expected") process.exitCode=1;');
+  execFileSync(process.execPath, ["delivery.mjs"], { cwd:root, windowsHide:true });
+  const isolatedRed = await runClosePhase(structuredClone(scopedState), await closeCopy("scoped-isolated-red"));
+  assert.notEqual(isolatedRed.status,"complete");
+  assert.equal(git("rev-parse","HEAD").trim(),landed);
+
+  // The live and projected Git trees now agree, but the live suite still
+  // depends on ignored bytes that would not exist in the delivered checkout.
+  const exclude = resolve(root, git("rev-parse","--git-path","info/exclude").trim());
+  await mkdir(resolve(exclude, ".."), {recursive:true});
+  await writeFile(exclude, "formatter.mjs\n");
+  assert.equal(git("check-ignore","formatter.mjs").trim(),"formatter.mjs");
+  await resetCloseReports();
+  execFileSync(process.execPath, ["delivery.mjs"], { cwd:root, windowsHide:true });
+  const { workingTreeTree } = await load("shared/git.js");
+  const liveTree = await workingTreeTree(root,{retainTrackedScratch:true});
+  assert.ok(liveTree);
+  assert.equal(liveTree, await workingTreeTree(root,{onlyPaths:["delivery.mjs"]}));
+  const ignoredRed = await runClosePhase(structuredClone(scopedState), await closeCopy("scoped-ignored-red"));
+  assert.notEqual(ignoredRed.status,"complete");
+  assert.equal(git("rev-parse","HEAD").trim(),landed);
+  await rm(exclude);
+
+  await writeFile(join(root,"delivery.mjs"),'export const value = "expected";');
+  const isolatedGreen = await runClosePhase(structuredClone(scopedState), await closeCopy("scoped-isolated-green"));
+  assert.equal(isolatedGreen.status,"complete");
+  assert.notEqual(git("rev-parse","HEAD").trim(),landed);
+  assert.equal(git("ls-tree","--name-only","HEAD","formatter.mjs").trim(),"");
+  const committed = git("rev-parse","HEAD").trim();
+  const deliveredCheckout = join(root,".audit-tools","verify-actual-commit");
+  git("worktree","add","--detach",deliveredCheckout,committed);
+  try {
+    execFileSync(process.execPath, ["delivery.mjs"], { cwd:deliveredCheckout, windowsHide:true });
+  } finally {
+    git("worktree","remove",deliveredCheckout);
+  }
+  await resetCloseReports();
+  git("switch","-");
+  await rm(join(root,"formatter.mjs"));
+
+  const tagState = { ...closing, closing_plan: { action: "tag" } };
+  const driftOptions = await closeCopy("tag-drift");
+  // A real check runs on A, then an unrelated change advances HEAD before
+  // closing. It is intentionally outside the approved edit surface.
+  const nativeResult = await runClosePhase(tagState, {
+    ...driftOptions, skipFinalGate: false, finalGateRunner: async (_argv, _options) => {
+      const { execFileSync: run } = await import("node:child_process");
+      if (git("rev-parse", "HEAD").trim() === landed) {
+        run(process.execPath, ["verify.mjs"], { cwd: root, windowsHide: true });
+        await writeFile(join(root, "outside.mjs"), "export const unrelated = 1;");
+        git("add", "outside.mjs");
+        commit("Unrelated change during verification");
+      }
+      return { status: 0 };
+    },
+  }).then(() => null, error => error);
+  assert.match(nativeResult?.message ?? "", /Tag withheld: the verified commit changed/);
+  assert.notEqual(git("rev-parse", "HEAD").trim(), landed);
+  assert.equal(git("tag", "--list", "auto-remediation").trim(), "");
+  const current = git("rev-parse", "HEAD").trim();
+  const stableOptions = await closeCopy("tag-stable");
+  await runClosePhase(tagState, stableOptions);
+  assert.equal(git("rev-parse", "refs/tags/auto-remediation").trim(), current);
+  const tagReceipt = JSON.parse(await readFile(join(stableOptions.artifactsDir, "remediation-closing-result.json"), "utf8"));
+  assert.deepEqual(tagReceipt.commands[0].command, ["git", "tag", "auto-remediation", current]);
+  git("tag", "-d", "auto-remediation");
+  const interruptedTag = await closeCopy("tag-interrupted");
+  await assert.rejects(runClosePhase(tagState, { ...interruptedTag, closingCommandRunner: async (_root, command, args) => {
+    assert.deepEqual([command, ...args], ["git", "tag", "auto-remediation", current]);
+    git(...args);
+    throw new Error("fixture stopped after creating the tag");
+  }}), /fixture stopped/);
+  const resumedAfterTag = await runClosePhase(tagState, { ...interruptedTag, closingCommandRunner: async () => {
+    throw new Error("a successfully created tag must not be replayed");
+  }});
+  assert.equal(resumedAfterTag.status, "complete");
+  const reconciled = JSON.parse(await readFile(join(interruptedTag.artifactsDir, "remediation-closing-result.json"), "utf8"));
+  assert.equal(reconciled.status, "success");
+  assert.equal(reconciled.observed_git_ref.object_id, current);
+  await writeFile(checkRuns, savedCheckRuns);
+
   // A deliberate filesystem obstruction interrupts reporting after verification.
   // Removing just that empty directory must resume the recorded operation.
   const markdownPath = join(root,".audit-tools","remediation-report.md");
+  await rm(markdownPath, { force: true });
   await mkdir(markdownPath);
   await assert.rejects(runClosePhase(closing,options));
   const receipt = JSON.parse(await readFile(join(artifactsDir,"remediation-closing-result.json"),"utf8"));
@@ -331,6 +510,9 @@ test("a plan replays without change and closes only after approval and a verifie
   assert.equal(report.final_gate.passed,true);
   assert.equal(report.execution_outcomes[0].landed_commit,landed);
   assert.equal(report.request_outcome.status,"resolved");
+  const verification = JSON.parse(await readFile(join(root, ".audit-tools", "verification_report.json"), "utf8"));
+  assert.equal(verification.test_subject.head, current);
+  assert.match(verification.test_subject.tree, /^[0-9a-f]{40,64}$/);
   const markdown = await readFile(join(root,".audit-tools","remediation-report.md"),"utf8");
   assert.match(markdown,/All reviewed execution units were verified/);
   const persisted = JSON.parse(await readFile(join(root,".audit-tools","remediation-state.complete.json"),"utf8"));

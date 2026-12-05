@@ -190,11 +190,11 @@ export async function readAnalyzerCoverageGaps(artifactsDir: string, bundle: Art
   const selection = await readOptionalJsonFile<unknown>(join(artifactsDir, "analyzer-selection.json"));
   const receipt = currentAnalyzerCalibration(raw, analyzerCalibrationRequest(bundle, selection));
   if (!receipt || receipt.decisions.some(row => row.action === "retry")) return [];
-  const acceptedSelection = AnalyzerSelectionSchema.safeParse(selection);
+  // Selection precedes execution and can contain superseded permission or coverage assumptions.
+  // Only the calibrated measurement may supply report coverage notes.
   const notes = [
     ...receipt.unresolved,
     ...receipt.decisions.flatMap(row => row.action === "limited" ? [row.tool + " (" + row.recovery?.failure + " failure): " + row.coverage] : []),
-    ...(acceptedSelection.success ? acceptedSelection.data.gaps : []),
   ];
   return [...new Set(notes.map(note => note.replace(/\s+/gu, " ").trim()))];
 }

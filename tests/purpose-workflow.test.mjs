@@ -82,6 +82,19 @@ test("purpose phases resume independently and preserve source coverage through s
         findings: [], parts: [{ part_id: "assessment", outcome: "clean", observation_ids: ["one"] }],
       },
     };
+    const wide = makePurposeReportBinding({
+      snapshotId, sources: { "ledger.js": source }, followupKey: "independent-discovery",
+      lens: {id:"audit-wide-behavior",purpose:"Independently trace an important caller journey",
+        distinct_contribution:"Fresh discovery across the entire admitted audit scope",
+        nodes:[],primary_regions:[],inspect_regions:[],prompt:"Select a caller journey from the factual evidence."},
+    });
+    const wideId = wide.assignment;
+    await submit(dispatched, "behavior", { narrative: "Verified the caller supplies an amount.", support_requests: [],
+      submission: {...submission,schema_version:wideId.schema_version,snapshot_id:wideId.snapshot_id,question_id:wideId.question_id,
+        revision_id:wideId.revision_id,assignment_id:wideId.assignment_id,submission_id:"discovery-"+wideId.assignment_id,answer: {
+        ...submission.answer, observations: submission.answer.observations.map(row=>({...row,
+          schema_version:wideId.schema_version,snapshot_id:wideId.snapshot_id,question_id:wideId.question_id,revision_id:wideId.revision_id})),
+      }} });
     const leadKey = laneKey(dispatched, "lead");
     await submit(dispatched, "lead", { narrative: "Stale assignment.", submission: { ...submission, assignment_id: "stale" }, support_requests: [] });
     await assert.rejects(next, error => error.message.includes(dispatched.artifactPaths[leadKey.replace(/_prompt$/, "_results")])
@@ -131,7 +144,6 @@ test("purpose phases resume independently and preserve source coverage through s
     await submit(nextChallenge, "lens_challenger", { ...challenging, inspected: [] });
     await assert.rejects(next, /candidate findings and inspection included/);
     await submit(nextChallenge, "lens_challenger", challenging);
-    await submit(nextChallenge, "peer", { comparison: "No relevant peer evidence in this synthetic test." });
     const gap = await next();
     assert.equal(gap.progress.summary, "inspect named remaining gaps");
     const requests = [
@@ -181,6 +193,14 @@ test("purpose phases resume independently and preserve source coverage through s
             source_refs: [second], evidence_refs: [] }],
           parts: [{ part_id: "assessment", outcome: "findings", observation_ids: ["display"] }],
         } } });
+    const repair = await next();
+    assert.equal(repair.progress.summary, "repair behavior mapping before retrying traces");
+    const repairPacket = repair.access.read_paths.find(path => path.endsWith("coverage-map-repair.json"));
+    const repairs = JSON.parse(await readFile(repairPacket, "utf8"));
+    assert.deepEqual(repairs.map(({task}) => task.id), ["module:support"]);
+    await submit(repair, "mapper", { repairs: [{ id: "module:support", action: "keep",
+      reason: "The admitted code only accounts for the balance; it supplies no route to a release outcome.",
+      evidence: [all] }] });
     const verification = await next();
     assert.equal(verification.progress.summary, "verify discoveries from targeted follow-up");
     const verifyKeys = Object.keys(verification.artifactPaths).filter(key => key.startsWith("purpose_claim_verifier_") && key.endsWith("_prompt"));
@@ -235,7 +255,7 @@ test("purpose phases resume independently and preserve source coverage through s
     assert.notEqual(laneKey(revisited, "synthesis"), synthesisKey);
     await submit(revisited, "synthesis", { ...empty, relationships: [{ ...proposal, check_ids: [synthesisCheckId(request)] }] });
     const final = await next();
-    assert.equal(final.status, "complete");
+    assert.equal(final.status, "blocked");
     const prose = await readFile(final.artifactPaths.report, "utf8");
     assert.match(prose, /Critical flow coverage: 1\/1 checked/);
     assert.match(prose, /Off-flow purpose coverage: 0\/1 checked/);
@@ -244,7 +264,7 @@ test("purpose phases resume independently and preserve source coverage through s
     assert.match(prose, /2\/2 inspected lines/);
     assert.match(prose, /One formatting conversion.*same defect/);
     const report = JSON.parse(await readFile(final.artifactPaths.findings, "utf8"));
-    assert.equal(report.question_review.completion, "complete");
+    assert.equal(report.question_review.completion, "incomplete");
     assert.equal(report.findings.length, 3);
     assert.ok(report.findings.some(finding => finding.question_review_sources.some(claim => claim.finding_id === challengeClaim.finding_id)));
     const merged = report.findings.find(finding => finding.question_review_sources.length === 2);

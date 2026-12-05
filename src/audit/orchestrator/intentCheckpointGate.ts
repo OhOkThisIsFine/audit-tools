@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/intent-equivalence-executor.test.ts, tests/audit/intent-checkpoint-gate.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs, tests/audit/intent-checkpoint-gate.test.ts
 /**
  * O2 — the intent_checkpoint semantic-equivalence gate (DD-9, wired).
  *
@@ -76,6 +76,7 @@ export const DEFAULT_NORMALIZE_CONFIG: NormalizeConfig = {
   version: 'intent-checkpoint-normalize/v6',
   structuredFields: [
     "purpose_audit_scope",
+    "audit_review",
     'schema_version',
     'excluded_scope',
     'must_not_touch',

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // @generated-artifact runtime-state
-// sites-pinned: tests/shared/closeout-render.test.ts
+// sites-pinned: tests/maintainer-behavior.test.mjs
 //
 // Renderer + refusal for the end-of-sprint hand-back.
 //
@@ -35,10 +35,10 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLOSEOUT_SECTIONS } from './closeout-sections-data.mjs';
 import { closeoutReadinessFindings } from './shared/closeoutReadiness.mjs';
-import { readSessionStartingHead } from './shared/sessionRegistry.mjs';
+import { readSessionStartingHead, sessionCheckout } from './shared/sessionRegistry.mjs';
 import { worktreeTree } from './shared/worktree-tree.mjs';
 
-const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+const root = sessionCheckout(process.cwd(), process.env.CLAUDE_PROJECT_DIR || process.cwd());
 const STATE_DIR = join(root, '.claude', 'hooks', '.state', 'closeout-render');
 const SILENT = 'none';
 
@@ -60,6 +60,7 @@ const SESSION_ID = String(
   process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || '',
 ).replace(/[^\w.-]/g, '');
 
+/** @param {string} msg @returns {never} */
 function fail(msg) {
   console.error(`render-closeout: ${msg}`);
   process.exit(1);
@@ -169,10 +170,15 @@ function isSilent(v) {
   return typeof v === 'string' && v.trim().toLowerCase() === SILENT;
 }
 
-/** @param {unknown} v @returns {string[]} */
-function toLines(v) {
+/** @param {unknown} v @param {string} id @returns {string[]} */
+function toLines(v, id) {
   const arr = Array.isArray(v) ? v : [v];
-  return arr.map((x) => String(x).trim()).filter((x) => x.length > 0);
+  return arr.map((x) => {
+    if (typeof x !== 'string') {
+      return fail(`section "${id}" must be a string or an array of strings`);
+    }
+    return x.trim();
+  }).filter((x) => x.length > 0);
 }
 
 const missing = [];
@@ -198,7 +204,7 @@ for (const section of CLOSEOUT_SECTIONS) {
     disposition[section.id] = SILENT;
     continue;
   }
-  const lines = toLines(value);
+  const lines = toLines(value, section.id);
   if (lines.length === 0) {
     emptied.push({ id: section.id, required: !!section.required, prompt: section.prompt });
     continue;

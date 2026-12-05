@@ -1,6 +1,6 @@
 import { admitAnalyzerRows, analyzerManifestPathSet, analyzerPathMembership, analyzerScopeDiagnostic } from "../io/analyzerResultScope.js";
 import { isDegradedExternalAnalyzerStatus } from "../../shared/analyzers/types.js";
-// sites-pinned: tests/audit/acquisition-executor.test.ts
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { ExecutorRunResult } from "./executorResult.js";
 import type {
@@ -19,6 +19,7 @@ import {
   resolveBinaryCandidates,
   resolveAnalyzerRelease,
   type ExternalAnalyzerToolStatus,
+  type ExternalAnalyzerResultItem,
 } from "audit-tools/shared";
 import { EXTERNAL_ANALYZER_CANDIDATES } from "audit-tools/shared";
 import type {
@@ -43,6 +44,8 @@ import {
  * network or spawning a real process.
  */
 export interface ExternalAcquisitionAdvanceOptions {
+  installedRepoRoot?: string;
+  requireAcquisitionConsent?: boolean;
   deadline?: SpawnDeadline;
   existingRuntimes?: Readonly<Record<string, ExistingAnalyzerRuntime>>;
   resolveExecutable?: BinaryResolveOptions["resolveExecutable"];
@@ -237,7 +240,15 @@ export async function runExternalAnalyzerAcquisitionExecutor(
     const ownership = prior?.ownership_roots ?? [];
     if (retained.length || edges.length || ownership.length) {
       const unique = <T>(rows: T[]) => [...new Map(rows.map(row => [stableStringify(row), row])).values()];
-      const items = unique([...retained, ...toolResults.results]);
+      const observations = new Map<string, ExternalAnalyzerResultItem>();
+      for (const row of [...retained, ...toolResults.results]) {
+        const key = stableStringify({ ...row, ...(row.provenance && {
+          provenance: { ...row.provenance, comparison_fingerprint: undefined },
+        }) });
+        const previous = observations.get(key);
+        if (!previous?.provenance?.comparison_fingerprint || row.provenance?.comparison_fingerprint) observations.set(key, row);
+      }
+      const items = [...observations.values()];
       const graph = unique([...edges, ...(toolResults.graph_edges ?? [])]);
       const roots = unique([...ownership, ...(toolResults.ownership_roots ?? [])]);
       mergedResults = upsertExternalToolResults(mergedResults, {
@@ -283,7 +294,7 @@ export async function runExternalAnalyzerAcquisitionExecutor(
 
   const findingCount = admittedResults.reduce((sum, r) => sum + r.results.length, 0);
   const omittedCount = [...scopeOmissions.values()].reduce((sum, omitted) => sum + omitted, 0);
-  const ran = statuses.filter((s) => s.resolved).map((s) => s.tool);
+  const ran = statuses.filter((s) => s.scan_started === true).map((s) => s.tool);
   const failures = incompleteAnalyzerStatuses(updated);
   const failureSummary = failures.length === 0 ? "" :
     "\nAnalyzer coverage incomplete: " + failures.map(status =>

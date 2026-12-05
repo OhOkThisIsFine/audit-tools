@@ -1,6 +1,7 @@
+// sites-pinned: tests/purpose-consolidation-regressions.test.mjs
 import {
   commitReportPublication, publishReportRender, readOptionalReportBytes, readOwnedReportPublication,
-  requireMatchingReportBytes, reportPublicationReceiptPath, withReportPublicationHold,
+  requireMatchingReportBytes, reportPublicationReceiptPath, resumeReportRender, withReportPublicationHold,
 } from "./reportPublication.js";
 import type { AssertLockOwnership } from "../../shared/io/fileLock.js";
 import { admittedFileCoverage, extendFullFileReview } from "../orchestrator/fullFileReview.js";
@@ -1092,6 +1093,7 @@ export async function hasCurrentQuestionReport(artifactsDir: string): Promise<bo
     await readOptionalTextFile(auditReportPath(artifactsDir)) === expected);
 }
 
+// sites-pinned: tests/purpose-consolidation-regressions.test.mjs
 /** Rollover holds the artifact-tree lock. An ended v2 run no longer has a
  * frozen checkout: refresh only the human render from the verified promoted
  * machine report and current render-only evidence, without rewriting the
@@ -1099,6 +1101,7 @@ export async function hasCurrentQuestionReport(artifactsDir: string): Promise<bo
 export async function refreshEndedQuestionReport(
   artifactsDir: string, assertPublicationOwnership: AssertLockOwnership,
 ): Promise<boolean> {
+  await resumeReportRender(artifactsDir, assertPublicationOwnership);
   const expected = await expectedQuestionMarkdown(artifactsDir);
   if (expected === undefined) return false;
   if (expected === null) {

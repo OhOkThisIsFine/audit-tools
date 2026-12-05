@@ -586,7 +586,10 @@ export async function runAuditFlowPhase({runCommand, auditCodeCommand, root, log
   let presented;
   for await (const step of smokeSteps(runNextStep, log)) {
     assert.equal(step.step_kind, "purpose_review");
-    if (step.status === "complete") { presented = step; break; }
+    if (step.status === "blocked" && step.artifact_paths.findings) {
+      assert.ok(step.artifact_paths.purpose_archive, step.stop_condition ?? "Expected a synthesized partial audit");
+      presented = step; break;
+    }
     assert.equal(step.status, "ready");
     const plan = lanes(step,"lens_designer_owned");
     const leads = lanes(step,"lead");
@@ -614,6 +617,13 @@ export async function runAuditFlowPhase({runCommand, auditCodeCommand, root, log
             answer:{outcome:"inconclusive",observations:[],findings:[],
               parts:[{part_id:"assessment",outcome:"inconclusive",observation_ids:[],reason:"No product verdict in smoke."}]}}});
       }
+    } else if (lanes(step,"mapper").length) {
+      const key = only(step,"mapper");
+      const repairs = await payload(step,key,"coverage-map-repair.json");
+      await submit(step,key,{repairs:repairs.map(({task})=>({
+        id:task.id,action:"keep",reason:"The fixture deliberately leaves route semantics unresolved.",
+        evidence:[refs[0]],
+      }))});
     } else if (lanes(step,"targeted_followup").length) {
       for (const key of lanes(step,"targeted_followup"))
         await submit(step,key,{narrative:"No additional semantic verdict in smoke.",inspected:[],unresolved:[]});
@@ -624,10 +634,8 @@ export async function runAuditFlowPhase({runCommand, auditCodeCommand, root, log
     }
   }
   assert.ok(presented && sawBlindBehavior);
-  const machine = JSON.parse(await readFile(join(root,".audit-tools","audit-findings.json"),"utf8"));
-  const markdown = await readFile(join(root,".audit-tools","audit-report.md"),"utf8");
-  assert.deepEqual(JSON.parse(await readFile(presented.artifact_paths.findings,"utf8")),machine);
-  assert.equal(await readFile(presented.artifact_paths.report,"utf8"),markdown);
+  const machine = JSON.parse(await readFile(presented.artifact_paths.findings,"utf8"));
+  const markdown = await readFile(presented.artifact_paths.report,"utf8");
   const archive = JSON.parse(await readFile(presented.artifact_paths.purpose_archive,"utf8"));
   assert.match(markdown,/^# .+ audit/);
   assert.match(markdown,/Smoke intentionally did not adjudicate fixture outcomes/);
@@ -639,11 +647,11 @@ export async function runAuditFlowPhase({runCommand, auditCodeCommand, root, log
   assert.equal(coverage.inspected_count,coverage.admitted_count);
   assert.ok(expected.has(archive.independent_behavior.first_handoff.result.submission.submission_id));
   const ended=join(root,".audit-tools","audit","run-ended.json");
-  await stat(ended);
+  await assert.rejects(stat(ended),{code:"ENOENT"});
   const rerun=JSON.parse((await runNextStep()).stdout);
   assert.equal(rerun.contract_version,STEP_CONTRACT_VERSION);
-  assert.equal(rerun.status,"ready");
-  assert.notEqual(rerun.step_kind,"present_report");
+  assert.equal(rerun.status,"blocked");
+  assert.equal(rerun.artifact_paths.findings,presented.artifact_paths.findings);
   await assert.rejects(stat(ended),{code:"ENOENT"});
   log.elapsed("drive installed default auditor to report",stepStart);
 }

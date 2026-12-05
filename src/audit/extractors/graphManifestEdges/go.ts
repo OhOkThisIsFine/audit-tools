@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/graph-manifest-edges.test.ts, tests/audit/graph-edge-cache.test.ts
+// sites-pinned: tests/graph-source-coverage.test.mjs
 import { posix } from "node:path";
 import type { GraphEdge } from "audit-tools/shared";
 import { scanStringAware } from "audit-tools/shared";
@@ -145,12 +145,12 @@ function resolveGoWorkspaceModuleReference(
 ): string | undefined {
   const target = resolveManifestRelativeTarget(fromPath, specifier);
   if (target === undefined) return undefined;
-  const direct = pathLookup.get(target.toLowerCase());
+  const direct = pathLookup.get(target);
   if (direct && isGoModuleManifestPath(direct)) {
     return direct;
   }
 
-  return pathLookup.get(posix.join(target, "go.mod").toLowerCase());
+  return pathLookup.get(posix.join(target, "go.mod"));
 }
 
 export function extractGoWorkspaceModuleEdges(

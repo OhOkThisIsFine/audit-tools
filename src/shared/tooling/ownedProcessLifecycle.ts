@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/exec-owned-bounds.test.ts, tests/shared/exec-utf8-capture.test.ts, tests/shared/allowlisted-exec-runner-internals.test.ts, tests/shared/vitest-windows-cancellation.test.ts
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isOwnedJobMessage } from "./windowsOwnedJob.js";
@@ -28,6 +28,17 @@ export function beginOwnedProcessTermination(
   return () => { clearTimeout(escalation); clearTimeout(drain); };
 }
 
+/** After root and stdio close, wait for ordinary descendants that closed their writers. */
+export function watchOwnedGroupEmpty(owned: { cleanup(incomplete: boolean): OwnedProcessCleanup }, onEmpty: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const probe = (): void => {
+    if (owned.cleanup(false).cleanup_verified) onEmpty();
+    else timer = setTimeout(probe, 25);
+  };
+  probe();
+  return () => clearTimeout(timer);
+}
+
 /** Ordinary descendant ownership; neither process groups nor Jobs are a sandbox. */
 export function spawnOwnedProcess(
   argv: string[],
@@ -35,6 +46,7 @@ export function spawnOwnedProcess(
 ) {
   const windows = process.platform === "win32";
   let stopped = false;
+  let started = false;
   let rootExited = false;
   let rootStatus: number | null = null;
   let rootSignal: string | null = null;
@@ -56,10 +68,11 @@ export function spawnOwnedProcess(
         case "root_exit": rootExited = true; rootStatus = message.code; rootSignal = message.signal; break;
         case "empty": emptyObserved = true; break;
         case "error": child.emit("error", Object.assign(new Error(message.message), { code: message.code })); break;
-        case "started": break;
+        case "started": started = true; break;
       }
     });
   } else {
+    child.once("spawn", () => { started = true; });
     child.once("exit", (code, signal) => { rootExited = true; rootStatus = code; rootSignal = signal; });
   }
   const terminate = (signal: NodeJS.Signals): void => {
@@ -86,5 +99,5 @@ export function spawnOwnedProcess(
     // Its disconnect handler closes the sole Job handle through process exit.
     if (windows && child.connected) { try { child.disconnect(); } catch { /* already disconnected */ } }
   };
-  return { child, terminate, cleanup, release, rootExited: () => rootExited, rootStatus: () => rootStatus, rootSignal: () => rootSignal };
+  return { child, terminate, cleanup, release, started: () => started, rootExited: () => rootExited, rootStatus: () => rootStatus, rootSignal: () => rootSignal };
 }

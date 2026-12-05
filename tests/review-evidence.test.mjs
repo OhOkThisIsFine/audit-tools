@@ -264,7 +264,7 @@ test("colliding scopes require independent calibration in the active obligation 
   const acquired = {enabled:true,tool_statuses:[registered],codebase_memory:{status:"success"}};
   const bundle = {external_analyzer_acquisition:acquired};
   const selection = {input_sha256,decisions:[{tool:"semgrep",action:"run",reason:"Applicable."}],
-    additional_checks:[supplemental("semgrep")],gaps:["Explicit uncovered scope."]};
+    additional_checks:[supplemental("semgrep")],gaps:["Analyzer acquisitions are not authorized."]};
   const oldDigest = hashContent(stableStringify({acquisition:acquired,selection}));
   const receipt = (digest, decisions) => ({input_sha256:digest,decisions,unresolved:[]});
   const accept = tool => ({tool,action:"accept",reason:"Measured.",coverage:"Fixture scope."});
@@ -284,7 +284,8 @@ test("colliding scopes require independent calibration in the active obligation 
   const measured = row => ({...accept(row.tool),measurement:{
     attempt_sha256:row.measurementAttempt,outcome:"complete",evidence:"Fixture invocation output.",
   }});
-  const correct = receipt(request.input_sha256,[...registeredAndIndexer,measured(host)]);
+  const correct = {...receipt(request.input_sha256,[...registeredAndIndexer,measured(host)]),
+    unresolved:["Explicit uncovered scope."]};
   assert.deepEqual(currentAnalyzerCalibration(correct,request),correct);
   const inputs = {selection,receipt:old};
   const obligation = buildAuditObligations(inputs).find(row=>row.id==="analyzer_calibration_current");
@@ -296,7 +297,7 @@ test("colliding scopes require independent calibration in the active obligation 
   inputs.receipt = correct;
   assert.equal(obligation.derive(bundle),"satisfied");
   await writeFile(join(dir,"analyzer-calibration.json"),JSON.stringify(correct));
-  assert.deepEqual(await readAnalyzerCoverageGaps(dir,bundle),selection.gaps);
+  assert.deepEqual(await readAnalyzerCoverageGaps(dir,bundle),correct.unresolved);
 
   const changed = {...selection,additional_checks:[supplemental("semgrep","src/different.js")]};
   const changedRequest = analyzerCalibrationRequest(bundle,changed);

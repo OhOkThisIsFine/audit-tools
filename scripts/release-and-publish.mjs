@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/release-wiring.test.mjs
+// sites-pinned: tests/release-wiring.test.mjs, tests/release-qualification-regressions.test.mjs
 // Single-package release helper for `audit-tools`. Bumps the version, tags `vX.Y.Z`,
 // pushes, creates a GitHub Release (which triggers the OIDC trusted-publishing
 // workflow), then waits for the publish run + npm registry propagation.
@@ -7,6 +7,7 @@
 // Usage: node scripts/release-and-publish.mjs <patch|minor|major> [--bump-only] [--dry-run] [--skip-ci-green]
 //        node scripts/release-and-publish.mjs <patch|minor|major> --prepare
 //        node scripts/release-and-publish.mjs <patch|minor|major> --publish-prepared <version> [--no-wait]
+//        node scripts/release-and-publish.mjs patch --retry-landing-cleanup
 
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -24,7 +25,7 @@ import {
   CI_CONCLUSION_WAIT_MS,
   CI_POLL_MS,
   MAX_CONSECUTIVE_POLL_FAILURES,
-  deleteLandingBranch,
+  finishReleaseLandingCleanup,
   landThroughPullRequest,
   pollFailureBackoffMs,
 } from "./shared/landThroughPullRequest.mjs";
@@ -35,6 +36,7 @@ const allowedBumps = new Set(["patch", "minor", "major"]);
 const bump = process.argv[2] ?? "patch";
 const bumpOnly = process.argv.includes("--bump-only");
 const prepareOnly = process.argv.includes("--prepare");
+const retryLandingCleanup = process.argv.includes("--retry-landing-cleanup");
 const preparedFlag = process.argv.indexOf("--publish-prepared");
 const publishPrepared = preparedFlag !== -1;
 const preparedVersion = publishPrepared ? process.argv[preparedFlag + 1] : undefined;
@@ -57,7 +59,7 @@ const registryTimeoutMs = 10 * 60 * 1000;
 // keep waiting the full releaseRunTimeoutMs for a run that will never appear, and
 // never dispatch it by hand (a workflow_dispatch run would not carry this
 // release's tag/SHA provenance). Only gates detection; once a run is found,
-// waitForRunCompletion's unchanged 10-minute watch takes over.
+// waitForRunCompletion starts a separate, resumable observation window.
 //
 // WHY 30 MINUTES AND NOT 60 SECONDS. This was 60s, justified as "the trigger is
 // either working or it is not". It is not: GitHub's `release`-event DELIVERY is
@@ -780,14 +782,25 @@ function discoveryRemainingMs(deadline) {
   return remaining;
 }
 
-function fetchReleaseRuns(repoSlug, deadline) {
+/** Fetch the complete bounded result set, rather than exhausting release history. */
+export function fetchReleaseRuns(repoSlug, deadline, { headSha, tagPushedAtMs }, query = runJson) {
+  const identity = new URLSearchParams({ event: "release", per_page: "100" });
+  if (headSha != null) {
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(headSha)) throw new Error("Invalid release commit ID.");
+    identity.set("head_sha", headSha);
+  } else {
+    if (!Number.isFinite(tagPushedAtMs)) throw new Error("Release discovery requires a commit or a recorded tag push time.");
+    // Keep the client freshness check as well: the API may round its bound.
+    identity.set("created", ">=" + new Date(tagPushedAtMs - RELEASE_RUN_SKEW_MS).toISOString());
+  }
   const runsById = new Map();
   let total;
   for (let page = 1; ; page += 1) {
     // A 100-run page can exceed Node's default 1 MiB capture limit.
-    const response = runJson("gh", [
+    identity.set("page", String(page));
+    const response = query("gh", [
       "api",
-      `repos/${repoSlug}/actions/workflows/publish-package.yml/runs?event=release&per_page=100&page=${page}`,
+      `repos/${repoSlug}/actions/workflows/publish-package.yml/runs?${identity}`,
     ], { timeoutMs: discoveryRemainingMs(deadline), maxBuffer: 4 * 1024 * 1024 });
     discoveryRemainingMs(deadline);
     if (!Number.isSafeInteger(response?.total_count) || response.total_count < 0 ||
@@ -828,8 +841,7 @@ function fetchReleaseRuns(repoSlug, deadline) {
   }
 }
 
-// Detection defaults to 30 minutes; the separate, unchanged completion watch
-// gets its own 10-minute window only after a run has been found.
+// Run discovery and observation have separate windows.
 /** @param {string} repoSlug @param {string} tag @param {{tagPushedAtMs?: number, headSha?: string|null, detectionTimeoutMs?: number}} [options] */
 export async function waitForReleaseRun(
   repoSlug,
@@ -863,7 +875,7 @@ export async function waitForReleaseRun(
     attempt += 1;
     let runs;
     try {
-      runs = fetchReleaseRuns(repoSlug, deadline);
+      runs = fetchReleaseRuns(repoSlug, deadline, { headSha, tagPushedAtMs });
     } catch (error) {
       consecutivePollFailures += 1;
       const message = error instanceof Error ? error.message : String(error);
@@ -927,18 +939,29 @@ export async function waitForReleaseRun(
   );
 }
 
-/** @param {string} repoSlug @param {string|number} runId @param {{packageName?: string, packageVersion?: string}} [options] */
-async function waitForRunCompletion(repoSlug, runId, { packageName, packageVersion } = {}) {
-  const deadline = Date.now() + releaseRunTimeoutMs;
-  const startedAt = Date.now();
+/** Observe only the selected run; a local observation budget is not a remote failure. */
+export async function waitForRunCompletion(repoSlug, runId, {
+  packageName = "", packageVersion = "", timeoutMs = releaseRunTimeoutMs,
+  now = Date.now, pause = sleep, query = runJson,
+} = {}) {
+  const startedAt = now();
+  const deadline = startedAt + timeoutMs;
+  const runUrl = `https://github.com/${repoSlug}/actions/runs/${runId}`;
+  let lastObserved;
   let attempt = 0;
   let lastLoggedStatusKey = null;
   let consecutivePollFailures = 0;
-  while (Date.now() < deadline) {
+  while (now() < deadline) {
     attempt += 1;
     let runEntry;
     try {
-      runEntry = runJson("gh", ["api", `repos/${repoSlug}/actions/runs/${runId}`]);
+      runEntry = query("gh", ["api", `repos/${repoSlug}/actions/runs/${runId}`], {
+        timeoutMs: Math.max(1, deadline - now()),
+      });
+      if (String(runEntry?.id) !== String(runId) || typeof runEntry.status !== "string") {
+        throw new Error("No matching run status in API response.");
+      }
+      lastObserved = runEntry;
     } catch (error) {
       consecutivePollFailures += 1;
       const message = error instanceof Error ? error.message : String(error);
@@ -958,12 +981,12 @@ async function waitForRunCompletion(repoSlug, runId, { packageName, packageVersi
             `https://github.com/${repoSlug}/actions/runs/${runId} and ${verifyHint}.`,
         );
       }
-      await sleep(pollFailureBackoffMs(consecutivePollFailures));
+      await pause(Math.max(0, Math.min(pollFailureBackoffMs(consecutivePollFailures), deadline - now())));
       continue;
     }
     consecutivePollFailures = 0;
     if (runEntry.status === "completed") {
-      const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+      const elapsedSec = Math.round((now() - startedAt) / 1000);
       if (runEntry.conclusion !== "success") {
         throw new Error(
           `Publish workflow failed with conclusion '${runEntry.conclusion}'. Inspect ${runEntry.html_url}.`,
@@ -972,18 +995,18 @@ async function waitForRunCompletion(repoSlug, runId, { packageName, packageVersi
       console.log(
         `[release] publish run completed after ${elapsedSec}s (${attempt} ${attempt === 1 ? "attempt" : "attempts"}).`,
       );
-      return runEntry;
+      return { kind: "completed", run: runEntry };
     }
     const statusKey = pollStatusKey(runEntry.status, runEntry.conclusion);
     if (shouldLogPollAttempt(attempt, statusKey, lastLoggedStatusKey)) {
       console.log(
-        `[release] publish run ${runEntry.html_url ?? runId}: attempt ${attempt}, elapsed ${Date.now() - startedAt}ms, status ${runEntry.status ?? "unknown"}, conclusion ${runEntry.conclusion ?? "pending"}`,
+        `[release] publish run ${runEntry.html_url ?? runId}: attempt ${attempt}, elapsed ${now() - startedAt}ms, status ${runEntry.status ?? "unknown"}, conclusion ${runEntry.conclusion ?? "pending"}`,
       );
       lastLoggedStatusKey = statusKey;
     }
-    await sleep(pollIntervalMs);
+    await pause(Math.max(0, Math.min(pollIntervalMs, deadline - now())));
   }
-  throw new Error(`Timed out waiting for publish workflow run ${runId} to complete.`);
+  return { kind: "pending", runUrl, lastStatus: lastObserved?.status ?? "unknown" };
 }
 
 const RELEASE_WORKFLOW_DEFAULT_PATH = resolve(repoRoot, ".github/workflows/publish-package.yml");
@@ -1377,6 +1400,50 @@ export function planReleaseResume(journal, { tag, headSha } = {}) {
   return { resume: true, tag: journal.tag, reason: `resuming ${journal.tag} at ${headSha.slice(0, 8)}` };
 }
 
+/**
+ * A cleanup-only invocation is intentionally independent of publication's
+ * completed status. It can never fall through to starting a new release.
+ * @param {ReleaseJournal | null} journal
+ * @param {{repoSlug: string, tag: string, headSha: string|null, tagSha: string|null}} current
+ */
+export function planLandingCleanupRetry(journal, { repoSlug, tag, headSha, tagSha }) {
+  const pushed = journal?.phases?.["tag+release"];
+  if (!journal || journal.preparedCiRun || journal.repo !== repoSlug ||
+      !headSha || journal.commit !== headSha || tagSha !== headSha || journal.tag !== tag ||
+      !pushed || typeof pushed !== "object" || !("tag" in pushed) || pushed.tag !== tag ||
+      !("headSha" in pushed) || pushed.headSha !== headSha) {
+    throw new Error("Cleanup retry requires the exact tagged release checkout and its non-prepared release journal. No release was started.");
+  }
+  return { done: Boolean(journal.phases?.["landing-cleanup"]), tag, headSha };
+}
+
+/** @param {ReleaseJournal | null} journal @param {string} fallbackBase */
+function landingReceipt(journal, fallbackBase) {
+  const saved = journal?.phases?.land;
+  const land = saved && typeof saved === "object" ? saved : undefined;
+  const prUrl = land && "pullRequest" in land && typeof land.pullRequest === "string" ? land.pullRequest : "";
+  const defaultBranch = land && "defaultBranch" in land && typeof land.defaultBranch === "string" &&
+    land.defaultBranch ? land.defaultBranch : fallbackBase;
+  return { prUrl, defaultBranch };
+}
+
+const retryCleanupCommand = "node scripts/release-and-publish.mjs patch --retry-landing-cleanup";
+
+/** After publishing has been checkpointed, set the separate cleanup outcome. */
+function recordReleaseLandingCleanup({ cwd, repoSlug, remote, branch, defaultBranch, sha, prUrl }) {
+  const cleaned = finishReleaseLandingCleanup({ cwd, repoSlug, remote, branch, defaultBranch, sha, prUrl });
+  if (cleaned.prUrl && cleaned.prUrl !== prUrl) {
+    recordReleasePhase(repoRoot, "land", { pullRequest: cleaned.prUrl, defaultBranch });
+  }
+  if (cleaned.done) {
+    recordReleasePhase(repoRoot, "landing-cleanup", { branch });
+  } else {
+    recordReleasePhase(repoRoot, "landing-cleanup-pending", { branch, reason: cleaned.reason, retry: retryCleanupCommand });
+    console.log("[release] Landing-branch cleanup is separate from publication. To retry from this release checkout: " + retryCleanupCommand);
+  }
+  return cleaned.done;
+}
+
 /** @param {ReleaseJournal | null} journal @param {boolean} publishPrepared @param {boolean} resumes */
 export function assertPreparedReleaseMode(journal, publishPrepared, resumes) {
   if ((!publishPrepared && journal?.preparedCiRun && !journal.phases?.["reinstall+smoke"]) ||
@@ -1472,6 +1539,9 @@ async function finishGlobalInstall(npm, packageName, version) {
 }
 
 export async function main() {
+  if (retryLandingCleanup && (process.argv.length !== 4 || process.argv[3] !== "--retry-landing-cleanup")) {
+    throw new Error("Use " + retryCleanupCommand + " by itself.");
+  }
   if ((prepareOnly && (publishPrepared || noWait)) ||
       ((prepareOnly || publishPrepared) && (bumpOnly || skipCiGreen)) ||
       (publishPrepared && !/^\d+\.\d+\.\d+$/.test(preparedVersion ?? ""))) {
@@ -1528,6 +1598,26 @@ async function runRelease() {
   let journal = readReleaseJournal(repoRoot);
   if (journal && (Object.hasOwn(journal, "repo") || Object.hasOwn(journal, "preTagCiSkipped")) && journal.repo !== repoSlug) {
     throw new Error("Cannot resume release: the finalized journal names a different or missing repository.");
+  }
+
+  if (retryLandingCleanup) {
+    const tag = "v" + packageBefore.version;
+    const cleanup = planLandingCleanupRetry(journal, {
+      repoSlug, tag, headSha: tryGitSha("HEAD"), tagSha: tryGitSha("refs/tags/" + tag + "^{commit}"),
+    });
+    if (cleanup.done) {
+      console.log("[release] Landing cleanup is already recorded as complete for " + tag + ".");
+      return;
+    }
+    const remote = getRemoteName();
+    verifyReleasePushDestination(repoSlug, remote);
+    const binding = landingReceipt(journal, "");
+    const done = recordReleaseLandingCleanup({
+      cwd: repoRoot, repoSlug, remote, branch: "release/" + tag, sha: cleanup.headSha,
+      ...binding, defaultBranch: binding.defaultBranch || getDefaultBranch(),
+    });
+    if (!done) process.exitCode = 75;
+    return;
   }
 
   if ((prepareOnly || publishPrepared) && journal?.intent) {
@@ -1727,6 +1817,9 @@ async function runRelease() {
     console.log(`[release] could not resolve tag commit SHA for ${tag}; falling back to timestamp-only run selection.`);
   }
 
+  const landingBranch = `release/${tag}`;
+  const landing = landingReceipt(journal, releaseGate?.defaultBranch ?? "");
+  let prUrl = landing.prUrl;
   if (published) {
     // The ORIGINAL push instant, not "now". `selectReleaseRun` falls back to a
     // freshness gate on `created_at > tagPushedAtMs - skew` when the run cannot be
@@ -1744,12 +1837,7 @@ async function runRelease() {
     // required checks run on this exact commit, which keeps the local tag valid.
     // A resume after a failed landing simply runs it again; a resume after a
     // landing that succeeded (the tag push or the release failed) skips it.
-    const landingBranch = `release/${tag}`;
     const recordedLand = resume.resume || publishPrepared ? journal?.phases?.land : undefined;
-    let prUrl =
-      recordedLand && typeof recordedLand === "object" && "pullRequest" in recordedLand
-        ? String(recordedLand.pullRequest)
-        : "";
     if (recordedLand) {
       console.log(`[release] ${tag} already landed (${prUrl || "recorded"}) — skipping the landing.`);
     } else {
@@ -1772,7 +1860,7 @@ async function runRelease() {
         }),
       );
       prUrl = landed.prUrl;
-      recordReleasePhase(repoRoot, "land", { pullRequest: prUrl });
+      recordReleasePhase(repoRoot, "land", { pullRequest: prUrl, defaultBranch: releaseGate.defaultBranch });
     }
 
     // Capture the push instant immediately BEFORE pushing the tag: any genuine
@@ -1818,11 +1906,15 @@ async function runRelease() {
     });
     recordReleasePhase(repoRoot, "tag+release", { tag, headSha, tagPushedAtMs });
 
-    // The landing branch goes only after the tag and the release exist, so
-    // nothing waits on GitHub's merged-state update. It never throws.
-    if (prUrl) {
-      await deleteLandingBranch({ cwd: repoRoot, repoSlug, remote: remoteName, branch: landingBranch, prUrl, pollMs: pollIntervalMs });
-    }
+  }
+
+  // Both normal and resumed releases reach this idempotent cleanup after the
+  // tag/release checkpoint. Prepared publishing never owns a landing branch.
+  if (!publishPrepared && !journal?.phases?.["landing-cleanup"]) {
+    recordReleaseLandingCleanup({
+      cwd: repoRoot, repoSlug, remote: remoteName, branch: landingBranch,
+      defaultBranch: landing.defaultBranch, sha: headSha, prUrl,
+    });
   }
 
   const releaseMeta = { version: packageAfter.version, tag };
@@ -1844,12 +1936,20 @@ async function runRelease() {
   console.log(`[release] publish run detected: ${runEntry.html_url}`);
   recordReleasePhase(repoRoot, "await-run-detect", { runId: runEntry.id, htmlUrl: runEntry.html_url });
 
-  const completedRun = await runPhase("await-ci-complete", () =>
+  const observation = await runPhase("await-ci-complete", () =>
     waitForRunCompletion(repoSlug, runEntry.id, {
       packageName: packageAfter.name,
       packageVersion: packageAfter.version,
     }),
   );
+  if (observation.kind === "pending") {
+    recordReleasePhase(repoRoot, "await-ci-pending", { runId: runEntry.id, htmlUrl: observation.runUrl, lastStatus: observation.lastStatus });
+    console.log(`[release] Publication still pending (last status: ${observation.lastStatus}): ${observation.runUrl}. Retry this command in the same checkout to resume observation; do not re-dispatch.`);
+    writeProfileLedger("release", phases, { ...releaseMeta, mode: "publish-pending" });
+    process.exitCode = 75; // EX_TEMPFAIL: observation can resume; publication was not verified.
+    return;
+  }
+  const completedRun = observation.run;
   console.log(`[release] publish run completed: ${completedRun.html_url}`);
   recordReleasePhase(repoRoot, "await-ci-complete", { conclusion: completedRun.conclusion ?? "success" });
 

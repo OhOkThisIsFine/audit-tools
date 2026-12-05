@@ -1,5 +1,5 @@
 import { readOptionalReportBytes, reportPublicationReceiptPath, withReportPublicationHold } from "../io/reportPublication.js";
-// sites-pinned: tests/locked-json-publication.test.mjs
+// sites-pinned: tests/locked-json-publication.test.mjs, tests/maintainer-behavior.test.mjs
 import { assertOutsideAuthoritativeGuards, acquireExclusiveLifecycle, withRetiredAuthoritativeParent, type ExclusiveLifecycleHold } from "../../shared/io/processFileMutex.js";
 import { lstat, readFile, readdir, realpath, rename, rm, rmdir, stat } from "node:fs/promises";
 import { isArtifactTreeHoldEntry, withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
@@ -200,11 +200,16 @@ async function finishDefaultTail(
     if (entry === markerName || entry === allowedReceipt || entry === (record && basename(record)) ||
         isArtifactTreeHoldEntry(artifactsDir, entry)) continue;
     // A process can die after writeJsonFile wrote its private temp but
-    // before rename. Admit only one complete, byte-identical marker temp.
+    // before rename, or partway through writing it. The original marker
+    // and retained terminal receipt are authoritative, never the temporary
+    // bytes. Only admit one matching prefix under that same recovery path.
     if (markerBytes && !preparation?.transitionReceipt && !markerTemp && markerTempPattern.test(entry) &&
-        info.size === markerBytes.byteLength && (await readFile(path)).equals(markerBytes)) {
-      markerTemp = path;
-      continue;
+        info.size <= markerBytes.byteLength) {
+      const bytes = await readFile(path);
+      if (bytes.length <= markerBytes.byteLength && bytes.equals(markerBytes.subarray(0, bytes.length))) {
+        markerTemp = path;
+        continue;
+      }
     }
     throw new Error(`Unexpected terminal sweep entry: ${entry}`);
   }
@@ -535,7 +540,16 @@ async function cleanupHeld(
     return { action: "skipped", status: "unknown" };
   }
 
+  const validateDefaultSnapshot = async () => {
+    if (!defaultSweep) return;
+    retainedRecord = await optionalSnapshotRecord(defaultRoot, artifactsDir, false);
+    const snapshotRecord = retainedRecord ? basename(retainedRecord) : null;
+    if (sweepReady && sweep?.snapshot_record !== undefined && sweep.snapshot_record !== snapshotRecord) {
+      throw new Error("Default sweep snapshot ownership no longer matches its receipt");
+    }
+  };
   if (dryRun) {
+    await validateDefaultSnapshot();
     return { action: "dry-run", status };
   }
   if (!lifecycle) return needsDestruction;
@@ -548,11 +562,8 @@ async function cleanupHeld(
     // forces it: `--force` is the escape hatch, and a corrupt record would
     // otherwise refuse it for good. A forced delete names what it leaves behind.
     await assertOwnership();
-    if (defaultSweep) retainedRecord = await optionalSnapshotRecord(defaultRoot, artifactsDir, false);
+    await validateDefaultSnapshot();
     const snapshotRecord = retainedRecord ? basename(retainedRecord) : null;
-    if (defaultSweep && sweepReady && sweep?.snapshot_record !== undefined && sweep.snapshot_record !== snapshotRecord) {
-      throw new Error("Default sweep snapshot ownership no longer matches its receipt");
-    }
     const problems = await removeRunSnapshot(artifactsDir, options.repositoryRoot, lifecycle, { retainRecord: retainedRecord });
     if (problems.length > 0) {
       if (!force || requireSnapshot) {

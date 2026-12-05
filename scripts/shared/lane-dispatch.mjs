@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/lane-dispatch.test.ts, tests/shared/triage-dispatch-normalization.test.ts
+// sites-pinned: tests/maintainer-behavior.test.mjs
 // One-item-per-call lane dispatch driver (P28 wrapper half, nightly sol-3).
 //
 // Extracted from scripts/shared/triage-backlog.mjs, which grew the correct
@@ -43,6 +43,8 @@
 // in whichever CLI shell owns the process.
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { hashContent } from './primitives.mjs';
+import { join } from 'node:path';
 
 /** `<out minus .jsonl>-coverage.json` — the coverage stamp sidecar. */
 export function coverageStampPath(outPath) {
@@ -181,6 +183,22 @@ export async function dispatchBoundedItems({
     }
   }
 
+  // An append can fail after the lane has accepted the work. Keep a separate
+  // reservation created BEFORE that call, so an unrecorded outcome cannot become
+  // undispatched work after restart. Only a durable output row releases it.
+  const holdDir = outPath + '.in-flight';
+  const holdPath = (id) => join(holdDir, hashContent(id));
+  for (const item of currentItems.values()) {
+    if (done.has(item.id)) continue;
+    const path = holdPath(item.id);
+    try { fs.lstatSync(path); }
+    catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') continue;
+      throw error;
+    }
+    kept.push({ id: item.id, error: `Dispatch outcome needs reconciliation: ${path}`, execution_unknown: true });
+    done.add(item.id);
+  }
   const currentKept = kept.filter((rec) => currentItems.has(rec.id));
   const priorUnknown = currentKept.filter(hasUnknownExecution).length;
   const priorClassified = currentKept.length - priorUnknown;
@@ -225,6 +243,8 @@ export async function dispatchBoundedItems({
 
   const records = [];
   let cursor = 0;
+  const persistence = { error: /** @type {Error | undefined} */ (undefined) };
+  if (queue.length) fs.mkdirSync(holdDir, { recursive: true });
 
   /**
    * The ERROR ROW shape for one item — same identity echo on every path.
@@ -293,37 +313,53 @@ export async function dispatchBoundedItems({
   }
 
   async function worker() {
-    while (cursor < queue.length) {
+    while (!persistence.error && cursor < queue.length) {
       const e = queue[cursor++];
-      const { laneResult, failures, record: rec } = await attempt(e);
-      if (laneResult && failures.length > 0) rec.retry = { attempts: 2, errors: failures };
-      if (laneResult) {
-        // Driver-owned diagnostics refer to the final lane response.
-        const raw = rawText(laneResult);
-        rec.finish_reason = laneResult.finishReason;
-        rec.output_bytes = Buffer.byteLength(raw, 'utf8');
+      const hold = holdPath(e.id);
+      try {
+        fs.writeFileSync(hold, JSON.stringify({ id: e.id }) + '\n', { flag: 'wx', flush: true });
+        await dispatch(e, hold);
+      } catch (error) {
+        persistence.error ??= new Error(`Dispatch stopped; reconcile ${e.id} at ${hold}: ${errText(error)}`, { cause: error });
       }
-      fs.appendFileSync(outPath, JSON.stringify(rec) + '\n');
-      stamp.attempted += 1;
-      if (failures.length > 0) stamp.retried += 1;
-      if (hasUnknownExecution(rec)) stamp.unresolved_execution += 1;
-      if (rec.error) stamp.errored += 1;
-      else stamp.classified += 1;
-      // Cumulative, because the per-pass `classified` reads as near-total
-      // failure after a retry pass (a 2-entry retry stamped "classified: 2"
-      // while true coverage was 120) and the routine's contract reads the
-      // stamp verbatim.
-      stamp.classified_total = stamp.prior_classified + stamp.classified;
-      if (stampExtra) stampExtra(stamp, rec);
-      // Rewritten per completion (cheap, atomic-enough for a progress sidecar):
-      // a killed run leaves an honest partial stamp, not silence.
-      stampSafe(stamp);
-      records.push(rec);
-      if (onProgress) onProgress(e, rec);
     }
   }
 
+  async function dispatch(e, hold) {
+    const { laneResult, failures, record: rec } = await attempt(e);
+    if (laneResult && failures.length > 0) rec.retry = { attempts: 2, errors: failures };
+    if (laneResult) {
+      // Driver-owned diagnostics refer to the final lane response.
+      const raw = rawText(laneResult);
+      rec.finish_reason = laneResult.finishReason;
+      rec.output_bytes = Buffer.byteLength(raw, 'utf8');
+    }
+    fs.appendFileSync(outPath, JSON.stringify(rec) + '\n', { flush: true });
+    fs.unlinkSync(hold);
+    stamp.attempted += 1;
+    if (failures.length > 0) stamp.retried += 1;
+    if (hasUnknownExecution(rec)) stamp.unresolved_execution += 1;
+    if (rec.error) stamp.errored += 1;
+    else stamp.classified += 1;
+    // Cumulative, because the per-pass `classified` reads as near-total
+    // failure after a retry pass (a 2-entry retry stamped "classified: 2"
+    // while true coverage was 120) and the routine's contract reads the
+    // stamp verbatim.
+    stamp.classified_total = stamp.prior_classified + stamp.classified;
+    if (stampExtra) stampExtra(stamp, rec);
+    // Rewritten per completion (cheap, atomic-enough for a progress sidecar):
+    // a killed run leaves an honest partial stamp, not silence.
+    stampSafe(stamp);
+    records.push(rec);
+    if (onProgress) onProgress(e, rec);
+  }
+
   await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  if (persistence.error) {
+    stamp.aborted = /** @type {any} */ (persistence.error.message);
+    stampSafe(stamp);
+    throw persistence.error;
+  }
   stamp.finished_at = /** @type {any} */ (new Date().toISOString());
   stampSafe(stamp);
   return { stamp, records };

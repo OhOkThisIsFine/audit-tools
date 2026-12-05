@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/audit-cli-correctness.test.ts
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 import { readJsonFile } from "audit-tools/shared";
 import type { ExternalAnalyzerResults } from "audit-tools/shared";
 import { runAuditStep } from "./auditStep.js";
@@ -6,11 +6,8 @@ import { getArtifactsDir, getFlag, getRootDir } from "./args.js";
 
 export async function cmdImportExternalAnalyzer(argv: string[]): Promise<void> {
   const artifactsDir = getArtifactsDir(argv);
-  const sourcePath = getFlag(
-    argv,
-    "--external-analyzer-results",
-    `${artifactsDir}/external_analyzer_results.json`,
-  ) as string;
+  const sourcePath = getFlag(argv, "--external-analyzer-results");
+  if (!sourcePath) throw new Error("import-external-analyzer requires --external-analyzer-results <path> to a single analyzer report.");
   const input = await readJsonFile<unknown>(sourcePath);
   if (input === null || typeof input !== "object" || !("results" in input) || !Array.isArray(input.results)) {
     throw new Error(

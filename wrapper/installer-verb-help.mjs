@@ -100,6 +100,7 @@ export function commandRequestsHelp(command, args) {
  * The help body for one installer verb. `product` is the slash-command the bin
  * installs (e.g. `/audit-code`); `usageName` is the bin as the caller invoked it.
  */
+// sites-pinned: none — This site only describes quiet preflight; the behavior is tested at the installer entry point.
 export function installerVerbHelp(verb, { usageName, product }) {
   const summary = installerVerbSummary(verb, product);
   return [
@@ -108,6 +109,9 @@ export function installerVerbHelp(verb, { usageName, product }) {
     `${verb} — ${summary}`,
     '',
     ...VERB_DETAIL[verb],
+    ...(verb === 'ensure' && product === '/audit-code' ? [
+      'Quiet audit preflight preserves Git worktrees. Use explicit install to refresh local loaders.',
+    ] : []),
     '',
     'Common options:',
     // NOT "(default: .)" — an absent --root is DISCOVERED (nearest ancestor

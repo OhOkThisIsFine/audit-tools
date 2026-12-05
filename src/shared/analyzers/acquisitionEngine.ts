@@ -1,6 +1,6 @@
-// sites-pinned: tests/analyzer-recovery.test.mjs
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 import { accessSync, chmodSync, constants, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";
 import { hashContent } from "../hash.js";
 import { resolveWithinRoot } from "../io/pathContainment.js";
@@ -359,6 +359,10 @@ export interface ExistingAnalyzerRuntime {
 }
 
 export interface AcquisitionEngineOptions {
+  /** Original checkout for already-installed Node tools, never an acquisition destination. */
+  installedRepoRoot?: string;
+  /** In a native audit, execution alone never grants package or release acquisition. */
+  requireAcquisitionConsent?: boolean;
   /** Explicit candidate-specific installed runtime, never an acquisition fallback. */
   existingRuntimes?: Readonly<Record<string, ExistingAnalyzerRuntime>>;
   /** Invocation-scoped detection/admission decisions, shared with budget counting. */
@@ -591,7 +595,8 @@ function emptyResults(tool: string): ExternalAnalyzerResults {
 }
 
 export function existingRuntimeRequired(candidate: ExternalAnalyzerCandidate, options: AcquisitionEngineOptions): boolean {
-  return options.consentToken?.existingOnlyTools?.includes(candidate.id) === true;
+  return options.consentToken?.existingOnlyTools?.includes(candidate.id) === true ||
+    (options.requireAcquisitionConsent === true && consentTokenAdmits(options.consentToken, candidate.id) !== "admit");
 }
 
 function canonicalLocalPath(input: string): string {
@@ -602,6 +607,42 @@ function canonicalLocalPath(input: string): string {
   const resolved = realpathSync(input);
   if (!local(resolved)) throw new Error("path does not resolve locally");
   return resolved;
+}
+
+const INSTALLED_NODE_ENTRYPOINTS: Readonly<Record<string, readonly string[]>> = {
+  eslint: ["bin/eslint.js"],
+  knip: ["bin/knip.js"],
+  jscpd: ["run-jscpd.js", "bin/jscpd.js", "dist/index.js"],
+  "type-coverage": ["bin/type-coverage"],
+};
+
+/** Use only the registered package, on disk, matching the frozen repo lock. No package-manager invocation. */
+function installedNodeAnalyzer(candidate: ExternalAnalyzerCandidate, root: string, installedRoot: string = root) {
+  const entrypoints = INSTALLED_NODE_ENTRYPOINTS[candidate.id];
+  if (candidate.runner !== "npx" || !entrypoints) return undefined;
+  try {
+    const frozenLock = readFileSync(join(root, "package-lock.json"), "utf8");
+    const checkout = canonicalLocalPath(installedRoot);
+    if (frozenLock !== readFileSync(join(checkout, "package-lock.json"), "utf8")) return undefined;
+    const lock = JSON.parse(frozenLock) as { packages?: Record<string, { version?: unknown; link?: unknown }> };
+    // A worktree can deliberately share the installation via a junction at
+    // node_modules or at the registered package. An individual link still
+    // has to name that same package in a local node_modules installation.
+    const modules = canonicalLocalPath(join(checkout, "node_modules"));
+    const directory = canonicalLocalPath(join(modules, candidate.id));
+    if (resolveWithinRoot(modules, directory, { allowRoot: false }) === null &&
+        (basename(directory) !== candidate.id || basename(dirname(directory)).toLowerCase() !== "node_modules")) return undefined;
+    const expected = lock.packages?.["node_modules/" + candidate.id];
+    const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as { name?: unknown; version?: unknown; bin?: unknown };
+    if (manifest.name !== candidate.id || !expected || expected.link || typeof expected.version !== "string" || manifest.version !== expected.version) return undefined;
+    const bin = typeof manifest.bin === "string" ? manifest.bin : (manifest.bin as Record<string, unknown> | undefined)?.[candidate.id];
+    if (typeof bin !== "string" || !entrypoints.includes(bin.replace(/^\.\//u, ""))) return undefined;
+    const entrypoint = canonicalLocalPath(join(directory, bin));
+    if (resolveWithinRoot(directory, entrypoint) === null || !statSync(entrypoint).isFile()) return undefined;
+    return { entrypoint, version: expected.version };
+  } catch {
+    return undefined;
+  }
 }
 
 function existingRuntimePaths(candidate: ExternalAnalyzerCandidate, root: string, runtime: ExistingAnalyzerRuntime) {
@@ -735,6 +776,8 @@ export async function runExternalAnalyzer(
   let localRules: string | undefined;
   let existingVersion: string | undefined;
   const runtime = options.existingRuntimes?.[candidate.id];
+  const nodeTool = !runtime && existingRuntimeRequired(candidate, options)
+    ? installedNodeAnalyzer(candidate, root, options.installedRepoRoot) : undefined;
   const resolutionFailure = (error: string): AcquisitionOutcome => ({
     results: emptyResults(candidate.id),
     status: { tool: candidate.id, resolved: false, status: "not_resolved", stage: "resolve", error },
@@ -765,8 +808,11 @@ export async function runExternalAnalyzer(
       return resolutionFailure("Existing executable could not be resolved: " +
         (error instanceof Error ? error.message : String(error)));
     }
-  } else if (existingRuntimeRequired(candidate, options)) {
-    return resolutionFailure("Run-only consent requires an explicit existing executable; acquisition was not attempted.");
+  } else if (nodeTool) {
+    prefix = [process.execPath, nodeTool.entrypoint];
+    existingVersion = nodeTool.version;
+  } else if (existingRuntimeRequired(candidate, options) && !options.resolvedBinaries?.[candidate.id]) {
+    return resolutionFailure("Run-only consent requires a registered lockfile-matched Node package or explicit existing executable; acquisition was not attempted.");
   } else if (candidate.runner === "binary") {
     const resolved = options.resolvedBinaries?.[candidate.id];
     if (!resolved) {
@@ -810,12 +856,14 @@ export async function runExternalAnalyzer(
           error: `input discovery failed: ${discovered.reason}`,
           ...(existingVersion ? { version: existingVersion } : {}),
           duration_ms: 0,
+          stage: "resolve",
+          scan_started: false,
         },
       };
     }
     inputs = discovered.paths;
   }
-  const acquireLockedPackage = !runtime && candidate.npmLock;
+  const acquireLockedPackage = !runtime && !nodeTool && candidate.npmLock;
   let ownedDirectory: string | undefined;
   let reportPath: string | undefined;
   let outcome: AcquisitionOutcome | undefined;
@@ -854,7 +902,7 @@ export async function runExternalAnalyzer(
       const install = await run(installArgv, ownedDirectory, resolveSpawnDeadline(deadline, ANALYZER_CHILD_DEADLINE_MS));
       const afterInstall = expiredOutcome();
       if (afterInstall) { outcome = afterInstall; return outcome; }
-      if (install.error || install.status !== 0) {
+      if (install.error || install.signal || install.status !== 0) {
         outcome = { results: emptyResults(candidate.id), status: {
           tool: candidate.id, resolved: false, status: "not_resolved",
           command: installArgv.join(" "), exit_code: install.status, duration_ms: install.duration_ms,
@@ -911,8 +959,9 @@ export async function runExternalAnalyzer(
         };
       }
 
+      const scanReceipt = { scan_started: result.started ?? (result.status !== null || Boolean(result.signal)) };
       const afterScan = expiredOutcome();
-      if (afterScan) return afterScan;
+      if (afterScan) return { ...afterScan, status: { ...afterScan.status, command, resolved: true, ...scanReceipt, status: "failed", stage: "scan" } };
 
       if (result.error) {
         return {
@@ -925,6 +974,7 @@ export async function runExternalAnalyzer(
             exit_code: result.status,
             error: candidate.managedReport ? "analyzer execution failed (private report)" : result.error.message,
             duration_ms: result.duration_ms,
+            ...scanReceipt,
           },
         };
       }
@@ -939,11 +989,19 @@ export async function runExternalAnalyzer(
         } catch {
           return { results: emptyResults(candidate.id), status: {
             tool: candidate.id, command, resolved: true, status: "parse_error",
+            ...scanReceipt,
             error: "expected analyzer report is missing or unreadable",
             exit_code: result.status, duration_ms: result.duration_ms,
           } };
         }
       }
+
+      // A prefix of otherwise valid CSV/NDJSON is not a completed scan.
+      if (!reportPath && result.outputTruncated?.stdout && !candidate.assessScanCompletion) return { results: emptyResults(candidate.id), status: {
+        tool: candidate.id, command, resolved: true, ...scanReceipt, status: "failed", stage: "scan",
+        error: "analyzer stdout was truncated; the complete structured report is unavailable",
+        exit_code: result.status, duration_ms: result.duration_ms,
+      } };
 
       const stderrText = typeof result.stderr === "string" ? result.stderr : "";
       const captureSnippets = !candidate.managedReport && candidate.diagnosticSnippets !== false;
@@ -962,6 +1020,7 @@ export async function runExternalAnalyzer(
             resolved: true,
             status: "parse_error",
             stage: "parse",
+            ...scanReceipt,
             exit_code: result.status,
             error: candidate.managedReport ? "analyzer operation failed (private report)" : error instanceof Error ? error.message : String(error),
             ...(captureSnippets ? { output_snippet: result.stdout.slice(0, 200) } : {}),
@@ -1003,8 +1062,7 @@ export async function runExternalAnalyzer(
         stderr: stderrText,
       });
       const abnormalCapture = Boolean(result.signal || result.outputTruncated?.stdout || result.outputTruncated?.stderr);
-      const incompleteScan = completion === "incomplete" ||
-        Boolean(candidate.assessScanCompletion && result.status === 0 && abnormalCapture);
+      const incompleteScan = completion === "incomplete" || abnormalCapture;
       const completeFindingsExit = completion === "complete-findings" && typeof result.status === "number" &&
         result.status !== 0 && !abnormalCapture &&
         !parsed.parse_failed && !parsed.measurement_failed && !parsed.note &&
@@ -1012,7 +1070,7 @@ export async function runExternalAnalyzer(
         !parsed.reported_coverage?.skipped.length && normalized.results.length > 0;
       const consistentExit = result.status === 0 || (typeof result.status === "number" && normalized.results.length > 0 &&
         result.status === observedComparison?.completedFindingsExit);
-      const comparison = observedComparison && consistentExit && !parsed.parse_failed && !parsed.measurement_failed &&
+      const comparison = observedComparison && consistentExit && !abnormalCapture && !parsed.parse_failed && !parsed.measurement_failed &&
         droppedRows === 0 && !stderrText.trim() &&
         normalized.results.every(item => observedComparison.paths.has(item.path)) &&
         observedComparison.fingerprint === captureComparison()?.fingerprint
@@ -1036,6 +1094,8 @@ export async function runExternalAnalyzer(
       // report?" — so they land on one field. Counting only the parser's half left a run
       // whose every item was dropped at normalization reading as a clean scan.
       const degradationFields = {
+        ...scanReceipt,
+        ...(existingVersion ? { version: existingVersion } : {}),
         exit_code: result.status,
         ...(droppedRows > 0 ? { dropped_rows: droppedRows } : {}),
         ...(parsed.reported_coverage ? { reported_coverage: parsed.reported_coverage } : {}),
@@ -1208,7 +1268,10 @@ export async function resolveBinaryCandidates(
   const resolvedBinaries: Record<string, string> = {};
   const unresolvedStatuses: ExternalAnalyzerToolStatus[] = [];
   for (const candidate of prepared.candidates) {
-    if (candidate.runner !== "binary" || options.existingRuntimes?.[candidate.id] || existingRuntimeRequired(candidate, options)) continue;
+    if (candidate.runner !== "binary" || options.existingRuntimes?.[candidate.id]) continue;
+    const installedOnly = existingRuntimeRequired(candidate, options);
+    // Network-oriented binaries still need their explicit installed runtime and policy-specific inputs.
+    if (installedOnly && candidate.safetyProfile.network_egress) continue;
     const denied = admissionReason(candidate, root, options);
     if (denied) {
       unresolvedStatuses.push({ tool: candidate.id, resolved: false, status: "skipped", error: denied });
@@ -1219,7 +1282,7 @@ export async function resolveBinaryCandidates(
       unresolvedStatuses.push({ tool: candidate.id, resolved: false, status: "not_resolved", error: error! });
       continue;
     }
-    const resolution = await resolveBinary(candidate.binary, options);
+    const resolution = await resolveBinary(candidate.binary, installedOnly ? { ...options, fetch: undefined } : options);
     if (resolution.command) {
       resolvedBinaries[candidate.id] = resolution.command;
     } else {

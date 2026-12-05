@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/loop-core-attestation-ledger.test.ts
+// sites-pinned: tests/release-qualification-regressions.test.mjs
 // The TRACKED loop-core attestation ledger: each loop-core path's committed
 // CONTENT (its git blob id), bound to the review that vouched for it — or, for
 // content unchanged since the ledger was introduced, to the BASELINE.
@@ -84,7 +84,7 @@ const LEDGER_SCHEMA = 'loop-core-attestations/v1';
  * omitted — what the next commit carries) or from a tree-ish.
  * @param {GitRunner} git
  * @param {string} [rev]
- * @returns {Map<string, string> | null} null on a git fault
+ * @returns {Map<string, string> | null} null on a Git fault or unresolved index
  */
 export function loopCoreBlobs(git, rev) {
   const r = rev === undefined ? git(['ls-files', '-s', '-z']) : git(['ls-tree', '-r', '-z', rev]);
@@ -96,6 +96,8 @@ export function loopCoreBlobs(git, rev) {
     const meta = record.slice(0, tab).split(' ');
     const path = record.slice(tab + 1);
     // ls-files -s: `<mode> <blob> <stage>`; ls-tree: `<mode> <type> <blob>`.
+    // A nonzero stage is one side of a conflict, not a single staged tree.
+    if (rev === undefined && meta[2] !== '0') return null;
     const blob = rev === undefined ? meta[1] : meta[2];
     if (blob && isLoopCorePath(path)) out.set(path, blob);
   }
@@ -278,7 +280,10 @@ function citedRecord(recordKinds, entry) {
 export function verifyLedger({ git, rev, concernsBlock }) {
   const counts = { reviewed: 0, baselineOnly: 0 };
   const blobs = loopCoreBlobs(git, rev);
-  if (blobs === null) return { fault: 'git could not list the tree', problems: [], ...counts };
+  if (blobs === null) return {
+    fault: rev === undefined ? 'git could not list one staged tree (unresolved index or listing failure)' : 'git could not list the tree',
+    problems: [], ...counts,
+  };
   const loaded = readLedger(git, rev);
   if (loaded.kind === 'missing') {
     return {

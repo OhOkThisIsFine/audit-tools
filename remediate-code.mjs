@@ -17,7 +17,7 @@ const INSTALLER_MODULE = "./wrapper/remediate-code-wrapper-install-hosts.mjs";
 // Same lazy treatment, same reason: the verb list and help bodies are shared
 // with audit-code so the two bins cannot document the same verb differently.
 const VERB_HELP_MODULE = "./wrapper/installer-verb-help.mjs";
-// sites-pinned: tests/remediate/remediate-code.test.ts
+// sites-pinned: tests/wrapper-recovery-contract.test.mjs
 const __dirname = import.meta.dirname;
 const distEntry = join(__dirname, "dist", "remediate", "index.js");
 const sourceRoot = join(__dirname, "src");
@@ -40,10 +40,11 @@ function newestMtimeMs(path) {
 }
 
 export function shouldBuildDist() {
+  if (existsSync(join(__dirname, ".audit-tools-build-incomplete"))) return true;
   if (!existsSync(sourceRoot)) {
     return false;
   }
-  if (!existsSync(distEntry)) {
+  if (!existsSync(distEntry) || !existsSync(join(__dirname, "dist", "shared", "index.js"))) {
     return true;
   }
   // Missing config files do not exempt stale source from rebuilding (CE-003).
@@ -166,6 +167,8 @@ export async function main(argv = process.argv.slice(2)) {
       );
       return;
     }
+    // Installer rendering also consumes the built shared library.
+    if (!ensureBuilt()) return;
     const installer = await import(INSTALLER_MODULE);
     if (verb === "install") await installer.installBootstrap(argv.slice(1));
     else if (verb === "ensure") await installer.ensureBootstrap(argv.slice(1));
@@ -207,7 +210,7 @@ export async function main(argv = process.argv.slice(2)) {
   applyWrapperExitAction(getWrapperExitAction(result));
 }
 
-// sites-pinned: tests/remediate/remediate-code.test.ts
+// sites-pinned: tests/wrapper-recovery-contract.test.mjs
 // npm's POSIX bin is a symlink. Node resolves the module URL, but argv[1]
 // retains the bin path; compare filesystem identities while keeping imports inert.
 function invokedDirectly() {

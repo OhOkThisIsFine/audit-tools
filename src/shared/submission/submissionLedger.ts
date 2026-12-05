@@ -40,6 +40,8 @@ export const SUBMISSION_EVENT_KINDS = [
   "accepted",
   /** A submission arrived and was refused (held, never discarded). */
   "rejected",
+  /** Durable provenance for one exact validated recovery payload, before exposing it. */
+  "recovery_prepared",
   /** An operator re-landed a submission by hand through the recovery lane. */
   "recovered_by_hand",
   /**
@@ -114,6 +116,7 @@ const EVENT_KIND_IS_INGEST: Record<SubmissionEventKind, boolean> = {
   lane_outcome: false,
   accepted: true,
   rejected: true,
+  recovery_prepared: false,
   recovered_by_hand: true,
   accepted_via_recovery: true,
   // A withdrawal is a decision ABOUT an ingested submission, and it ends a
@@ -462,7 +465,7 @@ export async function readSubmissionLedger(
   try {
     content = await readFile(submissionLedgerPath(artifactsDir), "utf8");
   } catch (error) {
-    // sites-pinned: tests/remediate/phase-close.test.ts
+    // sites-pinned: tests/purpose-consolidation-regressions.test.mjs
     return ledgerRead([], [], isFileMissingError(error) ? undefined : errorMessage(error));
   }
   const events: SubmissionLedgerEvent[] = [];

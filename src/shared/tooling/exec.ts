@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/step-contract-writer.test.ts
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 // (the prompt-path helpers decide how every written prompt states a path;
 // broadening the match corrupts non-path text, narrowing it leaves a
 // backslashed path in the body)
@@ -6,7 +6,7 @@ import { spawn, spawnSync, type StdioOptions } from "node:child_process";
 import { win32 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { toPosixPath } from "../paths.js";
-import { beginOwnedProcessTermination, spawnOwnedProcess, type OwnedProcessCleanup } from "./ownedProcessLifecycle.js";
+import { beginOwnedProcessTermination, watchOwnedGroupEmpty, spawnOwnedProcess, type OwnedProcessCleanup } from "./ownedProcessLifecycle.js";
 
 export { resolveExecutableFile, type ExecutableLookupOptions } from "./resolveExecutable.js";
 
@@ -49,8 +49,10 @@ type RunTrackedAsyncOptions = RunTrackedOptions & {
   diagnosticTailChars?: number;
 };
 
-// sites-pinned: tests/shared/exec.test.ts, tests/shared/exec-utf8-capture.test.ts, tests/shared/exec-owned-bounds.test.ts
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 export interface RunTrackedResult {
+  /** The owned target really started (as opposed to a resolution or owner failure). */
+  started?: boolean;
   status: number | null;
   stdout: string;
   stderr: string;
@@ -642,6 +644,7 @@ export function runTracked(
  * themselves are measured the same way (`maxBuffer` PER STREAM, as `spawnSync`
  * measures it) so the two twins cannot disagree about which children overflow.
  */
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 export async function runTrackedAsync(
   argv: string[],
   options: RunTrackedAsyncOptions = {},
@@ -696,7 +699,7 @@ export async function runTrackedAsync(
     let deadlineMiss: SpawnDeadlineMiss | null = null;
     // Bounded: a hostile/oversized emitter cannot grow the heap without limit.
     // An explicit `maxBuffer` is the caller's stricter bound and is REPORTED as
-    // an overflow; the 10MiB default is the silent backstop. A caller that
+    // an overflow; the 10MiB default is a backstop reported as truncation. A caller that
     // DECLARES a larger `maxBuffer` raises the capture bound with it — the
     // sync twin returns everything under the declared bound, and a 10MiB
     // capture ceiling under a 256MiB declaration would silently truncate a
@@ -721,6 +724,7 @@ export async function runTrackedAsync(
     let stdoutEnded = false;
     let stderrEnded = false;
     let stdioIncomplete = false;
+    let cancelGroupWait: (() => void) | undefined;
     child.stdout.on("end", () => { stdoutEnded = true; });
     child.stderr.on("end", () => { stderrEnded = true; });
     /**
@@ -767,12 +771,14 @@ export async function runTrackedAsync(
       settled = true;
       if (timer) clearTimeout(timer);
       cancelTermination?.();
+      cancelGroupWait?.();
       owned.release();
       // Flush only at terminal settlement (including spawn errors), after the
       // settled guard. Uncaptured chunks must never complete a pending sequence.
       result.stdout = appendOutput("stdout", result.stdout, stdoutDecoder?.end() ?? "");
       result.stderr = appendOutput("stderr", result.stderr, stderrDecoder?.end() ?? "");
-      if (tailLimit !== undefined) result.outputTruncated = outputTruncated;
+      if (tailLimit !== undefined || outputTruncated.stdout || outputTruncated.stderr) result.outputTruncated = outputTruncated;
+      result.started = owned.started();
       resolve(result);
     };
     const finishResult = (code: number | null, signal: string | null, spawnError?: Error): void => {
@@ -808,6 +814,7 @@ export async function runTrackedAsync(
      *    truncate where the contract says it refuses.
      */
     const capture = (
+      stream: "stdout" | "stderr",
       chunk: Buffer,
       decoder: StringDecoder | null,
       append: (text: string) => void,
@@ -821,6 +828,8 @@ export async function runTrackedAsync(
       // chunk (or terminal flush) can overshoot; this is not a strict output cap.
       if (tailLimit !== undefined || kept() < MAX_CAPTURE) {
         append(decoder ? decoder.write(chunk) : chunk.toString(encoding));
+      } else {
+        outputTruncated[stream] = true;
       }
       if (
         overflowLimit !== undefined &&
@@ -834,6 +843,7 @@ export async function runTrackedAsync(
     child.stdout?.on("data", (chunk: Buffer) => {
       stdoutBytes += chunk.length;
       capture(
+        "stdout",
         chunk,
         stdoutDecoder,
         (text) => {
@@ -846,6 +856,7 @@ export async function runTrackedAsync(
     child.stderr?.on("data", (chunk: Buffer) => {
       stderrBytes += chunk.length;
       capture(
+        "stderr",
         chunk,
         stderrDecoder,
         (text) => {
@@ -881,8 +892,19 @@ export async function runTrackedAsync(
     child.on("close", (code, signal) => {
       // Capture closure says nothing about descendants which closed their own
       // writers. Do not cancel the remaining owned-group escalation for them.
-      if (killedBy !== null && !owned.cleanup(false).cleanup_verified) return;
-      finishResult(owned.rootExited() ? owned.rootStatus() : code, owned.rootExited() ? owned.rootSignal() : signal ?? null);
+      const done = () => finishResult(owned.rootExited() ? owned.rootStatus() : code, owned.rootExited() ? owned.rootSignal() : signal ?? null);
+      const cleanup = owned.cleanup(false);
+      // The Windows helper already waits for the Job to empty before a normal close.
+      if (cleanup.scope === "windows_job") {
+        if (killedBy === null || cleanup.cleanup_verified) done();
+        return;
+      }
+      if (cleanup.cleanup_verified || !owned.started()) { done(); return; }
+      if (!timer && killedBy === null) {
+        finishResult(owned.rootStatus(), owned.rootSignal(), new Error("process closed before owned scope cleanup could be verified"));
+        return;
+      }
+      cancelGroupWait = watchOwnedGroupEmpty(owned, done);
     });
   });
 }

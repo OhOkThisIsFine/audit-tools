@@ -1,5 +1,5 @@
 import { contentSha256 } from "../../shared/submission/hostHandoffCore.js";
-// sites-pinned: tests/remediate/close-verify-head-evidence.test.ts
+// sites-pinned: tests/remediation-closure-identity.test.mjs
 import {
   auditReadOf,
   enumerateTrackedFilePaths,
@@ -14,8 +14,7 @@ import {
   stripEmittedLinePrefix,
   toPosixPath,
 } from "audit-tools/shared";
-import type { Evidence } from "../../shared/types/remediationOutcome.js";
-import type { Finding, PerFindingDisposition, RemediationItemState, RemediationPlan, SourceVerification, FindingDisposition } from "../state/types.js";
+import type { Finding, RemediationItemState, RemediationPlan, SourceVerification, FindingDisposition } from "../state/types.js";
 
 /**
  * Source-specific read-at-HEAD verification. A source is eligible when every
@@ -24,9 +23,10 @@ import type { Finding, PerFindingDisposition, RemediationItemState, RemediationP
  * verdict across its original findings.
  *
  * Two reads are required: B is the audit's recorded commit, never remediation's
- * start or an internal graph baseline. Present at B and absent at HEAD supports
- * verified_already_fixed; absent at B supports refuted; present at both withholds
- * judgment. Missing B, dirty-at-audit files, missing/ambiguous quotes and unreadable
+ * start or an internal graph baseline. Present at B and absent at HEAD identifies
+ * a changed anchor, not a changed behavior. Absent at B rejects the original
+ * citation, not the claim; present at both withholds judgment. Missing B,
+ * dirty-at-audit files, missing/ambiguous quotes and unreadable
  * sources withhold rather than guessing. The existing exact matching/provenance
  * mechanisms below enforce those distinctions.
  *
@@ -46,49 +46,19 @@ export interface HeadEvidenceOverrides {
   readAtRef?: (root: string, ref: string, file: string) => Promise<string | undefined>;
 }
 
-/**
- * One candidate item's fate. A withheld record deliberately carries no
- * `disposition`/`evidence`: it is the statement that NEITHER was determined,
- * and giving it a triple would be giving it the very shape this whole leg
- * exists to keep meaningful.
- */
-export type HeadEvidenceRecord =
-  | {
-      finding_id: string;
-      determined: true;
-      disposition: PerFindingDisposition;
-      evidence: Evidence;
-    }
-  | {
-      finding_id: string;
-      determined: false;
-      /** Why an item that qualified was NOT determined — recorded, never silent. */
-      reason: string;
-    };
+interface HeadEvidenceRecord {
+  finding_id: string;
+  reason: string;
+}
 
 export interface HeadEvidenceOutcome {
-  /** False when no item was a candidate (leg is a no-op). */
   ran: boolean;
-  /** The commit this leg's HEAD reads were made against; null when HEAD did not resolve. */
   head: string | null;
-  /** The audit-read commit `B`, when one was supplied AND resolved; null otherwise. */
   base: string | null;
-  /** Per finding_id, the triple + disposition this leg recorded in source_verifications. */
-  recorded: Record<string, HeadEvidenceRecord>;
-  /** Candidate items the leg declined to determine, with the reason. */
   withheld: HeadEvidenceRecord[];
 }
 
-const NO_OP: HeadEvidenceOutcome = {
-  ran: false,
-  head: null,
-  base: null,
-  recorded: {},
-  withheld: [],
-};
-
-/** The module stamp carried into `recorded_by_module` (the ATTRIBUTION ROUND-TRIP). */
-export const HEAD_EVIDENCE_MODULE = "closeVerifyHeadEvidence";
+const NO_OP: HeadEvidenceOutcome = { ran: false, head: null, base: null, withheld: [] };
 
 /**
  * Write one close leg's fields onto a source's verification entry, bound to the
@@ -128,16 +98,6 @@ function anchorFor(finding: Finding): { path: string; quoted: string } | undefin
     }
   }
   return undefined;
-}
-
-/** The cited 1-based line the triple names, or `""` when the finding cites no line. */
-function citedLineLabel(finding: Finding): string {
-  for (const location of finding.affected_files ?? []) {
-    if (location.line_start === undefined) continue;
-    const end = location.line_end ?? location.line_start;
-    return end === location.line_start ? `${location.line_start}` : `${location.line_start}-${end}`;
-  }
-  return "";
 }
 
 /**
@@ -195,8 +155,8 @@ function spanPresence(content: string, quoted: string): SpanPresence {
 
 /**
  * Determine one item from its finding's own cited anchor, read at BOTH B and
- * HEAD. Returns the disposition + triple, or a reason why no determination was
- * possible.
+ * HEAD. The comparison can locate a stale anchor but cannot establish the
+ * caller-visible behavior.
  */
 async function determine(
   params: {
@@ -209,9 +169,7 @@ async function determine(
     finding: Finding;
     readAtRef: NonNullable<HeadEvidenceOverrides["readAtRef"]>;
   },
-): Promise<
-  { disposition: PerFindingDisposition; evidence: Evidence } | { withheld: string }
-> {
+): Promise<{ withheld: string; behaviorRecheck?: true }> {
   const { root, head, base, dirtyAtBase, corpus, finding, readAtRef } = params;
   const shortBase = base.slice(0, 12);
   const shortHead = head.slice(0, 12);
@@ -225,7 +183,7 @@ async function determine(
   }
   const file = resolveCitedFile(anchor.path, corpus);
   if (!file) {
-    return { withheld: `cited path '${anchor.path}' does not resolve to a tracked file` };
+    return { withheld: `cited path '${anchor.path}' does not resolve to a tracked file; relocate and verify the behavior`, behaviorRecheck: true };
   }
   // A MEMBERSHIP test between two spellings of one file, so both sides go through
   // the one membership normalizer (`normalizeRepoPath`: posix, a leading `./`
@@ -253,11 +211,10 @@ async function determine(
         "the cited span matches at the audit-read commit only after stripping an emitted line prefix, so its presence there cannot be established",
     };
   }
-  const line = citedLineLabel(finding);
   if (basePresence.kind === "present") {
     const headContent = await readAtRef(root, head, file);
     if (headContent === undefined) {
-      return { withheld: `'${file}' is not a readable file at HEAD` };
+      return { withheld: `'${file}' is not readable at HEAD; relocate and verify the behavior`, behaviorRecheck: true };
     }
     const headPresence = spanPresence(headContent, anchor.quoted);
     if (headPresence.kind === "withheld") return { withheld: headPresence.reason };
@@ -279,31 +236,16 @@ async function determine(
       };
     }
     return {
-      disposition: "verified_already_fixed",
-      evidence: {
-        file,
-        line,
-        mechanism: "read_at_head_verification",
-        mechanism_detail:
-          `read '${file}' at the audit-read commit ${shortBase} and at HEAD ${shortHead}: ` +
-          "the cited span the finding quotes was present there and is no longer present, so the defect it cites was fixed by the time of the HEAD read",
-      },
+      withheld:
+        `the cited span in '${file}' changed between audit commit ${shortBase} and HEAD ${shortHead}; ` +
+        "relocate the behavior and verify its observable outcome before closing the finding",
+      behaviorRecheck: true,
     };
   }
-  // Absent at B, whatever HEAD says: the cited location never showed the quoted
-  // span, so the finding's own citation cannot evidence the defect it claims.
-  // HEAD is not read at all here — its state cannot change this verdict, and a
-  // read we do not need is a read whose result we would have to ignore.
   return {
-    disposition: "refuted",
-    evidence: {
-      file,
-      line,
-      mechanism: "read_at_head_refutation",
-      mechanism_detail:
-        `read '${file}' at the audit-read commit ${shortBase}: the cited span the finding quotes ` +
-        "is not present there, so the cited location never showed the defect the finding claims",
-    },
+    withheld: `the cited span was not found in '${file}' at the audited commit ${shortBase}; ` +
+      "this refutes the citation, not the defect. Relocate and verify the behavior.",
+    behaviorRecheck: true,
   };
 }
 
@@ -337,7 +279,8 @@ export async function verifyHeadEvidenceAgainstFindings(params: {
   for (const finding of state.plan?.findings ?? []) {
     const old = state.source_verifications?.[finding.id];
     if (!old) continue;
-    const { disposition_override: _override, evidence: _evidence, recorded_by_module: _module, head_commit: _head, ...kept } = old;
+    const { disposition_override: _override, evidence: _evidence, recorded_by_module: _module, head_commit: _head,
+      behavior_recheck_reason: _behaviorRecheck, ...kept } = old;
     if (kept.mechanical_verification) state.source_verifications![finding.id] = kept;
     else delete state.source_verifications![finding.id];
   }
@@ -347,10 +290,8 @@ export async function verifyHeadEvidenceAgainstFindings(params: {
     ran: true,
     head,
     base: null,
-    recorded: {},
     withheld: candidates.map((finding) => ({
       finding_id: finding.id,
-      determined: false as const,
       reason,
     })),
   });
@@ -400,7 +341,6 @@ export async function verifyHeadEvidenceAgainstFindings(params: {
     return content;
   };
 
-  const recorded: Record<string, HeadEvidenceRecord> = {};
   const withheld: HeadEvidenceRecord[] = [];
   for (const finding of candidates) {
     const verdict = await determine({
@@ -412,28 +352,16 @@ export async function verifyHeadEvidenceAgainstFindings(params: {
       finding,
       readAtRef,
     });
-    if ("withheld" in verdict) {
-      withheld.push({
-        finding_id: finding.id,
-        determined: false,
-        reason: verdict.withheld,
-      });
-      continue;
+    if (verdict.behaviorRecheck) {
+      state.source_verifications ??= {};
+      state.source_verifications[finding.id] = bindSourceVerification(
+        state.source_verifications[finding.id],
+        { review_revision_sha256: state.plan!.review_revision_sha256, source_sha256: contentSha256(finding) },
+        { behavior_recheck_reason: verdict.withheld, head_commit: head },
+      );
     }
-    state.source_verifications ??= {};
-    state.source_verifications[finding.id] = bindSourceVerification(
-      state.source_verifications[finding.id],
-      { review_revision_sha256: state.plan!.review_revision_sha256, source_sha256: contentSha256(finding) },
-      { disposition_override: verdict.disposition, evidence: verdict.evidence,
-        recorded_by_module: HEAD_EVIDENCE_MODULE, head_commit: head },
-    );
-    recorded[finding.id] = {
-      finding_id: finding.id,
-      determined: true,
-      disposition: verdict.disposition,
-      evidence: verdict.evidence,
-    };
+    withheld.push({ finding_id: finding.id, reason: verdict.withheld });
   }
 
-  return { ran: true, head, base, recorded, withheld };
+  return { ran: true, head, base, withheld };
 }

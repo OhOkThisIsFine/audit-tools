@@ -1,8 +1,9 @@
-// sites-pinned: tests/audit/smoke-fixture-root.test.ts, tests/audit/a7.test.ts
-import { mkdir, mkdtemp, readFile, rm, unlink } from 'node:fs/promises';
-import { assertDirectoryExists, collectVerifyCheck, ensureFile, ensureHostBootstrap, getFlag, normalizeNewlines, renderPromptFile, requireFlagValue, splitFrontmatter, toRepoRelativePath } from './shared-install-hosts.mjs';
+// sites-pinned: tests/repo-root-artifact-suffix.test.mjs, tests/remediation-entrypoints-regression.test.mjs
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, realpath, rm, unlink } from 'node:fs/promises';
+import { assertDirectoryExists, collectVerifyCheck, ensureFile, ensureHostBootstrap, getFlag, hasFlag, normalizeNewlines, renderPromptFile, requireFlagValue, splitFrontmatter, toRepoRelativePath } from './shared-install-hosts.mjs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   fileExists,
   readJson,
@@ -37,6 +38,20 @@ const INSTALL_MARKER_END = '<!-- audit-code:end -->';
 const INSTALL_GUIDE_FILENAME = 'GETTING-STARTED.md';
 const INSTALL_MANIFEST_FILENAME = 'manifest.json';
 const DEFAULT_INSTALL_HOST = 'all';
+
+/** @param {unknown} manifestRoot @param {string} currentRoot */
+async function manifestMatchesRoot(manifestRoot, currentRoot) {
+  if (typeof manifestRoot !== 'string' || !isAbsolute(manifestRoot)) return false;
+  try {
+    const [recorded, current] = await Promise.all([realpath(manifestRoot), realpath(currentRoot)]);
+    return process.platform === 'win32'
+      ? recorded.toLowerCase() === current.toLowerCase()
+      : recorded === current;
+  } catch {
+    return false;
+  }
+}
+
 
 export function buildInstallDirective(relativePromptPath) {
   return [
@@ -210,7 +225,16 @@ export const INSTALL_HOST_DEFINITIONS = {
       writeAntigravity: true,
       writeAgents: true,
     },
-    async verify({ checks, assetPaths, collectVerifyCheck: collect }) {
+    async verify({ checks, root, assetPaths, collectVerifyCheck: collect }) {
+      await collect(checks, 'gemini_command', async () => {
+        const commandPath = join(root, '.gemini', 'commands', 'audit-code.toml');
+        const command = await readFile(commandPath, 'utf8');
+        const { body } = splitFrontmatter(await readFile(promptAssetPath, 'utf8'));
+        if (normalizeNewlines(command) !== normalizeNewlines(renderGeminiCommandToml(body))) {
+          throw new Error(`Gemini /audit-code command is out of sync: ${commandPath}`);
+        }
+        return { summary: 'Gemini /audit-code command matches the source prompt.', path: commandPath };
+      });
       await collect(checks, 'antigravity_skill', async () => {
         const content = await readFile(assetPaths.antigravitySkillPath, 'utf8');
         if (!content.includes('name: audit-code')) {
@@ -744,12 +768,16 @@ export async function verifyInstalledBootstrap(argv) {
 
   await collectVerifyCheck(generalChecks, 'install_manifest', async () => {
     await ensureFile(installManifestPath, 'Install manifest');
-    installManifest = await readJson(installManifestPath, 'Install manifest');
-    if (installManifest?.contract_version !== 'audit-code-install/v1alpha1') {
+    const manifest = await readJson(installManifestPath, 'Install manifest');
+    if (manifest?.contract_version !== 'audit-code-install/v1alpha1') {
       throw new Error(
-        `Unexpected install manifest contract version: ${installManifest?.contract_version ?? 'missing'}.`,
+        `Unexpected install manifest contract version: ${manifest?.contract_version ?? 'missing'}.`,
       );
     }
+    if (!(await manifestMatchesRoot(manifest.repo_root, root))) {
+      throw new Error(`Install manifest belongs to a different checkout: ${manifest.repo_root ?? 'missing'} (expected ${root}).`);
+    }
+    installManifest = manifest;
     return {
       summary: 'Install manifest parsed successfully.',
       path: installManifestPath,
@@ -906,6 +934,10 @@ export async function detectBootstrapRefreshReason(root, host) {
     return 'stale_install_manifest_contract';
   }
 
+  if (!(await manifestMatchesRoot(installManifest.repo_root, root))) {
+    return 'stale_install_manifest_root';
+  }
+
   const assetPaths = installManifest.asset_paths ?? {};
   const hostCatalog = new Set(
     (installManifest.hosts ?? []).map((entry) => entry.host),
@@ -1016,8 +1048,26 @@ export async function detectBootstrapRefreshReason(root, host) {
   return null;
 }
 
-// sites-pinned: tests/repo-root-artifact-suffix.test.mjs
-export function ensureBootstrap(argv) {
+// sites-pinned: tests/repo-root-artifact-suffix.test.mjs, tests/remediation-entrypoints-regression.test.mjs
+export async function ensureBootstrap(argv) {
+  // The existing slash loader is already available when it calls quiet ensure.
+  // Refreshing project-local assets here can alter the very tree it will audit.
+  if (hasFlag(argv, '--quiet') && !hasFlag(argv, '--force')) {
+    const root = resolveWrapperRoot(getFlag(argv, '--root'));
+    const host = (getFlag(argv, '--host') ?? DEFAULT_INSTALL_HOST).toLowerCase();
+    getInstallHostKeys(host);
+    await assertDirectoryExists(root, 'Target repository root');
+    for (let candidate = root;; candidate = dirname(candidate)) {
+      if (existsSync(join(candidate, '.git'))) {
+        return {
+          status: 'ok', action: 'skipped', reason: 'preserve_audit_source',
+          host, repo_root: root,
+          install_manifest_path: join(root, '.audit-code', 'install', INSTALL_MANIFEST_FILENAME),
+        };
+      }
+      if (dirname(candidate) === candidate) break;
+    }
+  }
   return ensureHostBootstrap(argv, {
     defaultHost: DEFAULT_INSTALL_HOST,
     resolveRoot: resolveWrapperRoot,

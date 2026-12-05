@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/packaged-smoke-single-pack.test.ts, tests/audit/publish-source-contract.test.ts
+// sites-pinned: tests/release-qualification-regressions.test.mjs
 // The single pack behind both packaged smokes.
 //
 // Both packaged smokes install the SAME single audit-tools package, and packing it
@@ -58,8 +58,8 @@ function readJsonOrNull(path) {
 
 /**
  * Roots whose contents decide whether a packed tarball is still current: everything
- * `files` ships, everything tsconfig's `include` compiles into dist/, and the two
- * config files themselves. Glob tails are trimmed to the literal prefix — walking the
+ * `files` ships, everything tsconfig's `include` compiles into dist/, and the compiler
+ * configs (including the inherited base). Glob tails are trimmed to the literal prefix — walking the
  * whole subtree is strictly more conservative than matching the pattern.
  */
 function inputRoots(repoRoot) {
@@ -70,6 +70,7 @@ function inputRoots(repoRoot) {
     ...(Array.isArray(tsconfig.include) ? tsconfig.include : []),
     "package.json",
     "tsconfig.json",
+    "tsconfig.base.json",
   ];
   const roots = new Set();
   for (const pattern of patterns) {

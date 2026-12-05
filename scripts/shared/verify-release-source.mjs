@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/audit/publish-source-contract.test.ts
+// sites-pinned: tests/release-qualification-regressions.test.mjs
 // Release source admission only. Qualification and packing consume the returned
 // commit; release target_commitish metadata is never ancestry evidence.
 import { spawnSync } from "node:child_process";
@@ -97,6 +97,12 @@ export function verifyReleaseSource(input, git = runGit) {
     // parents. Require both complete commit histories before checking ancestry.
     command(["rev-list", "--count", commit, defaultCommit, "--"]);
     command(["merge-base", "--is-ancestor", commit, defaultCommit]);
+  }
+  if (tagRef) {
+    const { version } = JSON.parse(command(["show", `${commit}:package.json`]));
+    if (typeof version !== "string" || input.releaseTag !== `v${version}`) {
+      throw new Error("Release tag does not match package.json version at the verified commit.");
+    }
   }
   return commit;
 }

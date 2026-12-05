@@ -1,3 +1,4 @@
+import { deriveIntentEquivalenceStatus, validateIntentVerdictBinding, type IntentEquivalenceVerdictSubmission } from "../orchestrator/intentEquivalenceExecutor.js";
 import { reportPublicationReceiptPath, withReportPublicationHold } from "../io/reportPublication.js";
 import type { AssertLockOwnership } from "../../shared/io/fileLock.js";
 // sites-pinned: tests/locked-json-publication.test.mjs
@@ -59,7 +60,7 @@ import {
   hasWorkingQuestionReportMarker,
   isWorkingDirFullyPromoted,
 } from "../io/artifacts.js";
-import { acquiringSnapshotPath, ensureRunSourceRoot, readRunSourceRoot, removeRunSnapshot, resolveRunSince, runSnapshotPath } from "../io/runSnapshot.js";
+import { acquiringSnapshotPath, ensureRunSourceRoot, lookupRunSince, readRunSourceRoot, removeRunSnapshot, resolveRunSince, runSnapshotPath } from "../io/runSnapshot.js";
 import { markRunEnded } from "../io/rollover.js";
 import { readQuestionReviewRunId } from "./questionReviewSession.js";
 import {
@@ -1883,6 +1884,7 @@ interface OmittableGateDescriptor<TIncoming, TStepKind extends string> {
    * sequence, since none of them has a side effect).
    */
   shouldOmit: (bundle: ArtifactBundle) => boolean;
+  admissionIssue?: (value: TIncoming, bundle: ArtifactBundle) => string | undefined;
 }
 
 /**
@@ -1913,7 +1915,8 @@ async function runOmittableGate<TIncoming, TStepKind extends string>(
     );
   } else if (incoming.status === "ok") {
     const parsed = descriptor.schema.safeParse(incoming.value);
-    if (parsed.success) {
+    const issue = parsed.success && descriptor.admissionIssue?.(parsed.data as TIncoming, bundle);
+    if (parsed.success && !issue) {
       const applied = await descriptor.apply(
         parsed.data as TIncoming,
         incoming.path,
@@ -1933,7 +1936,8 @@ async function runOmittableGate<TIncoming, TStepKind extends string>(
       params.artifactsDir,
       incoming.path,
       descriptor.lane,
-      parsed.error,
+      parsed.success ? issue || "Gate submission does not match the live obligation." : parsed.error,
+      { issueCode: "submission_contract_invalid" },
     );
   }
   if (descriptor.shouldOmit(bundle)) {
@@ -1996,11 +2000,12 @@ export async function handleIntentEquivalenceBranch(
   tx: FoldTransaction,
 ): Promise<IntentEquivalenceBranchResult> {
   const lane = GATE_LANES.intent_equivalence;
-  return runOmittableGate<unknown, "intent_equivalence">(
+  return runOmittableGate<IntentEquivalenceVerdictSubmission, "intent_equivalence">(
     {
       kind: "intent_equivalence",
       lane,
       schema: LANE_SUBMISSION_SCHEMAS[lane]!,
+      admissionIssue: (value, live) => validateIntentVerdictBinding(deriveIntentEquivalenceStatus(live), value)?.message,
       apply: applyByPath("intent_equivalence_executor", "intentEquivalenceVerdictPath"),
       shouldOmit: intentEquivalenceOmits,
     },
@@ -3314,6 +3319,14 @@ async function runDeterministicFold(
       let intakeExecutions = 0;
       await recoverFoldReceipt(params.artifactsDir, assertOwnership);
       let startBundle = await loadArtifactBundle(params.artifactsDir, {});
+      if (params.purposeHandoffEnabled && startBundle.review_plan && startBundle.audit_state?.status !== "complete") {
+        // Read the historical binding; never acquire a replacement snapshot,
+        // mutate the legacy review, or admit another legacy host lane here.
+        params.sourceRoot = await readRunSourceRoot(params.root, params.artifactsDir);
+        await recoverStagedSubmissions(params.artifactsDir);
+        return { state: startBundle, step: { kind: "charter_extraction" as const,
+          state: deriveAuditState(startBundle, { emitStaleness: false }), bundle: startBundle }, executions: 0 };
+      }
       if (startBundle.review_tooling_qualification) {
         if (params.since !== undefined || params.autoFix?.enabled !== undefined || params.autoFix?.dryRun) {
           throw new Error("Qualified question review cannot change source scope or formatting consent.");
@@ -3329,6 +3342,8 @@ async function runDeterministicFold(
       const previousConsent = await readRunConsentUnlocked(params.root, params.artifactsDir);
       if (params.since !== undefined) {
         params.since = await resolveRunSince(params.root, params.artifactsDir, params.since);
+      } else {
+        params.since = await lookupRunSince(params.artifactsDir);
       }
       const consent = params.autoFix?.enabled === undefined && !params.autoFix?.dryRun
         ? previousConsent
@@ -3378,6 +3393,13 @@ async function runDeterministicFold(
               ctx.currentBundleRef.value = startBundle;
             }
           }
+        }
+        // The historical charter is evidence for the same purpose mapper, not
+        // authorization to revisit the retired charter comparison graph.
+        if (params.purposeHandoffEnabled && startBundle.audit_state?.status !== "complete" &&
+            startBundle.charter_register && startBundle.intent_checkpoint && startBundle.repo_manifest) {
+          return { state: startBundle, step: { kind: "charter_extraction" as const,
+            state: deriveAuditState(startBundle, { emitStaleness: false }), bundle: startBundle }, executions: 0 };
         }
         const calibration = params.externalAcquisition?.hostSelection &&
             !startBundle.review_tooling_qualification && startBundle.audit_state?.status !== "complete"

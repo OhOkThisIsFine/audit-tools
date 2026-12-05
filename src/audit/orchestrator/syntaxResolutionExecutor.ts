@@ -1,3 +1,4 @@
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 import { admitAnalyzerRows, analyzerManifestPathSet, analyzerPathMembership, analyzerScopeDiagnostic } from "../io/analyzerResultScope.js";
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { ExecutorRunResult } from "./executorResult.js";
@@ -49,8 +50,8 @@ const TSCONFIG_FILES = [
   "jsconfig.json",
 ];
 
-function hasTypeScriptConfig(root: string): boolean {
-  return TSCONFIG_FILES.some((file) => existsSync(join(root, file)));
+function typeScriptConfig(root: string): string | undefined {
+  return TSCONFIG_FILES.find((file) => existsSync(join(root, file)));
 }
 
 /**
@@ -198,20 +199,18 @@ function commandErrorResult(
 
 async function runTsc(
   root: string,
+  project: string,
   analyzerConsent: AnalyzerConsentDecisions | undefined,
 ): Promise<{
   results: ExternalAnalyzerResultItem[];
   status: ExternalAnalyzerToolStatus;
 }> {
   const results: ExternalAnalyzerResultItem[] = [];
+  const args = ["--noEmit", "--project", project];
+  const display = ["tsc", ...args].join(" ");
   const command = await runFirstAvailableCommand(root, [
-    ...resolveNodeTool(
-      root,
-      join("node_modules", "typescript", "bin", "tsc"),
-      ["--noEmit"],
-      "tsc --noEmit",
-    ),
-    { command: "tsc", args: ["--noEmit"], display: "tsc --noEmit" },
+    ...resolveNodeTool(root, join("node_modules", "typescript", "bin", "tsc"), args, display),
+    { command: "tsc", args, display },
   ], { analyzerConsent });
   if (!command || command.error || command.declinedReason) {
     return commandErrorResult("tsc", command, results);
@@ -435,11 +434,12 @@ export async function runSyntaxResolutionExecutor(
     toolStatuses.push(omitted ? { ...status, scope_omitted_rows: omitted } : status);
   };
 
+  const project = typeScriptConfig(root);
   if (
-    hasTypeScriptConfig(root) &&
+    project &&
     bundle.file_disposition?.files.some((f) => f.path.endsWith(".ts"))
   ) {
-    const tsc = await runTsc(root, options.analyzerConsent);
+    const tsc = await runTsc(root, project, options.analyzerConsent);
     collect(tsc);
   }
   if (

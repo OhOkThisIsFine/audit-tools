@@ -26,6 +26,9 @@ import { systemicChallengeSchemaForBundle, systemicPremiseToken, systemicReviewI
 import { systemicChallengeEnded } from "../types/systemicChallenge.js";
 import { inspectPublishedConceptualProgress } from "./conceptualDispatch.js";
 import { parseReviewSubmissionEnvelope } from "../../shared/types/reviewIndependence.js";
+import { QuestionAuditFindingsReportSchema } from "../../shared/types/questionReviewReport.js";
+import { readOwnedReportPublication } from "../io/reportPublication.js";
+import { readPurposePartial } from "../io/purposePartialPublication.js";
 
 export async function cmdStatus(argv: string[]): Promise<void> {
   const artifactsDir = getArtifactsDir(argv);
@@ -218,6 +221,30 @@ async function reportHeldStatus(artifactsDir: string): Promise<void> {
   const stepPath = join(artifactsDir, "steps", "current-step.json");
   const currentStep = await readCurrentStep(stepPath);
   const step = currentStep.state === "verified" ? currentStep.step : undefined;
+  if (step?.step_kind === "purpose_review" && resolve(step.artifacts_dir) === resolve(artifactsDir)) {
+    const published = step.status === "complete" ? await readOwnedReportPublication(artifactsDir) : undefined;
+    const partialPath = join(artifactsDir, "purpose-review", "partial-findings.json");
+    const partial = step.status === "blocked" && step.artifact_paths.findings &&
+      resolve(step.artifact_paths.findings) === resolve(partialPath);
+    let report: ReturnType<typeof QuestionAuditFindingsReportSchema.parse> | undefined;
+    try {
+      if (published) report = QuestionAuditFindingsReportSchema.parse(JSON.parse(published.findings.toString("utf8")));
+      else if (partial) report = await readPurposePartial(artifactsDir);
+    } catch { /* an unreadable report is not proof of completion */ }
+    const unavailable = (step.status === "complete" || partial) && !report;
+    outputJson({
+      artifacts_dir: artifactsDir,
+      status: unavailable ? "current_step_unavailable" : report?.question_review.completion === "incomplete" ? "partial" : step.status,
+      purpose_review_handoff: {
+        status: step.status, pending_packets: step.progress?.pending_packets ?? 0,
+        summary: step.progress?.summary ?? step.stop_condition, artifact_paths: step.artifact_paths,
+        allowed_commands: step.allowed_commands, completion: report?.question_review.completion ?? null,
+        ...(report?.question_review.material_gaps ? { material_gaps: report.question_review.material_gaps } : {}),
+      },
+    });
+    if (unavailable) process.exitCode = 1;
+    return;
+  }
   const unavailableStep = currentStep.state === "unavailable" ? {
     state: "unavailable",
     path: stepPath,

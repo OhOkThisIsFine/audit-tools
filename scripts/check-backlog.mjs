@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/backlog-consolidated.test.ts
+// sites-pinned: tests/release-qualification-regressions.test.mjs
 // One corpus load and grammar, independent refusal policies. Standalone
 // diagnostic/baseline CLIs retain their existing APIs; release/commit use this draw.
 import { readFileSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { trackedRepositoryPaths } from './shared/tracked-repository-paths.mjs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { guardArgv } from './shared/argvGuard.mjs';
@@ -45,17 +47,20 @@ export function evaluateBacklogCorpus(files, baseline, { writeTime = false } = {
 }
 
 export function runBacklogCheck(root, { writeTime = false } = {}) {
-  const files = loadBacklogCorpus(root);
-  let baseline = normalizeBaseline(null);
-  if (!writeTime) {
-    const path = join(root, 'docs', 'backlog', '.size-baseline.json');
-    try { baseline = normalizeBaseline(JSON.parse(readFileSync(path, 'utf8'))); }
-    catch (error) {
-      if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw new Error(`Cannot read backlog baseline ${path}`, { cause: error });
-    }
-  }
-  const sources = writeTime ? files : files.map((source) => ({ ...source, previousText: headText(source.file, root) }));
-  return evaluateBacklogCorpus(sources, baseline, { writeTime });
+  if (writeTime) return evaluateBacklogCorpus(loadBacklogCorpus(root), normalizeBaseline(null), { writeTime });
+  // Commit-time diagnostics describe the same index the staged gate certified.
+  const indexed = new Set(trackedRepositoryPaths(root));
+  const fromIndex = (path) => execFileSync('git', ['show', ':' + path], {
+    cwd: root, encoding: 'utf8', windowsHide: true,
+  });
+  const prefix = 'docs/backlog/';
+  const files = [...indexed].filter((path) => /^docs\/backlog\/[^/]+\.md$/u.test(path)).sort().map((path) => {
+    const file = path.slice(prefix.length);
+    return { file, text: fromIndex(path), previousText: headText(file, root) };
+  });
+  const baselinePath = prefix + '.size-baseline.json';
+  const baseline = normalizeBaseline(indexed.has(baselinePath) ? JSON.parse(fromIndex(baselinePath)) : null);
+  return evaluateBacklogCorpus(files, baseline);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

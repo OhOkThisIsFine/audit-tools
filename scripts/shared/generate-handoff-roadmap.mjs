@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/handoff-roadmap-cli.test.mjs
+// sites-pinned: tests/handoff-roadmap-cli.test.mjs, tests/maintainer-behavior.test.mjs
 //   The entry parsers' title/line/body shape and the generated blocks are pinned there.
 // Regenerate the generated section of `docs/HANDOFF.md`: the ordered ROADMAP
 // from the split backlog (`docs/backlog/*.md`).
@@ -106,10 +106,10 @@ function boldTitle(body, { where, opener }) {
  * budget gate cannot disagree on what an entry is; only the title derivation is
  * local (the roadmap needs the verbatim bold run).
  */
-export function parseBulletEntries(text, file = "<text>") {
+export function parseBulletEntries(text, file = "<text>", lineOffset = 0) {
   return parseBacklogDocument(text).entries.map(({ line, body }) => ({
-    title: boldTitle(body, { where: `${file}:${line}`, opener: "- " }),
-    line,
+    title: boldTitle(body, { where: `${file}:${line + lineOffset}`, opener: "- " }),
+    line: line + lineOffset,
     // The entry's own text, carried for consumers that need more than the
     // title (the backlog index's live-run watch matrix lifts each entry's
     // `Live-run watch` line). The roadmap itself never reads it — a pointer
@@ -123,14 +123,15 @@ export function parseBulletEntries(text, file = "<text>") {
  * paragraphs (`**Title …**`) rather than `- **…**` bullets, whatever their
  * lead-in, so it needs its own reader. Document order reproduces entry sequence.
  */
-export function parseTrackEntries(text, file = "<text>") {
+export function parseTrackEntries(text, file = "<text>", lineOffset = 0) {
   return parseBacklogDocument(text).tracks.map(({ line, body }) => ({
-    title: boldTitle(body, { where: `${file}:${line}`, opener: "" }), line, body,
+    title: boldTitle(body, { where: `${file}:${line + lineOffset}`, opener: "" }),
+    line: line + lineOffset, body,
   }));
 }
 
-/** The text of one `## <heading>` section, up to the next `## ` heading. */
-export function sectionText(text, heading) {
+/** Keep the section's original file coordinates for every scoped parser. */
+export function sectionWithOffset(text, heading) {
   const lines = text.split(/\r?\n/);
   const start = lines.findIndex((l) => l.trim() === `## ${heading}`);
   if (start === -1) {
@@ -140,7 +141,7 @@ export function sectionText(text, heading) {
         `scripts/shared/generate-handoff-roadmap.mjs.`,
     );
   }
-  return sectionBody(lines, start).join("\n");
+  return { text: sectionBody(lines, start).join("\n"), offset: start + 1 };
 }
 
 /** The lines after the heading at `start`, up to the next `## ` heading. */
@@ -166,9 +167,9 @@ export function collectRoadmap(sources) {
     if (whole === undefined) {
       throw new Error(`roadmap source docs/backlog/${src.file} was not supplied`);
     }
-    const scope = src.section ? sectionText(whole, src.section) : whole;
+    const { text, offset } = src.section ? sectionWithOffset(whole, src.section) : { text: whole, offset: 0 };
     const parse = src.kind === "tracks" ? parseTrackEntries : parseBulletEntries;
-    const items = parse(scope, `docs/backlog/${src.file}`).map((e) => ({
+    const items = parse(text, `docs/backlog/${src.file}`, offset).map((e) => ({
       title: e.title,
       file: src.file,
     }));

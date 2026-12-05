@@ -1,4 +1,5 @@
-import { readFile, realpath } from "node:fs/promises";
+// sites-pinned: tests/purpose-consolidation-regressions.test.mjs
+import { readFile, realpath, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { hashContent } from "../../shared/hash.js";
 import { isFileMissingError, writeJsonFile, writeTextFile } from "../../shared/io/json.js";
@@ -88,14 +89,50 @@ export async function commitReportPublication(
   }
 }
 
+const renderPendingPath = (artifactsDir: string) => join(artifactsDir, "audit-render-pending.json");
+
+/** Replay one interrupted render only while both report copies still belong
+ * to this run and each Markdown member is either the old or the new bytes. */
+export async function resumeReportRender(artifactsDir: string, assertOwnership: AssertLockOwnership): Promise<void> {
+  const path = renderPendingPath(artifactsDir);
+  const pending = await readOptionalReportBytes(path);
+  if (!pending) return;
+  const r = JSON.parse(pending.toString("utf8")) as {
+    version: number; before: string; findings: string; markdown: string;
+  };
+  if (r.version !== 1 || typeof r.markdown !== "string" || !/^[a-f0-9]{64}$/.test(r.before) ||
+      !/^[a-f0-9]{64}$/.test(r.findings)) throw new Error("Invalid pending audit report render.");
+  const markdown = Buffer.from(r.markdown);
+  const next = hashContent(markdown);
+  const [working, promoted, findings, promotedFindings, receipt] = await Promise.all([
+    readFile(auditReportPath(artifactsDir)), readFile(promotedAuditReportPath(artifactsDir)),
+    readFile(auditFindingsPath(artifactsDir)), readFile(promotedAuditFindingsPath(artifactsDir)),
+    readFile(reportPublicationReceiptPath(artifactsDir)),
+  ]);
+  const owned = JSON.parse(receipt.toString("utf8"));
+  if (owned.version !== 1 || owned.findings_sha256 !== r.findings ||
+      ![r.before, next].includes(owned.markdown_sha256) ||
+      hashContent(findings) !== r.findings || !findings.equals(promotedFindings) ||
+      ![working, promoted].every(bytes => [r.before, next].includes(hashContent(bytes)))) {
+    throw new Error("Pending audit report render does not match the current report pair.");
+  }
+  await assertOwnership();
+  if (!markdown.equals(working)) await writeTextFile(auditReportPath(artifactsDir), r.markdown);
+  await assertOwnership();
+  if (!markdown.equals(promoted)) await writeTextFile(promotedAuditReportPath(artifactsDir), r.markdown);
+  await commitReportPublication(artifactsDir, { markdown, findings }, assertOwnership);
+  await assertOwnership();
+  await unlink(path);
+}
+
 export async function publishReportRender(
   artifactsDir: string, markdown: string, prior: ReportPair, assertOwnership: AssertLockOwnership,
 ): Promise<void> {
   const pair = { markdown: Buffer.from(markdown), findings: prior.findings };
   if (pair.markdown.equals(prior.markdown)) return;
   await assertOwnership();
-  await writeTextFile(auditReportPath(artifactsDir), markdown);
-  await assertOwnership();
-  await writeTextFile(promotedAuditReportPath(artifactsDir), markdown);
-  await commitReportPublication(artifactsDir, pair, assertOwnership);
+  await writeJsonFile(renderPendingPath(artifactsDir), {
+    version: 1, before: hashContent(prior.markdown), findings: hashContent(prior.findings), markdown,
+  });
+  await resumeReportRender(artifactsDir, assertOwnership);
 }

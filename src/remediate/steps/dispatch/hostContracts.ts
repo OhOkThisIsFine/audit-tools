@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/host-handoff.test.ts, tests/remediate/host-handoff-corroboration-no-change.test.ts, tests/remediate/host-handoff-corroboration-recovery.test.ts, tests/remediate/host-handoff-corroboration-lock-phases.test.ts
+// sites-pinned: tests/remediation-entrypoints-regression.test.mjs
 import { SUBMISSION_ISSUE_CODES, WORKLOAD_ISSUE_CODES, type LaneDemand, type SubmissionIssue, type WorkItemOutcome } from "audit-tools/shared";
 import { REMEDIATION_STATE_CONTRACT_VERSION, type RemediationState } from "../../state/store.js";
 import type { RemediationPlan, RemediationItemState, RemediationHostHandoffRecord, ConformanceReviewBinding } from "../../state/types.js";
@@ -159,6 +159,8 @@ export const REMEDIATION_ISSUE_CODES = [
    * longer pending (it settled, or its dependencies are not complete).
    */
   "work_item_not_eligible",
+  // The checkout advanced, but no result binds any commit to this pending item.
+  "submission_missing_head_changed",
   // `workload_stale` is shared with the audit draw: its meaning and its remedy
   // live beside `WORKLOAD_ISSUE_CODES`.
   ...WORKLOAD_ISSUE_CODES,

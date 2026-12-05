@@ -2,10 +2,6 @@
 import { IntentCheckpointSchema, FileDispositionStatusSchema } from "audit-tools/shared";
 import { BUILT_IN_REVIEW_LENSES } from "../../shared/types/reviewQuestion.js";
 import { REVIEW_LENS_PLAYBOOKS } from "../orchestrator/reviewLensPlaybooks.js";
-import {
-  CONCEPTUAL_PERSPECTIVES,
-  DEFAULT_CONCEPTUAL_PERSPECTIVES,
-} from "../orchestrator/designReviewPrompt.js";
 import type { ScopePreDigest, AggregatedExcludedRow } from "../orchestrator/intentCheckpointExecutor.js";
 
 function isAggregatedRow(row: { prefix?: string; path?: string }): row is AggregatedExcludedRow {
@@ -17,27 +13,6 @@ function isAggregatedRow(row: { prefix?: string; path?: string }): row is Aggreg
 // scope picture stays the lead. Remaining digested docs are named by path.
 const RENDERED_DOCS_MAX = 6;
 const RENDERED_EXCERPT_CHARS = 500;
-
-/** Choose the proposed conceptual-review depth from the user's intent wording.
- * Broad, unqualified repository reviews warrant the deeper pass; explicit
- * bounded/cheap requests stay shallow. This is a proposal only: confirmation
- * remains the authority and may choose either option on every run.
- */
-export function proposeConceptualDepth(
-  intentSummary?: string,
-  freeFormIntent?: string,
-  scopeMode: ScopePreDigest["mode"] = "full",
-): "shallow" | "deep" {
-  const text = `${intentSummary ?? ""} ${freeFormIntent ?? ""}`.toLowerCase();
-  if (/\b(?:src|lib|test|tests|app|packages?)\/[\w./-]+\b|\bnamed files?\b|\btightly scoped\b|\b(?:the )?(?:api layer|authentication module|subsystem|module)\b/.test(text)) return "shallow";
-  if (/\b(quick|brief|low[- ]?cost|cheap|named[- ]file|specific file|tightly scoped|single file|targeted)\b/.test(text)) {
-    return "shallow";
-  }
-  if (scopeMode === "full" && text.trim().length === 0) return "deep";
-  return /\b(?:full|complete)[- ](?:audit|review|repository|codebase|repo|project)\b|\bcomprehensive\b|\b(?:repository|codebase)[- ]wide audit\b|\bwhole[- ](?:repository|codebase|repo)\b|\bentire (?:repository|codebase|project)\b/.test(text)
-    ? "deep"
-    : "shallow";
-}
 
 /** Trim an excerpt to the render cap on a line boundary (never mid-word). */
 function trimExcerptForPrompt(excerpt: string): string {
@@ -148,7 +123,6 @@ export function renderConfirmIntentPrompt(
   const unresolvedClauses = opts.unresolvedConstraintClauses ?? [];
   const hasBlockingClauses = unresolvedClauses.length > 0;
   const degraded = opts.degradedLimitation !== undefined;
-  const proposedDepth = degraded ? "shallow" : proposeConceptualDepth(opts.intentSummary, opts.freeFormIntent, preDigest.mode);
   const proposedLenses = preDigest.lens_propositions
     .filter((p) => p.disposition === "recommend_include")
     .map((p) => p.lens);
@@ -160,9 +134,7 @@ export function renderConfirmIntentPrompt(
     "",
     `- **Scope:** ${preDigest.mode}${preDigest.since ? ` (since ${preDigest.since})` : ""}, ${preDigest.files_in_scope} file(s). See [included directories](#in-scope-top-level-directories) and [exclusions](#already-excluded-deterministic-disposition).`,
     `- **Lenses:** let the planner choose applicable lenses, unless the operator selects an exact set. See [lens recommendations](#lens-proposition)${proposedLenses.length ? `: ${proposedLenses.join(", ")} recommended` : ""}.`,
-    degraded
-      ? "- **Design-review depth:** **shallow only**, as approved in functional preflight."
-      : `- **Design-review depth:** **${proposedDepth}** proposed; record the approved depth, including any change. See [depth options](#conceptual-design-review-depth).`,
+    "- **Review commitment:** investigate consequential behaviors in scope. Record an explicit request to inspect every admitted range, compare a design alternative, or independently review the plan and each primary report.",
     "",
     "If stopping, present the evidence and its limitations. Do not write a checkpoint or run the continuation. This is not a completed audit.",
     "",
@@ -280,29 +252,9 @@ export function renderConfirmIntentPrompt(
     "",
     ...BUILT_IN_REVIEW_LENSES.map((lens) => `- **${lens}**: ${REVIEW_LENS_PLAYBOOKS[lens]}`),
     "",
-    "## Conceptual design-review depth",
+    "## Audit commitments",
     "",
-    "The audit runs a conceptual design-review pass (philosophy / alternatives /",
-    degraded
-      ? "better directions, distinct from the contract pass). Only shallow is available under the current degraded approval."
-      : "better directions, distinct from the contract pass). Choose its depth:",
-    "",
-    "- **shallow** — a single conceptual reviewer. Faster, cheaper.",
-    ...(degraded ? [] : [
-    `- **deep** - fan out ${DEFAULT_CONCEPTUAL_PERSPECTIVES} independent reviewers, each with a maximally`,
-    "  dissimilar value system, then compile via an independent judge. Surfaces more,",
-    "  costs more. The default perspectives are:",
-    ...CONCEPTUAL_PERSPECTIVES.slice(0, DEFAULT_CONCEPTUAL_PERSPECTIVES).map(
-      (p) => `    - **${p.name}** — ${p.lens}`,
-    ),
-    "  Set `design_review.perspectives` to a count, an exact list of built-in names,",
-    '  or a list mixing names and custom {"name":"...","lens":"..."} perspectives.',
-    "  Explicit lists select only those perspectives; use unique names and deep review.",
-    ]),
-    "",
-    "This records *how much* conceptual review to do. Execution details remain",
-    "entirely with the host that receives the review workload.",
-    "For the purpose-mapped workflow, also offer independent challenges: full (every lens and plan), selective (only when the evidence warrants it; default), or none (skip challenges, keep targeted follow-up and claim verification). This is separate from conceptual review depth.",
+    "Carry forward the operator's explicit commitments. Do not offer depth or challenge presets. A requested comparison or design alternative becomes an ordinary review question. Staffing follows the work.",
     "",
     "## What to do",
     "",
@@ -313,9 +265,7 @@ export function renderConfirmIntentPrompt(
     `Required fields: ${Object.entries(IntentCheckpointSchema.shape)
       .filter(([, field]) => !field.isOptional())
       .map(([key]) => `\`${key}\``).join(", ")}.`,
-    degraded
-      ? "Replace the placeholders with confirmed values. Write `shallow` explicitly and omit `perspectives`."
-      : "Replace the placeholders with confirmed values. In particular, write the approved `shallow` or `deep` explicitly; do not omit depth or copy the proposal over an explicit change.",
+    "Replace the placeholders with confirmed values and omit options the operator did not choose.",
     "",
     "```json",
     "{",
@@ -323,8 +273,7 @@ export function renderConfirmIntentPrompt(
     '  "confirmed_at": "<ISO-8601 timestamp>",',
     '  "confirmed_by": "host",',
     '  "scope_summary": "<what is in scope>",',
-    '  "intent_summary": "<the confirmed goal>",',
-    `  "design_review": { "answered_at": "<the same ISO-8601 timestamp as confirmed_at>", "conceptual_depth": "${degraded ? "shallow" : "<approved shallow or deep>"}" }`,
+    '  "intent_summary": "<the confirmed goal>"',
     "}",
     "```",
     "",
@@ -354,14 +303,10 @@ export function renderConfirmIntentPrompt(
     "  Use unique lowercase hyphenated question keys and part IDs. Each question needs at least one admitted source path;",
     "  positive line spans are optional and must fit the frozen source. Do not invent files or bindings.",
     "  This defines ordinary review questions, not conceptual design-review perspectives.",
-    "- `design_review.answered_at` MUST repeat this run's `confirmed_at` verbatim.",
-    "- Set `purpose_audit_scope` to `focused` only if the operator requested one coherent operation; otherwise omit it or set `broad`.",
-    "- Record the operator's explicit purpose challenge choice in `design_review.purpose_challenge_mode` as `full`, `selective`, or `none`. Omit it when the operator accepts the default.",
-    "  These dials are answered **per run** — the tool honors them only for the",
-    "  confirmation that supplied them, so the next audit asks again rather than",
-    "  silently re-applying this run's choice. A block without a matching",
-    "  `answered_at` requires confirmation again before review can proceed.",
-    ...(degraded ? [] : ["- On `deep`, leave `perspectives` unset for the default reviewers, or record the operator's explicit choice. Omit perspectives for shallow."]),
+    "- Set `purpose_audit_scope` to `focused` only for one coherent operation; otherwise leave it broad.",
+    "- Set `audit_review.coverage` to `comprehensive` when all admitted ranges and behaviors are explicitly required; otherwise use `material` or omit it.",
+    "- Put explicitly requested design alternatives or comparison questions in `audit_review.questions` as strings.",
+    "- If requested, set `audit_review.independently_review_plan_and_primaries` to true. Set `audit_review.skip_optional_challenges` to true if asked to skip optional challenge; required independent work still runs.",
     "",
     `Then run: ${opts.continueCommand}`,
     "",

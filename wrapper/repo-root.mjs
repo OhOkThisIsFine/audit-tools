@@ -1,6 +1,7 @@
+// sites-pinned: tests/repo-root-artifact-suffix.test.mjs, tests/remediation-entrypoints-regression.test.mjs
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, parse, resolve, sep } from 'node:path';
 
 // Canonical repo-root discovery for the WRAPPER side of BOTH bins.
 //
@@ -33,10 +34,12 @@ export const REPO_ROOT_MARKERS = [AUDIT_TOOLS_DIRNAME, '.git'];
 /** @param {string} p */
 export function climbOutOfAuditTools(p) {
   const resolved = resolve(p);
-  const segments = resolved.split(sep);
-  const idx = segments.indexOf(AUDIT_TOOLS_DIRNAME);
-  if (idx <= 0) return resolved;
-  return segments.slice(0, idx).join(sep) || resolved;
+  const { root } = parse(resolved);
+  const segments = resolved.slice(root.length).split(sep);
+  const idx = segments.findIndex(segment =>
+    (process.platform === 'win32' ? segment.toLowerCase() : segment) === AUDIT_TOOLS_DIRNAME);
+  if (idx < 0) return resolved;
+  return root + segments.slice(0, idx).join(sep);
 }
 
 /** @returns {string | null} */
@@ -48,7 +51,7 @@ function repoRootCeiling() {
     return null;
   }
 }
-// sites-pinned: tests/shared/wrapper-repo-root-parity.test.ts
+// sites-pinned: tests/remediation-entrypoints-regression.test.mjs
 /** @param {string} [startDir] @returns {string} */
 export function discoverRepoRoot(startDir = process.cwd()) {
   const start = climbOutOfAuditTools(startDir);

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/scope.test.ts
+// sites-pinned: tests/purpose-consolidation-regressions.test.mjs
 import {
   collectGraphEdges,
   compareCodeUnits,
@@ -58,24 +58,25 @@ export function computeAuditScope(
 
   // normalized graph key -> canonical (repo-manifest) path for auditable files.
   const canonicalByNorm = new Map<string, string>();
+  const ambiguous = new Set<string>();
+  const included = new Set(input.includedFiles);
   for (const file of input.includedFiles) {
     const key = normalizeGraphPath(file);
     if (!canonicalByNorm.has(key)) {
       canonicalByNorm.set(key, file);
+    } else if (canonicalByNorm.get(key) !== file) {
+      ambiguous.add(key);
     }
   }
 
   // Seeds = changed files that are auditable (present in the manifest). Changed
   // files that are excluded, deleted, or otherwise absent simply drop out.
-  const seedKeys: string[] = [];
-  const seedSeen = new Set<string>();
-  for (const path of input.changed) {
-    const key = normalizeGraphPath(path);
-    if (canonicalByNorm.has(key) && !seedSeen.has(key)) {
-      seedSeen.add(key);
-      seedKeys.push(key);
-    }
-  }
+  const exactSeeds = [...new Set(input.changed.filter(path => included.has(path)))];
+  const allSeedKeys = new Set(exactSeeds.map(normalizeGraphPath));
+  // A graph key that aliases two files cannot safely identify a neighbour.
+  // Keep both exact Git/manifest seeds, but do not use that ambiguous edge.
+  for (const key of ambiguous) canonicalByNorm.delete(key);
+  const seedKeys = [...allSeedKeys].filter(key => !ambiguous.has(key));
 
   const edges = collectGraphEdges(input.graphBundle);
   const degree = buildGraphDegreeIndex(edges);
@@ -109,7 +110,6 @@ export function computeAuditScope(
     best.set(key, 1);
   }
   const visited = new Set<string>();
-  const inScope = new Set<string>(seedKeys);
   const expandedKeys: string[] = [];
   let budgetHit = false;
 
@@ -132,21 +132,20 @@ export function computeAuditScope(
     visited.add(pick);
 
     // Record newly-reached auditable files (seeds are already in scope).
-    if (canonicalByNorm.has(pick) && !inScope.has(pick)) {
-      if (inScope.size >= maxFiles) {
+    if (canonicalByNorm.has(pick) && !allSeedKeys.has(pick)) {
+      if (exactSeeds.length + expandedKeys.length >= maxFiles) {
         budgetHit = true;
         process.stderr.write(
           JSON.stringify({
             kind: "scope_budget_hit",
             max_files: maxFiles,
             since: input.since,
-            seed_count: seedKeys.length,
+            seed_count: exactSeeds.length,
             ts: new Date().toISOString(),
           }) + "\n",
         );
         break;
       }
-      inScope.add(pick);
       expandedKeys.push(pick);
     }
 
@@ -166,9 +165,7 @@ export function computeAuditScope(
     }
   }
 
-  const seedFiles = seedKeys
-    .map((key) => canonicalByNorm.get(key)!)
-    .sort((a, b) => compareCodeUnits(a, b));
+  const seedFiles = exactSeeds.sort(compareCodeUnits);
   const expandedFiles = expandedKeys
     .map((key) => canonicalByNorm.get(key)!)
     .sort((a, b) => compareCodeUnits(a, b));

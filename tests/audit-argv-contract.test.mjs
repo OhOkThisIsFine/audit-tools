@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { getFlag } from "../dist/audit/cli/args.js";
 import { auditHelpRequested, NEXT_STEP_ARGUMENTS, validateAuditArguments } from "../dist/audit/cli/argumentContract.js";
@@ -43,4 +46,25 @@ test("public audit CLI prints usage for help but rejects missing guidance", () =
   assert.equal(operand.status, 1, operand.stderr);
   assert.equal(operand.stdout, "");
   assert.match(operand.stderr, /--guidance requires a value/);
+});
+
+test("the normal audit entry point accepts a trailing option terminator with default paths", t => {
+  const temp = realpathSync(tmpdir());
+  const root = mkdtempSync(join(temp, "audit-argv-"));
+  t.after(() => {
+    assert.equal(dirname(realpathSync(root)), temp);
+    rmSync(root, { recursive: true, force: true });
+  });
+  const bin = fileURLToPath(new URL("../audit-code.mjs", import.meta.url));
+  const artifacts = join(root, ".audit-tools", "audit");
+  mkdirSync(artifacts, { recursive: true });
+  writeFileSync(join(artifacts, "audit_state.json"), '{"status":"not_started"}');
+  for (const args of [["--"], ["--root", root, "--"]]) {
+    const result = spawnSync(process.execPath, [bin, "status", ...args], {
+      cwd: root, encoding: "utf8", timeout: 15000, windowsHide: true,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).status, "not_started");
+  }
 });

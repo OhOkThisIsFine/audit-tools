@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/backlog-index.test.ts
-//   The seek index (anchors, pointers, splice) and the live-run watch matrix (which entries
-//   become rows, the first-sentence lift, the render, the splice) are pinned by that suite.
+// sites-pinned: tests/maintainer-behavior.test.mjs
 // Regenerate the SEEK INDEX in `docs/backlog.md` from the split backlog
 // (`docs/backlog/*.md`).
 //
@@ -44,7 +42,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { parseBulletEntries, parseTrackEntries, sectionText } from "./generate-handoff-roadmap.mjs";
+import { parseBulletEntries, parseTrackEntries, sectionWithOffset } from "./generate-handoff-roadmap.mjs";
 import { runGeneratedArtifactCli, spliceGeneratedBlock } from "./generatedArtifacts.mjs";
 import { rebaseRelativeLinks } from "./rebase-relative-links.mjs";
 import { findEntryBoundaryDamage, renderEntryBoundaryDamage } from "./backlog-entry-grammar.mjs";
@@ -112,22 +110,14 @@ export function collectIndex(sources) {
     if (whole === undefined) {
       throw new Error(`backlog index source docs/backlog/${src.file} was not supplied`);
     }
-    let scope = whole;
-    let lineOffset = 0;
-    if (src.section) {
-      scope = sectionText(whole, src.section);
-      const lines = whole.split(/\r?\n/);
-      // `sectionText` returns the lines AFTER the heading, so the first line of
-      // the slice is (heading index + 1) in the whole file, 1-indexed.
-      lineOffset = lines.findIndex((l) => l.trim() === `## ${src.section}`) + 1;
-    }
+    const { text, offset } = src.section ? sectionWithOffset(whole, src.section) : { text: whole, offset: 0 };
     const parse = src.kind === "tracks" ? parseTrackEntries : parseBulletEntries;
     // `body` is carried but never rendered by `renderIndex`: the live-run watch
     // matrix reads it, and reading the corpus twice would be a second definition
     // of "which entries exist" — the drift this generator exists to remove.
-    const items = parse(scope, `docs/backlog/${src.file}`).map((e) => ({
+    const items = parse(text, `docs/backlog/${src.file}`, offset).map((e) => ({
       title: e.title,
-      line: e.line + lineOffset,
+      line: e.line,
       file: src.file,
       body: e.body,
     }));
@@ -197,10 +187,9 @@ export function collectWatchRows(sources) {
   for (const src of INDEX_SOURCES) {
     const whole = sources.get(src.file);
     if (whole === undefined) continue;
-    let scope = whole;
-    if (src.section) scope = sectionText(whole, src.section);
+    const { text, offset } = src.section ? sectionWithOffset(whole, src.section) : { text: whole, offset: 0 };
     const parse = src.kind === "tracks" ? parseTrackEntries : parseBulletEntries;
-    for (const e of parse(scope, `docs/backlog/${src.file}`)) {
+    for (const e of parse(text, `docs/backlog/${src.file}`, offset)) {
       const watch = extractWatchLine(e.body ?? "");
       if (watch !== null) rows.push({ file: src.file, title: e.title, watch });
     }

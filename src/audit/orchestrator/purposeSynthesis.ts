@@ -69,10 +69,28 @@ export function validatePurposeSynthesisCheck(answer: CheckAnswer, request: Chec
   }
 }
 
+// Shared projection for a sealed independent decision, whether another synthesis is available or not.
+export function projectIndependentClaimCheck(receipt: SynthesisCheckReceipt, originalSeverity: Parameters<typeof severityRank>[0], rationale = receipt.answer.answer) {
+  const { request, answer, id } = receipt;
+  if (request.kind !== "claim_challenge") return {};
+  const claim = request.members[0]!;
+  if (answer.narrowing && severityRank(answer.narrowing.severity) > severityRank(originalSeverity)) {
+    throw new Error("A narrowed finding cannot increase the original severity.");
+  }
+  const hold: ReviewFindingHold | undefined = answer.claim_disposition === "reject" || answer.claim_disposition === "unresolved"
+    ? { ...claim, disposition: answer.claim_disposition === "reject" ? "rejected" : "unresolved",
+        reason: rationale + " (independent synthesis check " + id + ")" }
+    : undefined;
+  const narrowing: ReviewFindingNarrowing | undefined = answer.narrowing ? { ...claim, ...answer.narrowing,
+    evidence: answer.evidence.map(item => ({ ...item.source, establishes: item.establishes })) } : undefined;
+  return { hold, narrowing };
+}
+
 export function validatePurposeSynthesis(input: {
   decision: Decision; submissions: readonly ReviewSubmission[]; issuedDisputes: readonly ClaimRef[];
   followupHolds: readonly ReviewFindingHold[]; receipts: readonly SynthesisCheckReceipt[]; sources: SourceInventory;
   leadAnswerIds?: readonly string[];
+  reopenedClaims?: readonly ClaimRef[];
 }) {
   const { decision, submissions, sources } = input;
   const entries = submissions.flatMap(answer =>
@@ -82,6 +100,7 @@ export function validatePurposeSynthesis(input: {
   const originalDisputes = new Set(input.issuedDisputes.map(key));
   const issued = new Set(originalDisputes);
   const receipts = new Map(input.receipts.map(receipt => [receipt.id, receipt]));
+  if (receipts.size !== input.receipts.length) throw new Error("Duplicate synthesis check receipt identity.");
   const holds = [...input.followupHolds];
   const findingNarrowings: ReviewFindingNarrowing[] = [];
   const priorHolds = new Set(holds.map(key));
@@ -104,11 +123,14 @@ export function validatePurposeSynthesis(input: {
     }
     return claimKey!;
   }
+  const reopenedClaims = new Set((input.reopenedClaims ?? []).map(key));
+  const canRecheck = (claimKey: string, receipt?: SynthesisCheckReceipt) =>
+    reopenedClaims.has(claimKey) && receipt?.answer.claim_disposition === "unresolved";
   const checkedChallenges = new Map<string, SynthesisCheckReceipt>();
   for (const receipt of input.receipts) {
     if (receipt.request.kind !== "claim_challenge") continue;
     const claimKey = claimChallengeKey(receipt.request);
-    if (checkedChallenges.has(claimKey) || receipt.id !== synthesisCheckId(receipt.request)) {
+    if (checkedChallenges.has(claimKey) && !canRecheck(claimKey, checkedChallenges.get(claimKey)) || receipt.id !== synthesisCheckId(receipt.request)) {
       throw new Error("Duplicate or mismatched synthesis claim challenge receipt.");
     }
     validatePurposeSynthesisCheck(receipt.answer, receipt.request, sources);
@@ -145,20 +167,16 @@ export function validatePurposeSynthesis(input: {
         throw new Error("A synthesis claim challenge disposition must match its exact independent check.");
       }
       validateEvidence([dispute.claim], dispute.evidence, dispute.check_ids, dispute.disposition !== "unresolved");
-      if (challenge.answer.narrowing &&
-          severityRank(challenge.answer.narrowing.severity) > severityRank(claims.get(k)!.severity)) {
-        throw new Error("A narrowed finding cannot increase the original severity.");
-      }
-      if (challenge.answer.narrowing) findingNarrowings.push({ ...dispute.claim, ...challenge.answer.narrowing,
-        evidence: challenge.answer.evidence.map(item => ({ ...item.source, establishes: item.establishes })) });
-
+      const { hold, narrowing } = projectIndependentClaimCheck(challenge, claims.get(k)!.severity, dispute.rationale);
+      if (hold) holds.push(hold);
+      if (narrowing) findingNarrowings.push(narrowing);
     } else {
       if (!issued.delete(k)) throw new Error("Synthesis resolution does not name an issued dispute: " + JSON.stringify(dispute.claim));
       validateEvidence([dispute.claim], dispute.evidence, dispute.check_ids,
         dispute.disposition !== "unresolved", dispute.disposition === "confirmed");
+      if (dispute.disposition !== "confirmed") holds.push({ ...dispute.claim, disposition: dispute.disposition,
+        reason: dispute.rationale });
     }
-    if (dispute.disposition !== "confirmed") holds.push({ ...dispute.claim, disposition: dispute.disposition,
-      reason: challenge ? dispute.rationale + " (independent synthesis check " + challenge.id + ")" : dispute.rationale });
   }
   const pending = new Set<string>();
   const pendingChallenges = new Set<string>();
@@ -167,7 +185,8 @@ export function validatePurposeSynthesis(input: {
     measurePurposeCoverage(sources, [{ owner: "synthesis-check-request", regions: request.regions }]);
     if (request.kind === "claim_challenge") {
       const claimKey = claimChallengeKey(request);
-      if (checkedChallenges.has(claimKey) || pendingChallenges.has(claimKey)) {
+      // sites-pinned: tests/purpose-synthesis-challenge.test.mjs
+      if (checkedChallenges.has(claimKey) && !canRecheck(claimKey, checkedChallenges.get(claimKey)) || pendingChallenges.has(claimKey)) {
         throw new Error("Synthesis already challenged this lead claim; resolve the independent result instead.");
       }
       pendingChallenges.add(claimKey);

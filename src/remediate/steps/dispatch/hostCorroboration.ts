@@ -7,7 +7,8 @@ import type { ConformanceReviewCheck, ConformanceReviewIssue } from "./contractC
 import type { RemediationRequiredTestVerdicts } from "./requiredTests.js";
 import { rerunRequiredTests, requiredTestIssue } from "./requiredTests.js";
 
-function pathIsAllowedByWriteScope(
+// sites-pinned: tests/remediation-entrypoints-regression.test.mjs
+export function pathIsAllowedByWriteScope(
   root: string,
   candidate: string,
   allowedFiles: readonly string[],

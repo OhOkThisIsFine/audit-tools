@@ -30,6 +30,7 @@ function cliInvocationTokens(): string[] {
   return ["audit-code"];
 }
 
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 export function renderAnalyzerConsentPrompt(params: {
   pending: Array<{
     id: string;
@@ -68,7 +69,7 @@ export function renderAnalyzerConsentPrompt(params: {
         `### \`${candidate.id}\` (${source})`,
         "",
         `- Detects: ${candidate.purpose ?? "(no purpose recorded)"}`,
-        `- Consent-gated because ${why.join("; ") || "it is heavier than the default set"}.`,
+        `- Consent-gated because ${why.join("; ") || "execution and package acquisition are separate permissions"}.`,
       ].join("\n");
     })
     .join("\n\n");
@@ -76,7 +77,7 @@ export function renderAnalyzerConsentPrompt(params: {
     Object.fromEntries(
       params.pending.map((candidate, index) => [
         candidate.id,
-        index === 0 ? "granted" : "declined",
+        index === 0 ? "granted_existing" : "declined",
       ]),
     ),
     null,

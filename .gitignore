@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.audit-tools-build-incomplete
 *.tsbuildinfo
 .tmp/
 # Standing pipeline-profiling ledgers (scripts/shared/profile.mjs) — local timing

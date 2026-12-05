@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/graph-manifest-edges.test.ts, tests/audit/graph-edge-cache.test.ts
+// sites-pinned: tests/graph-source-coverage.test.mjs
 import { posix } from "node:path";
 import type { GraphEdge } from "audit-tools/shared";
 import { graphEdge, normalizeGraphPath, resolveManifestRelativeTarget, isMavenPomPath } from "../graphPathUtils.js";
@@ -72,12 +72,12 @@ function resolveMavenModuleReference(
     return undefined;
   }
 
-  const direct = pathLookup.get(normalizedTarget.toLowerCase());
+  const direct = pathLookup.get(normalizedTarget);
   if (direct && isMavenPomPath(direct)) {
     return direct;
   }
 
-  return pathLookup.get(posix.join(normalizedTarget, "pom.xml").toLowerCase());
+  return pathLookup.get(posix.join(normalizedTarget, "pom.xml"));
 }
 
 export function extractMavenModuleEdges(

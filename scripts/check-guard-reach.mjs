@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/guard-reach-gate.test.ts
+// sites-pinned: tests/release-qualification-regressions.test.mjs
 //
 // Guard-reach reconciliation gate (nightly determination ec64d159).
 //
@@ -39,7 +39,7 @@
 // The reconciliation logic is exported as a library (driven by
 // tests/shared/guard-reach-gate.test.ts with synthetic registries); the CLI
 // body runs only on direct invocation.
-import { execFileSync } from 'node:child_process';
+import { trackedRepositoryPaths } from './shared/tracked-repository-paths.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isScriptEntry } from './shared/primitives.mjs';
@@ -169,7 +169,7 @@ export function reconcile({ guards, reach, onDisk, packageScripts, settingsHookC
   reach = guardReach(guards, reach);
   const aliases = diagnosticAliases(guards, packageScripts);
   const errors = [...aliases.errors];
-  const files = onDisk.map(norm);
+  const files = onDisk;
   const tracked = new Set(files);
   const hookCommands = settingsHookCommands.map(norm);
   // `.githooks/<name>` → its text, for the git-hook wiring check (P53): git
@@ -437,22 +437,15 @@ function collectHookCommands(settings) {
 }
 
 function main() {
-  const onDisk = execFileSync('git', ['ls-files'], {
-    encoding: 'utf8',
-    cwd: repoRoot,
-    windowsHide: true, // INV-WH — a console child from a windowless parent pops a window
-  })
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const onDisk = trackedRepositoryPaths(repoRoot);
 
   const packageScripts = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).scripts;
   const settings = JSON.parse(readFileSync(join(repoRoot, '.claude', 'settings.json'), 'utf8'));
   // The tracked git hooks, by text — what git actually runs (P53).
   const gitHookTexts = Object.fromEntries(
     onDisk
-      .filter((f) => norm(f).startsWith('.githooks/'))
-      .map((f) => [norm(f), readFileSync(join(repoRoot, f), 'utf8')]),
+      .filter((f) => f.startsWith('.githooks/'))
+      .map((f) => [f, readFileSync(join(repoRoot, f), 'utf8')]),
   );
 
   const errors = reconcile({

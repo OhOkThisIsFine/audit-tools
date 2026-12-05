@@ -21,7 +21,7 @@ import { EXTERNAL_ANALYZER_CANDIDATES } from "audit-tools/shared";
  * graph-enrichment executor. Single-sourcing them here keeps the drain loop and
  * the primary fold from drifting on WHERE the pipeline pauses for the operator.
  */
-// sites-pinned: tests/audit/analyzer-consent-offer.test.ts, tests/audit/analyzer-run-consent.test.ts
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 export interface HostInputPauseInputs {
   /** Repo root — the analyzer plan resolves dependencies against it. */
   root?: string;
@@ -30,7 +30,7 @@ export interface HostInputPauseInputs {
   /** Phase 4B gate: low-confidence edge-reasoning host turn only fires when true. */
   graphLlmEdgeReasoning?: boolean;
   /** Current-run declines and the tools named in this run's consent grant. */
-  externalAcquisition?: Pick<ExternalAcquisitionAdvanceOptions, "enabled" | "analyzerConsent" | "consentToken">;
+  externalAcquisition?: Pick<ExternalAcquisitionAdvanceOptions, "enabled" | "analyzerConsent" | "consentToken" | "requireAcquisitionConsent">;
 }
 
 /**
@@ -84,7 +84,7 @@ export function pendingAnalyzerConsent(
       : undefined;
   const root = inputs.root;
   return EXTERNAL_ANALYZER_CANDIDATES.filter((candidate) => {
-    if (candidate.defaultRun) return false;
+    if (candidate.defaultRun && !acquisition.requireAcquisitionConsent) return false;
     if (inputs.analyzers?.[candidate.id] === "skip") return false;
     if (acquisition.analyzerConsent?.[candidate.id] !== undefined) return false;
     // Scoped: only a grant that names THIS candidate suppresses its offer.

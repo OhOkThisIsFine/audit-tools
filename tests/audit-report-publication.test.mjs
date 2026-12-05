@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import fs, { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import fs, { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -9,8 +9,15 @@ import { fileURLToPath } from "node:url";
 test("source report publication and custody", async t => {
   const fixture = await mkdtemp(join(fileURLToPath(new URL("../", import.meta.url)), ".audit-report-pair-"));
   const account = os.userInfo();
-  const home = join(fixture, "home");
-  await mkdir(home, { mode: 0o700 });
+  // Windows ignores mkdir's POSIX mode. The checkout and TEMP can inherit
+  // writable entries for other principals, so create the synthetic account
+  // home under the real account profile's private inheritance instead.
+  const privateParent = process.platform === "win32" ? await realpath(account.homedir) : fixture;
+  const home = await mkdtemp(join(privateParent, ".audit-report-pair-home-"));
+  if (privateParent !== fixture) t.after(async () => {
+    assert.equal(dirname(await realpath(home)), privateParent);
+    await rm(home, { recursive: true, force: true });
+  });
   t.mock.method(os, "userInfo", () => ({ ...account, homedir: home }));
   t.mock.method(os, "homedir", () => home);
   syncBuiltinESMExports();
@@ -72,6 +79,25 @@ test("source report publication and custody", async t => {
     }
     return { root, working };
   }
+
+  await t.test("terminal cleanup recovers an interrupted marker write but preserves unrelated bytes", async () => {
+    const { root, working } = await workRun("terminal-short-write");
+    const marker = { status: "not_started" };
+    const receipt = { state_sha256: hashContent(JSON.stringify(marker)), snapshot_record: null };
+    const temp = join(working, ".audit_state.json.123.1d32d60c-6a66-4aa1-8e98-7ee33037b003.tmp");
+    await json(join(working, "audit_state.json"), marker);
+    await json(join(working, "cleanup-terminal-sweep.json"), receipt);
+    const options = { repositoryRoot: root, terminalOnly: true };
+    await writeFile(temp, "unexpected unrelated bytes");
+    await assert.rejects(cleanupStaleArtifactsDir(working, options), /Unexpected terminal sweep entry/);
+    assert.equal(await readFile(temp, "utf8"), "unexpected unrelated bytes");
+    const intended = JSON.stringify({ ...marker, cleanup_terminal_sweep: { version: 1, ...receipt } }, null, 2) + "\n";
+    await writeFile(temp, intended.slice(0, 42));
+    assert.equal((await cleanupStaleArtifactsDir(working, { ...options, dryRun: true })).action, "dry-run");
+    assert.equal(await readFile(temp, "utf8"), intended.slice(0, 42));
+    assert.equal((await cleanupStaleArtifactsDir(working, options)).action, "deleted");
+    await absent(working);
+  });
 
   function pairPaths(working) {
     return [

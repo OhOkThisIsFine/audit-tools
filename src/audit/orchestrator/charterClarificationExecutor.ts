@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/charter-clarification.test.ts, tests/audit/charter-clarification-submit.test.ts
+// sites-pinned: tests/purpose-consolidation-regressions.test.mjs
 import type { ArtifactBundle } from "../io/artifacts.js";
 import type { ExecutorRunResult } from "./executorResult.js";
 import type { CharterClarificationRegister } from "../types/charterClarification.js";
@@ -68,7 +68,17 @@ export function refuseUnaskedRequestIds(
   const askedIds = new Set(asked.map((q) => q.request_id));
   const unasked = uniqueSorted(answers.answers.map((a) => a.request_id))
     .filter((id) => !askedIds.has(id));
-  if (unasked.length === 0) return;
+  if (unasked.length === 0) {
+    for (const { request_id, answer } of answers.answers) {
+      if (typeof answer === "string") continue;
+      const question = asked.find(row => row.request_id === request_id)!;
+      if (!question.accounts.some(account => account.kind === answer.governs)) {
+        throw new Error("Charter clarification " + request_id + " cannot choose " + answer.governs +
+          ": that channel has no account for this question.");
+      }
+    }
+    return;
+  }
   throw new Error(
     `charter clarification answers name ${unasked.length} request_id(s) this run never asked: ` +
       `${unasked.map((id) => JSON.stringify(id)).join(", ")} — ` +

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/graph-path-index.test.ts, tests/audit/graph-heuristic-edges.test.ts
+// sites-pinned: tests/graph-source-coverage.test.mjs
 import { buildGraphPathIndex, type GraphPathIndex } from "./graphPathIndex.js";
 import { posix } from "node:path";
 import type { GraphEdge } from "audit-tools/shared";
@@ -148,7 +148,7 @@ export function extractSchemaContractTestEdges(
       continue;
     }
     literalBasenames.add(
-      posix.basename(normalizeGraphPath(literal)).toLowerCase(),
+      posix.basename(normalizeGraphPath(literal)),
     );
   }
   if (

@@ -22,15 +22,21 @@ complete provider-neutral workload. Run those bounded items in separate
 contexts when the host can, then return only the bound
 result artifacts requested by the current prompt.
 
-For the purpose-led audit, follow the roles in the emitted step. The lead may
+Follow the roles in the emitted step. Preserve the operator's pinned scope,
+coverage commitment, explicit design questions, and independence choices. Do not
+offer routine depth or challenge menus. The lead may
 perform explicitly lead-owned work in this conversation. Required independent
 work must go to a fresh context with only its bound inputs; report the
 assignment as unavailable if no such context exists. Do not replace an
 unavailable reviewer with a clean result. Follow the issued continuation to
 resume the same assignment.
 
-For archived review paths, follow the current prompt's fallback instructions.
-Do not invent an alternate execution path.
+A partial report is not complete. If the operator explicitly pauses after
+review work has begun, use `audit-code next-step --pause-audit` for the same
+run to present accepted findings with the outstanding work. An ordinary next
+step resumes that work; use the report's explicit coverage-retry command if a
+named coverage blocker has been cleared. Neither operation starts a new audit.
+Follow checkpoint migration instructions without discarding accepted evidence.
 
 ## Loader protocol
 

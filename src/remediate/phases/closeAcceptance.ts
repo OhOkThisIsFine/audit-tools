@@ -1,5 +1,5 @@
 import { admitRemediationDirtyBaseline } from "../state/dirtyBaseline.js";
-// sites-pinned: tests/remediate-close-suite-reuse.test.mjs
+// sites-pinned: tests/plan-authority.test.mjs
 import { lstat, readFile, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { compareCodeUnits, hashContent, hashContentStream, headCommit, isAdmittedProjectTestCommand, parseCommandString, resolveWithinRoot, runTrackedAsync, type RunLogger } from "audit-tools/shared";
@@ -140,6 +140,7 @@ export async function runCloseAcceptance(params: {
   state: RemediationState;
   options: OrchestratorOptions;
   runCombined: () => Promise<CombinedTestResult>;
+  assertTestSubject?: () => Promise<void>;
   runLogger?: RunLogger;
   assertOwnership?: () => Promise<void>;
 }): Promise<{ gate?: ToolOwnedFinalGateResult; combinedTest?: CombinedTestResult; recheckNativeGuard?: () => Promise<boolean> }> {
@@ -219,6 +220,7 @@ export async function runCloseAcceptance(params: {
       },
     } : {}),
   });
+  await params.assertTestSubject?.();
   const commandsRun = gate.results.filter(result => result.ran !== false).length;
   await recordFinalGateOutcome({
     artifactsDir: options.artifactsDir, state, scope, gateKey: "tool_owned_final_gate", logPhase: "close", runLogger,

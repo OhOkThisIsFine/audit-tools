@@ -6,7 +6,7 @@ import { recordHostRootLogBoundary } from "../../../shared/observability/rootLog
 import { AcceptedConformanceReviewSchema, type AcceptedConformanceReview } from "../../../shared/types/reviewIndependence.js";
 import type { CurrentRemediationHostState, PreparedRemediationHostHandoff, RemediationHostDecision, RemediationHostIngestIssue, RemediationHostIngestSummary, RemediationHostResult, RemediationHostWorkItem, RemediationHostWorkload, RemediationIssueCode, UnsupportedRetiredRemediationState } from "./hostContracts.js";
 import type { RemediationRequiredTestVerdicts } from "./requiredTests.js";
-import { corroborateHostResult, corroborateNoChangeClaim } from "./hostCorroboration.js";
+import { corroborateHostResult, corroborateNoChangeClaim, pathIsAllowedByWriteScope } from "./hostCorroboration.js";
 import { runRequiredTest, rerunRequiredTests, requiredTestIssue, requiredTestVerdictKey, type RequiredTestFailure } from "./requiredTests.js";
 import { readIntentCheckpoint } from "../../../shared/types/intentCheckpoint.js";
 import { checkContractConformance, conformanceIssue, conformanceReviewPaths, type ConformanceReviewCheck } from "./contractConformanceReview.js";
@@ -14,7 +14,7 @@ import type { ExecutionUnit, ExecutionRequirement } from "../../../shared/types/
 import { executionPlanReferenceIssues } from "../../../shared/types/executionPlan.js";
 import { executionPlanContextIssues } from "../../contractPipeline/executionPlan.js";
 import { acceptedExecutionContext, assertApprovedRuntimePlan as assertCurrentPlanAuthority, RemediationPlanAuthorityError } from "../../contractPipeline/runtimePlanAuthority.js";
-// sites-pinned: tests/remediate/host-handoff-corroboration.test.ts, tests/remediate/host-handoff-corroboration-required-test-runner.test.ts, tests/remediate/host-handoff.test.ts
+// sites-pinned: tests/remediation-entrypoints-regression.test.mjs
 //   host-handoff-corroboration-required-test-runner: the bounded required-test failure message.
 //   host-handoff: the "landing gates" block fails when the close-owns-the-gates prompt line
 //   or the id-glossary write scope is reverted.
@@ -23,6 +23,7 @@ import { isAbsolute } from "node:path";
 
 import {
   headCommit,
+  readGitPathList,
   commandLeavesDeclaredShape,
   SUBMISSION_ISSUE_REMEDY,
   WORKLOAD_ISSUE_REMEDY,
@@ -153,6 +154,7 @@ const REMEDIATION_ISSUE_REMEDY: Readonly<Record<RemediationIssueCode, IssueRemed
   baseline_missing: "operator",
   baseline_orphaned: "operator",
   work_item_not_eligible: "operator",
+  submission_missing_head_changed: "operator",
 };
 
 /** The remedy for one classified remediation ingest failure. */
@@ -1777,9 +1779,8 @@ type HostItemVerdict =
        * `corroborateHostResult` verified the commit resolves, is reachable from
        * HEAD, and that its mechanically derived diff (`changedFiles`) lies
        * within the item's write scope. Persisted onto each
-       * settled item (see `RemediationItemState.host_landed_commit`), which
-       * `hasLandedCommitFor` reads back below to separate partial progress
-       * from unfinished work.
+       * settled item (see `RemediationItemState.host_landed_commit`) for
+       * exact attribution in reports and later verification.
        */
       readonly landedCommit: string;
       readonly changedFiles: readonly string[];
@@ -1803,10 +1804,9 @@ interface HostIngestAccumulators {
   readonly completed: string[];
   /**
    * Per-item OBSERVED outcome, written where the item's bound path is read and
-   * carried onto the summary. A work item is recorded `rejected` when an issue
-   * names it, `missing_result_with_commit` when nothing is at its path but the
-   * run holds a corroborated commit for it, and
-   * `awaiting_result` otherwise — so "the host has not written this yet" and
+   * carried onto the summary. A refused submission is `rejected`; when no
+   * result exists it is `awaiting_result`, with a distinct issue if changed
+   * source makes unreported work plausible. — so "the host has not written this yet" and
    * "the host wrote it and we refused it" never share a shape.
    */
   readonly workItemOutcomes: Map<string, WorkItemOutcome>;
@@ -1972,24 +1972,6 @@ async function validateHostResultBundle(input: {
   };
 }
 
-/**
- * Did a corroborated commit already land for this work item, even though no
- * result file is at its bound path?
- *
- * Ground truth, not a claim: `host_landed_commit` is written only after
- * `corroborateHostResult` verified the commit resolves, is reachable from HEAD,
- * and that its mechanically derived diff lies within the item's write scope.
- * Anything less is not a landing. A landed commit is work this item did, which
- * is exactly what the host needs to know before rewriting the result from
- * scratch.
- */
-function hasLandedCommitFor(
-  state: CurrentRemediationHostState,
-  workItem: RemediationHostWorkItem,
-): boolean {
-  return typeof state.items[workItem.id]?.host_landed_commit === "string";
-}
-
 async function requiredConformanceReview(
   ctx: HostIngestContext, workItem: RemediationHostWorkItem,
   result: RemediationHostResult | RemediationHostDecision,
@@ -2021,6 +2003,20 @@ async function executeHostVerificationReruns(
 ): Promise<readonly HostItemVerdict[]> {
   const { paths, nextState, state } = ctx;
   const verdicts: HostItemVerdict[] = [];
+  let currentHead: ReturnType<typeof headCommit> | undefined;
+  const changedSince = new Map<string, ReturnType<typeof readGitPathList>>();
+  const possibleUnreportedWork = async (item: RemediationHostWorkItem): Promise<boolean> => {
+    const head = await (currentHead ??= headCommit(paths.root));
+    if (!head || head === item.baseline_commit) return false;
+    let changed = changedSince.get(item.baseline_commit);
+    if (!changed) {
+      changed = readGitPathList(paths.root,
+        ["diff", "--name-only", "-z", "--no-renames", item.baseline_commit, head, "--"]);
+      changedSince.set(item.baseline_commit, changed);
+    }
+    const delta = await changed;
+    return !delta.ok || delta.paths.some(path => pathIsAllowedByWriteScope(paths.root, path, item.allowed_files));
+  };
   for (const workItem of ctx.effectiveWorkload.work_items) {
     if (nextState.items[workItem.id]?.status !== "pending") continue;
     if (!ctx.eligibleIds.has(workItem.id)) {
@@ -2044,27 +2040,15 @@ async function executeHostVerificationReruns(
       messages: remediationScanMessages,
     });
     if (!scan.ok) {
-      acc.issues.push(scan.issue);
-      // A refusal is a REFUSAL — unless the refusal is "nothing is there", in
-      // which case it says nothing about whether the host did the work. The run
-      // holds a CORROBORATED commit for a settled item (see
-      // `RemediationItemState.host_landed_commit`), and an item whose edits
-      // landed but whose result is missing is PARTIAL PROGRESS the host must be
-      // told about; it used to disappear as a bare missing-result line.
-      // THREE-WAY, not two. "Nothing is at the bound path" is an OBSERVATION,
-      // and it splits again on whether the run holds a corroborated commit for
-      // this item: with one it is partial progress, without one it is simply
-      // unfinished work. Only a REFUSAL of something that WAS written is
-      // `rejected`. Collapsing the missing half into `rejected` would restore
-      // exactly the conflation this split exists to end.
-      acc.workItemOutcomes.set(
-        workItem.id,
-        !isMissingObservation(scan.issue)
-          ? "rejected"
-          : hasLandedCommitFor(nextState, workItem)
-            ? "missing_result_with_commit"
-            : "awaiting_result",
-      );
+      const missing = isMissingObservation(scan.issue);
+      // No accepted result means no attribution for this attempt. Scope overlap
+      // warrants checking the original worker; it does not prove who edited it.
+      acc.issues.push(missing && await possibleUnreportedWork(workItem) ? {
+        ...scan.issue,
+        code: "submission_missing_head_changed",
+        message: "The checkout changed after dispatch and the item's scope may contain unreported work. No result binds any commit to this item. Check the original worker's handoff before editing again. If it landed work, recover the bound result for that exact commit; do not guess from changed paths.",
+      } : scan.issue);
+      acc.workItemOutcomes.set(workItem.id, missing ? "awaiting_result" : "rejected");
       continue;
     }
     const parsed = scan.parsed;
@@ -2308,11 +2292,7 @@ async function commitRemediationStateUpdates(
     item.status = "resolved";
     item.started_at ??= verdict.at;
     item.completed_at = verdict.at;
-    // The corroborated outcome is PERSISTED per item, not just folded into the
-    // run-wide `applied_edit_surface`, so the attribution survives the process
-    // that observed it — and read back by `hasLandedCommitFor` on the next
-    // ingest, which is how an item whose edits landed but whose result file
-    // never arrived is told apart from one that was never attempted.
+    // Retain attribution for the accepted result; it is not proof for a retry.
     item.host_landed_commit = verdict.landedCommit;
     item.host_landed_files = [...verdict.changedFiles];
     delete item.failure_reason;

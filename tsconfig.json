@@ -2,6 +2,7 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "outDir": "dist",
+    "noEmitOnError": true,
     "rootDir": "src",
     "baseUrl": ".",
     "paths": {

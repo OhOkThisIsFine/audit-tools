@@ -89,6 +89,13 @@ export const IntentCheckpointSchema = z
     scope_summary: z.string(),
     /** Focus is explicit; repository-wide and unspecified audits remain broad. */
     purpose_audit_scope: z.enum(["focused", "broad"]).optional(),
+    /** Required audit work, recorded as promises rather than reviewer presets. */
+    audit_review: z.object({
+      coverage: z.enum(["material", "comprehensive"]).optional(),
+      questions: z.array(z.string().trim().min(1)).optional(),
+      independently_review_plan_and_primaries: z.boolean().optional(),
+      skip_optional_challenges: z.boolean().optional(),
+    }).strict().optional(),
     /** Human-readable description of the goal (e.g. full-audit / delta). */
     intent_summary: z.string(),
     /**

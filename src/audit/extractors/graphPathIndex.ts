@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/graph-path-index.test.ts
+// sites-pinned: tests/graph-source-coverage.test.mjs
 import { posix } from "node:path";
 import { isJsonSchemaPath, normalizeGraphPath } from "./graphPathUtils.js";
 
@@ -19,7 +19,7 @@ export function buildGraphPathIndex(pathLookup: Map<string, string>): GraphPathI
     else buckets.set(key, [path]);
   };
   for (const path of paths) {
-    const normalized = normalizeGraphPath(path).toLowerCase();
+    const normalized = normalizeGraphPath(path);
     if (isJsonSchemaPath(normalized)) append(schemas, posix.basename(normalized), path);
     if (!/\.pyi?$/.test(normalized)) continue;
     const stem = normalized.replace(/\.pyi?$/, "");
@@ -41,7 +41,7 @@ export function buildGraphPathIndex(pathLookup: Map<string, string>): GraphPathI
   return Object.freeze({
     paths,
     pythonModuleMatches: (modulePath: string) =>
-      python.get(normalizeGraphPath(modulePath).toLowerCase()) ?? empty,
-    schemaBasenameMatches: (basename: string) => schemas.get(basename.toLowerCase()) ?? empty,
+      python.get(normalizeGraphPath(modulePath)) ?? empty,
+    schemaBasenameMatches: (basename: string) => schemas.get(basename) ?? empty,
   });
 }

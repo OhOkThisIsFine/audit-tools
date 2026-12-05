@@ -1,7 +1,8 @@
-// sites-pinned: tests/remediate/recover-verb-branches.test.ts, tests/remediate/host-handoff-corroboration-recovery.test.ts, tests/remediate/host-handoff-corroboration-lock-phases.test.ts
-import { resolve } from "node:path";
+// sites-pinned: tests/remediation-entrypoints-regression.test.mjs
+import { join, resolve } from "node:path";
+import { rm } from "node:fs/promises";
 import { callerWorkingDirectory, discoverRepoRoot, resolveRepoRoot } from "../../shared/io/repoRoot.js";
-import { remediationArtifactsDir, headCommit, SKIP_WRITE, invalidateStepContracts } from "audit-tools/shared";
+import { remediationArtifactsDir, headCommit, SKIP_WRITE, invalidateStepContracts, currentStepPath, readOptionalJsonFile, readOptionalTextFile, hashContent, writeJsonFile } from "audit-tools/shared";
 import { StateStore } from "../state/store.js";
 import { currentHostBoundaryState } from "../state/runIdentity.js";
 import { workloadBindingIdentity, precomputeRecoveryTestVerdicts, ingestRemediationHostResults } from "./dispatch/hostHandoff.js";
@@ -84,7 +85,13 @@ export async function recoverIngestHostResults(options: {
   // async on the tracked twin with the shared deadline (INV-SSF), so the
   // hold's heartbeat keeps beating through every probe.
   let ingested!: RemediationHostIngestSummary;
-  await store.withActiveOperator(async () => {
+  const retirementPath = join(artifactsDir, "recovery-step-retirement.json");
+  const stepPath = currentStepPath(artifactsDir);
+  const stepDigest = async () => {
+    const source = await readOptionalTextFile(stepPath);
+    return source === undefined ? null : hashContent(source);
+  };
+  await store.withActiveOperator(async assertOwnership => {
   await store.mutate(async (state) => {
     if (!state) throw noStateError(artifactsDir);
     const headNow = await headCommit(root);
@@ -148,25 +155,30 @@ export async function recoverIngestHostResults(options: {
       throw new Error(RETIRED_DISPATCH_SHAPE_MESSAGE);
     }
     ingested = outcome;
-    // A nothing-to-recover pass returns the sentinel, not the state it read: the
-    // mutation is a no-op and must not rewrite the file (see StateStore.mutate).
     if (!outcome.state_changed) return SKIP_WRITE;
-    // No `contract_version` strip. The boundary helper below stamps the version
-    // onto the state it hands the host handoff, and this used to peel it back
-    // off on the way to disk so `state.json` matched what was written before.
-    // The STORE now owns that field end to end — it stamps it on read and the
-    // write hook validates it — so peeling it here would persist a state
-    // without the identity the store just established, and the next read would
-    // have to re-invent it.
+    // Save the retirement intent before the state moves. A crash after the
+    // state write leaves a durable intent that an empty recovery can finish.
+    await assertOwnership();
+    await writeJsonFile(retirementPath, { run_id: options.runId, step_sha256: await stepDigest() });
     return outcome.state;
   });
-  // The run moved, so the persisted step contract no longer describes it: it
-  // names work this ingest just resolved, against a workload binding this ingest
-  // may have cleared. Invalidate it — but only when something actually changed,
-  // because a no-op recovery must leave the tree byte-identical (which is the
-  // same reason the mutation above writes nothing).
-  if (ingested.state_changed) {
+  const pending = await readOptionalJsonFile<{ run_id: string; step_sha256: string | null }>(retirementPath);
+  const currentDigest = await stepDigest();
+  const currentStep = await readOptionalJsonFile<{ run_id?: string; step_kind?: string }>(stepPath)
+    .catch(() => undefined);
+  // Legacy recovery could settle the whole wave without writing the intent.
+  const legacyStale = !ingested.state.host_handoff && currentStep?.run_id === options.runId &&
+    currentStep.step_kind === "dispatch_implement";
+  // Do not remove a newer projection issued by an intervening next-step.
+  const sameProjection = pending?.run_id === options.runId &&
+    (currentDigest === null || currentDigest === pending.step_sha256);
+  if (sameProjection || legacyStale) {
+    await assertOwnership();
     await invalidateStepContracts(artifactsDir);
+  }
+  if (pending?.run_id === options.runId &&
+      (!sameProjection || await stepDigest() === null)) {
+    await rm(retirementPath, { force: true });
   }
   });
   return ingested;

@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/graph-path-utils.test.ts, tests/audit/graph-manifest-edges.test.ts
+// sites-pinned: tests/graph-source-coverage.test.mjs
 import { posix } from "node:path";
 import type { GraphEdge } from "audit-tools/shared";
 import { compareCodeUnits, normalizeGraphPath } from "audit-tools/shared";
@@ -44,7 +44,7 @@ const RUNTIME_SOURCE_EXTENSION_ALIASES: Record<string, readonly string[]> = {
 };
 
 export function graphLookupKey(path: string): string {
-  return normalizeGraphPath(path).toLowerCase();
+  return normalizeGraphPath(path);
 }
 
 /** Construct a manifest-local graph target; callers own probing and admission. */
@@ -72,10 +72,10 @@ export function resolveCandidate(
   pathLookup: Map<string, string>,
 ): string | undefined {
   const normalized = normalizeGraphPath(candidate);
-  const direct = pathLookup.get(normalized.toLowerCase());
+  const direct = pathLookup.get(normalized);
   if (direct) return direct;
 
-  const runtimeExtension = posix.extname(normalized).toLowerCase();
+  const runtimeExtension = posix.extname(normalized);
   const sourceExtensionAliases =
     RUNTIME_SOURCE_EXTENSION_ALIASES[runtimeExtension];
   if (sourceExtensionAliases) {
@@ -85,7 +85,7 @@ export function resolveCandidate(
     );
     for (const sourceExtension of sourceExtensionAliases) {
       const match = pathLookup.get(
-        `${withoutRuntimeExtension}${sourceExtension}`.toLowerCase(),
+        `${withoutRuntimeExtension}${sourceExtension}`,
       );
       if (match) return match;
     }
@@ -93,13 +93,13 @@ export function resolveCandidate(
 
   for (const extension of RESOLVABLE_EXTENSIONS) {
     const withExtension = `${normalized}${extension}`;
-    const match = pathLookup.get(withExtension.toLowerCase());
+    const match = pathLookup.get(withExtension);
     if (match) return match;
   }
 
   for (const indexFile of INDEX_EXTENSIONS) {
     const match = pathLookup.get(
-      posix.join(normalized, indexFile).toLowerCase(),
+      posix.join(normalized, indexFile),
     );
     if (match) return match;
   }

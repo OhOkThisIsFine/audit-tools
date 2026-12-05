@@ -136,3 +136,44 @@ test("Maven module references decode XML text exactly once without expanding the
       "decimal/pom.xml", "hex/pom.xml", "literal&#65;/pom.xml", "named&part/pom.xml",
     ]);
   }));
+
+test("graph resolves relative imports exactly when the frozen manifest has case-distinct paths", t =>
+  withSourceFixture(t, async ({ buildRepoManifest, buildGraphBundle }) => {
+    const files = {
+      "src/start.ts": "import './Foo.js'; import './foo'; import './FOO';",
+      "src/Foo.ts": "export const upper = 1;",
+      "src/foo.ts": "export const lower = 2;",
+    };
+    for (const entries of [Object.entries(files), Object.entries(files).reverse()]) {
+      const manifest = buildRepoManifest("case-distinct-paths", entries.map(([path, text]) => ({
+        path, size_bytes: Buffer.byteLength(text), hash: sha256(text),
+      })));
+      const graph = buildGraphBundle(manifest, undefined, { fileContents: files });
+      assert.deepEqual(graph.graphs.imports.filter(edge => edge.from === "src/start.ts")
+        .map(edge => edge.to).sort(), ["src/Foo.ts", "src/foo.ts"]);
+    }
+    const wrongCase = { ...files, "src/start.ts": "import './FOO';" };
+    const manifest = buildRepoManifest("case-distinct-paths", Object.entries(wrongCase).map(([path, text]) => ({
+      path, size_bytes: Buffer.byteLength(text), hash: sha256(text),
+    })));
+    assert.deepEqual(buildGraphBundle(manifest, undefined, { fileContents: wrongCase }).graphs.imports, []);
+  }));
+
+test("manifest links and schema contracts preserve the spelled target path", t =>
+  withSourceFixture(t, async () => {
+    const { extractGoWorkspaceModuleEdges } = await import("../src/audit/extractors/graphManifestEdges/go.ts");
+    const { extractPyprojectTestpathLinks } = await import("../src/audit/extractors/graphManifestEdges/pyproject.ts");
+    const { extractTypescriptProjectReferenceEdges } = await import("../src/audit/extractors/graphManifestEdges/typescript.ts");
+    const { extractSchemaContractTestEdges } = await import("../src/audit/extractors/graphSuites.ts");
+    const lookup = new Map([
+      "Module/go.mod", "module/go.mod", "ContractTests/conftest.py", "contracttests/conftest.py",
+      "Packages/tsconfig.json", "packages/tsconfig.json", "schema/Order.schema.json", "schema/order.schema.json",
+    ].map(path => [path,path]));
+    assert.deepEqual(extractGoWorkspaceModuleEdges("go.work", "use ./Module\n", lookup).map(e => e.to), ["Module/go.mod"]);
+    assert.deepEqual(extractPyprojectTestpathLinks("pyproject.toml",
+      '[tool.pytest.ini_options]\ntestpaths = ["ContractTests"]\n', lookup).map(e => e.to), ["ContractTests/conftest.py"]);
+    assert.deepEqual(extractTypescriptProjectReferenceEdges("tsconfig.json",
+      '{"references":[{"path":"./Packages"}]}', lookup).map(e => e.to), ["Packages/tsconfig.json"]);
+    assert.deepEqual(extractSchemaContractTestEdges("tests/schema.test.ts",
+      'const name = "Order.schema.json";', lookup).map(e => e.to), ["schema/Order.schema.json"]);
+  }));

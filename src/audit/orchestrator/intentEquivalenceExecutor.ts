@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/intent-equivalence-executor.test.ts
+// sites-pinned: tests/audit-workflow-pins.test.mjs
 /**
  * DD-9 — the intent-equivalence obligation's executor.
  *
@@ -92,6 +92,18 @@ export function deriveIntentEquivalenceStatus(
     };
   }
   return { kind: "satisfied" };
+}
+
+export function validateIntentVerdictBinding(
+  status: IntentEquivalenceStatus,
+  verdict: IntentEquivalenceVerdictSubmission,
+): { code: string; message: string } | undefined {
+  if (status.kind !== "prose_judgment_pending") {
+    return { code: "intent_judgment_not_pending", message: `No prose intent judgment is pending (${status.kind}); obtain the current intent-equivalence step.` };
+  }
+  if (verdict.judged_pair.prior_hash !== status.prior_hash || verdict.judged_pair.new_hash !== status.new_hash) {
+    return { code: "stale_intent_pair", message: "Intent verdict does not judge the current pair; obtain the current intent-equivalence step." };
+  }
 }
 
 function withBaseline(
@@ -195,10 +207,7 @@ export function runIntentEquivalenceResolve(
       "Intent-equivalence prose judgment is pending; a bound host verdict is required.",
     );
   }
-  if (
-    verdict.judged_pair.prior_hash !== status.prior_hash ||
-    verdict.judged_pair.new_hash !== status.new_hash
-  ) {
+  if (validateIntentVerdictBinding(status, verdict)) {
     // The checkpoint moved again mid-judgment: discard the stale verdict; the
     // obligation stays pending and the judge step re-fires on the live pair.
     // Loud on stderr (mirrors the quarantine path) — the host otherwise sees a

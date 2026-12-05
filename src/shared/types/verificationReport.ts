@@ -1,4 +1,4 @@
-// sites-pinned: tests/remediate/phase-close.test.ts, tests/remediate/unit-source-outcomes.test.ts, tests/remediate/cp-node-1-regressions.test.ts
+// sites-pinned: tests/plan-authority.test.mjs
 /** Landed requirement, source-finding and execution-unit verification evidence. */
 export const CONTRACT_PIPELINE_VERIFICATION_REPORT_VERSION =
   "remediate-code-verification-report/v1alpha1" as const;
@@ -42,6 +42,8 @@ export interface FindingVerificationTrace {
 export interface VerificationReport {
   contract_version: typeof CONTRACT_PIPELINE_VERIFICATION_REPORT_VERSION;
   goal_id?: string;
+  /** Repository content identity the close verification observed; absent in older receipts. */
+  test_subject?: { head: string; tree: string };
   /** Per-finding verification traces. */
   findings: FindingVerificationTrace[];
   /** Execution-unit traces remain present for source-free conversation requests. */

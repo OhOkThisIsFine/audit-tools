@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/graph-framework-routes.test.ts, tests/audit/graph-route-backtracking.test.ts, tests/audit/scanner-linear-boundaries.test.ts
+// sites-pinned: tests/functional-regressions.test.mjs, tests/self-audit-mechanical-regressions.test.mjs
 import { routeScriptSource, pythonRouterIdentities, routeCodeMatches } from "./graphRouteSources.js";
 import { maskCommentSpans } from "./commentDecomposition.js";
 import type { GraphEdge, RouteEdge } from "audit-tools/shared";
@@ -839,7 +839,7 @@ export function extractFrameworkRouteEvidence(
 
   if (normalized.endsWith(".py")) {
     const identities = routers ?? pythonRouterIdentities(
-      { [fromPath]: content }, new Map([...pathLookup, [fromPath.toLowerCase(), fromPath]]),
+      { [fromPath]: content }, new Map([...pathLookup, [normalizeGraphPath(fromPath), fromPath]]),
     ).get(fromPath) ?? new Set<string>();
     collectPythonFrameworkRoutes(fromPath, maskCommentSpans(content, fromPath), routes, identities);
   } else {

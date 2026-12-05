@@ -65,7 +65,7 @@
 //
 // Exits 0 with an explanation when there is nothing staged to pin — a gate with
 // no subject is not a pass, and it says so rather than printing a bare tick.
-// sites-pinned: tests/shared/sites-pinned-gate.test.ts
+// sites-pinned: tests/release-qualification-regressions.test.mjs
 //   Every changed site of this gate is pinned by that suite, which drives the
 //   exported walker over fixture diffs and spawns this CLI against a throwaway
 //   repo for the one refusal that must fire exactly as shipped.
@@ -307,7 +307,7 @@ export function readPinDeclaration(source, line) {
  * @param {number} throughLine
  */
 function indexPinDeclarations(source, throughLine) {
-  const lines = source.split('\n');
+  const lines = source.split(/\r?\n/u);
   const declarations = [];
   for (let i = 0; i < Math.min(throughLine, lines.length); i++) {
     const declaration = parsePinLine(lines[i]);

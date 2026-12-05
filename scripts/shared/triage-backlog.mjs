@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sites-pinned: tests/shared/triage-unearned-shipped-verdict.test.ts, tests/shared/triage-record-shape.test.ts, tests/shared/triage-lane-lifecycle.test.ts
+// sites-pinned: tests/maintainer-behavior.test.mjs
 //   The unearned-shipped downgrade (P65) and the verdict vocabulary are pinned there.
 // Mechanically triage every backlog entry through the offload lane — one entry,
 // one call.
@@ -134,7 +134,7 @@ if (IS_CLI && OUT_ARG?.startsWith('-')) {
   console.error(USAGE);
   process.exit(1);
 }
-// sites-pinned: tests/shared/script-entry-regressions.test.ts
+// sites-pinned: tests/maintainer-behavior.test.mjs
 const CONCURRENCY = Number(process.env.TRIAGE_CONCURRENCY || 3);
 
 // Ceiling on one entry's dispatch — carried over unchanged from the retired
@@ -168,8 +168,12 @@ function trackedMatches(root, args, okStatuses = [0]) {
 function resolveProbes(raw, root) {
   const probes = [];
   const recovered = [];
+  const unresolved = [];
   for (const p of raw) {
-    if (!p || typeof p.contains !== 'string') continue;
+    if (!p || typeof p.contains !== 'string' || !p.contains.trim()) {
+      unresolved.push({ probe: p, reason: 'malformed quoted probe' });
+      continue;
+    }
     const named = typeof p.file === 'string' ? p.file.replace(/\\/g, '/').replace(/^\.\//, '') : '';
     // A path the entry gave in full is used as-is — including a record path,
     // which the evaluator abstains on by design.
@@ -197,11 +201,9 @@ function resolveProbes(raw, root) {
       recovered.push({ from: named || p.symbol, via: how, to: hits[0] });
       continue;
     }
-    // Ambiguous or unresolvable: keep whatever was given so the evaluator
-    // reports it as signal-free rather than the sweep quietly dropping it.
-    if (named !== '') probes.push({ file: named, contains: p.contains });
+    unresolved.push({ probe: p, reason: (hits?.length ?? 0) > 1 ? 'ambiguous tracked path' : 'no unique tracked path' });
   }
-  return { probes, recovered };
+  return { probes, recovered, unresolved };
 }
 
 /**
@@ -320,15 +322,16 @@ export function downgradeUnearnedShippedVerdict(rec) {
  */
 export function premiseVerdict(rec, root = ROOT) {
   const raw = Array.isArray(rec?.premise_probes) ? rec.premise_probes : [];
-  const { probes: resolved, recovered } = resolveProbes(raw, root);
+  const { probes: resolved, recovered, unresolved } = resolveProbes(raw, root);
   const { status, probes } = evaluateProbes(root, { premise_probes: resolved });
   const stamp = (() => {
     if (status === 'unprobed') return raw.length > 0 ? 'probes_unusable' : 'unprobed';
     if (status === 'resolved') return 'premise_unconfirmed';
     if (probes.every((p) => SIGNAL_FREE_PROBE_STATES.has(p.state))) return 'probes_unusable';
+    if (unresolved.length || probes.some((p) => SIGNAL_FREE_PROBE_STATES.has(p.state))) return 'premise_unconfirmed';
     return probes.some((p) => p.state === 'absent') ? 'partial' : 'holds';
   })();
-  return { stamp, recovered };
+  return { stamp, recovered, unresolved };
 }
 
 /**
@@ -434,9 +437,12 @@ function applyCodePathResolution(rec, tracked) {
 export function finishTriageRecord(rec, { lane, servedBy, root = ROOT } = {}) {
   if (lane) rec.lane = lane;
   if (servedBy) rec.served_by = servedBy;
-  const { stamp: premise, recovered } = premiseVerdict(rec, root);
+  const { stamp: premise, recovered, unresolved } = premiseVerdict(rec, root);
   rec.premise = premise;
   if (recovered.length > 0) rec.premise_probes_recovered = recovered;
+  else delete rec.premise_probes_recovered;
+  if (unresolved.length > 0) rec.premise_probes_unresolved = unresolved;
+  else delete rec.premise_probes_unresolved;
   const pathsRecovered = applyCodePathResolution(rec, (args) => trackedMatches(root, args));
   if (pathsRecovered.length > 0) rec.code_paths_recovered = pathsRecovered;
   return downgradeUnearnedShippedVerdict(rec);

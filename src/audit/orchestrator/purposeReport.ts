@@ -106,6 +106,24 @@ export function acceptPurposeSubmission(
   if (submission.inspected_sources.some(ref => ref.start_line === undefined || ref.end_line === undefined)) {
     throw new Error("Purpose inspection requires an exact source region, not file-only claims.");
   }
+  const inspected = (reference: { path: string; start_line?: number; end_line?: number }) => {
+    if (reference.start_line === undefined) return false;
+    let cursor = reference.start_line;
+    for (const span of submission.inspected_sources
+      .filter(span => span.path === reference.path)
+      .sort((a, b) => a.start_line! - b.start_line!)) {
+      if (span.start_line! > cursor) break;
+      cursor = Math.max(cursor, span.end_line! + 1);
+      if (cursor > (reference.end_line ?? reference.start_line)) return true;
+    }
+    return false;
+  };
+  for (const observation of submission.answer.observations) {
+    if (observation.kind === "source_confirmed" &&
+        (!observation.source_refs.length || !observation.source_refs.every(inspected))) {
+      throw new Error("Purpose observation cites source outside declared inspection.");
+    }
+  }
   for (const finding of submission.answer.findings) {
     if (finding.kind === "confirmed_defect" && (!finding.source_refs.length ||
         finding.source_refs.some(ref => ref.start_line === undefined) ||
@@ -113,6 +131,9 @@ export function acceptPurposeSubmission(
           finding.observation_ids?.includes(obs.observation_id) &&
           obs.source_refs.some(ref => ref.start_line !== undefined)))) {
       throw new Error("A purpose defect requires a source-anchored location and supporting observation.");
+    }
+    if (finding.kind === "confirmed_defect" && !finding.source_refs.every(inspected)) {
+      throw new Error("Purpose defect cites source outside declared inspection.");
     }
   }
   return acceptQuestionReview(accepted, binding, submission, acceptedAt);
@@ -129,6 +150,7 @@ export function buildPurposeReport(input: {
   auditRead: AuditRead | null;
   coverageGapPaths: readonly string[];
   coverageScopePaths?: readonly string[];
+  requireSourceCoverage?: boolean;
   otherInspectionRegions?: readonly SourceRegion[];
   analyzerCoverageGaps?: readonly string[];
   materialGaps?: readonly string[];
@@ -243,6 +265,7 @@ export function buildPurposeReport(input: {
       admitted_count: countedPaths.size,
       inspected_count: countedPaths.size - gaps.length,
       gaps,
+      ...(input.requireSourceCoverage === false ? { required: false } : {}),
     },
     ...(input.analyzerCoverageGaps === undefined ? {} : { analyzerCoverageGaps: input.analyzerCoverageGaps }),
     ...(input.materialGaps === undefined ? {} : { materialGaps: input.materialGaps }),

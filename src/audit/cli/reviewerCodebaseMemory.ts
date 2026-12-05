@@ -213,23 +213,30 @@ async function queryPage(binary: string, home: string, q: Query, includeRustFile
   return queryRows(binary, home, cypher, columns, q.limit, q.cursor);
 }
 
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 async function queryRows(binary: string, home: string, cypher: string, columns: string[], limit: number, cursor?: string) {
-  const page = answer.safeParse(await run(binary, home, "query_graph", {
+  const raw = await run(binary, home, "query_graph", {
     project: PROJECT, format: "json", query: cypher, max_rows: limit, max_output_tokens: 4000,
     ...(cursor && { cursor }),
-  }, 20_000));
+  }, 20_000);
+  return qualifyReviewerCbmPage(raw, columns, limit, cursor);
+}
+
+export function qualifyReviewerCbmPage(raw: unknown, columns: string[], limit: number, cursor?: string) {
+  const page = answer.safeParse(raw);
+
   if (!page.success) throw new Error("Codebase Memory query_graph returned an incompatible page schema.");
   const result = page.data;
   if (result.columns.join(",") !== columns.join(",") || result.rows.some(row => row.length !== columns.length) ||
-      result.rows.length > limit || (result.has_more ? !result.next_cursor || result.next_cursor === cursor : result.truncated)) {
+      result.rows.length > limit) {
     throw new Error("Codebase Memory query_graph did not return a usable graph page.");
   }
-  // Older builds can report the clipped row count as their total. Never treat
-  // a page at the requested bound as complete without pagination metadata.
-  if (result.has_more === undefined && (cursor || result.rows.length === limit || result.total !== result.rows.length)) {
-    throw new Error("Codebase Memory query_graph cannot continue this page. Use a newer build, narrow the query, or use native file links.");
-  }
-  return result;
+  // Valid rows are still observations even when a clipped page cannot continue.
+  const canContinue = result.has_more === true && Boolean(result.next_cursor && result.next_cursor !== cursor);
+  const incomplete = Boolean(result.truncated) || result.has_more === true || (result.has_more === undefined &&
+    (Boolean(cursor) || result.rows.length === limit || result.total !== result.rows.length));
+  return { columns: result.columns, rows: result.rows, incomplete,
+    ...(canContinue ? { next_cursor: result.next_cursor } : {}) };
 }
 
 export async function queryReviewerCbm(index: string, meta: ReviewerCbm, allowed: ReadonlySet<string>, q: Query) {
@@ -256,7 +263,7 @@ export async function queryReviewerCbm(index: string, meta: ReviewerCbm, allowed
     // must not suppress the original observations.
     const spans = await queryRows(binary, home, "MATCH (a) WHERE " + selector("a", { ...q, symbol: undefined })
       + " RETURN " + cols.join(","), cols, 128).catch(() => undefined);
-    if (spans && !spans.has_more) rustSpans = spans.rows;
+    if (spans && !spans.incomplete) rustSpans = spans.rows;
   }
   const entries = result.rows.flatMap<
     { name: string; symbol: string; path: string; start_line?: number; end_line?: number } |
@@ -276,5 +283,8 @@ export async function queryReviewerCbm(index: string, meta: ReviewerCbm, allowed
   });
   return { path: q.path, detail: q.detail, engine: meta.engine, entries,
     coverage: "Indexed observations only; verify against frozen source. A missing row does not prove no symbol or call site exists.",
-    ...(result.has_more && { next_cursor: result.next_cursor }) };
+    ...(result.incomplete && { incomplete: true, limitation: result.next_cursor
+      ? "This page is partial. Continue with next_cursor or inspect the frozen source."
+      : "This page is partial and cannot continue. Narrow the query or inspect the frozen source." }),
+    ...(result.next_cursor && { next_cursor: result.next_cursor }) };
 }

@@ -1,10 +1,10 @@
-// sites-pinned: tests/audit/gate-submit.test.ts, tests/audit/charter-clarification-submit.test.ts, tests/audit/contract-gate-submit.test.ts
+// sites-pinned: tests/purpose-consolidation-regressions.test.mjs
 import { ClarificationAnswersSubmissionSchema, writeJsonFile } from "audit-tools/shared";
 import { GATE_LANES, laneSubmissionPath } from "./laneSubmissions.js";
 import { laneSubmissionValidator, parseSubmissionArrayItems, unwrapSubmissionArray } from "./laneValidators.js";
 import { decodeAuditReviewSubmission, ReviewUnavailableError } from "./reviewSubmission.js";
 import { loadArtifactBundle } from "../io/artifacts.js";
-import { deriveIntentEquivalenceStatus, type IntentEquivalenceVerdictSubmission } from "../orchestrator/intentEquivalenceExecutor.js";
+import { deriveIntentEquivalenceStatus, validateIntentVerdictBinding, type IntentEquivalenceVerdictSubmission } from "../orchestrator/intentEquivalenceExecutor.js";
 import { refuseUnaskedRequestIds } from "../orchestrator/charterClarificationExecutor.js";
 import { charterClarificationOmits } from "../orchestrator/obligationPolicy.js";
 import { designReviewInputRevision } from "../orchestrator/designReviewProjection.js";
@@ -15,10 +15,9 @@ import { errorMessage } from "../../shared/io/json.js";
 /** Lanes with complete admission checks; other lanes retain their existing routes. */
 export const SUPPORTED_GATE_SUBMISSIONS = [GATE_LANES.synthesis_narrative, GATE_LANES.critical_flow_fallback, GATE_LANES.intent_equivalence, GATE_LANES.edge_reasoning, GATE_LANES.charter_clarification, GATE_LANES.design_review_contract] as const;
 
-async function submitContractReview(artifactsDir: string, raw: unknown) {
+export async function contractReviewAdmission(artifactsDir: string, raw: unknown) {
   const lane = GATE_LANES.design_review_contract;
-  return withArtifactTreeHold(artifactsDir, undefined, async assertOwnership => {
-    let decoded;
+  let decoded;
     try {
       decoded = await decodeAuditReviewSubmission(artifactsDir, lane, raw,
         async () => designReviewInputRevision(await loadArtifactBundle(artifactsDir)));
@@ -30,6 +29,14 @@ async function submitContractReview(artifactsDir: string, raw: unknown) {
     const unwrapped = unwrapSubmissionArray(decoded.result);
     const parsed = unwrapped.ok ? parseSubmissionArrayItems(unwrapped.array, SubmittedDesignFindingSchema) : unwrapped;
     if (!parsed.ok) return { written: false, issues: [{ code: "submission_contract_invalid", message: parsed.reason }] };
+    return { written: true, issues: [] };
+}
+
+async function submitContractReview(artifactsDir: string, raw: unknown) {
+  const lane = GATE_LANES.design_review_contract;
+  return withArtifactTreeHold(artifactsDir, undefined, async assertOwnership => {
+    const admitted = await contractReviewAdmission(artifactsDir, raw);
+    if (!admitted.written) return admitted;
     // Store the full envelope unchanged. Consumption rechecks the binding and
     // live inputs and owns normalization, grounding and workflow advancement.
     const path = laneSubmissionPath(artifactsDir, lane);
@@ -53,35 +60,32 @@ export async function submitGateResult(params: { artifactsDir: string; lane: str
   if (issue) return { written: false, issues: [issue] };
   return withArtifactTreeHold(params.artifactsDir, undefined, async assertOwnership => {
     if (params.lane === GATE_LANES.charter_clarification) {
-      const bundle = await loadArtifactBundle(params.artifactsDir);
-      const register = bundle.charter_clarification;
-      if (charterClarificationOmits(bundle) || !bundle.charter_register || bundle.charter_register.status === "omitted" ||
-        !register || register.status === "omitted" || !register.asked.some(question => question.answer === undefined)) {
-        return { written: false, issues: [{ code: "charter_clarification_not_pending", message: "No interactive charter clarification is pending; obtain the current clarification step." }] };
-      }
-      try {
-        // Apply schema defaults for validation, but preserve the original file
-        // shape below. The executor remains the authority when consuming it.
-        refuseUnaskedRequestIds(ClarificationAnswersSubmissionSchema.parse(value), register.asked);
-      } catch (error) {
-        return { written: false, issues: [{ code: "invalid_charter_clarification", message: errorMessage(error) }] };
-      }
+      const issue = await charterClarificationAdmission(params.artifactsDir, value);
+      if (issue) return { written: false, issues: [issue] };
     }
     if (params.lane === GATE_LANES.intent_equivalence) {
       const status = deriveIntentEquivalenceStatus(await loadArtifactBundle(params.artifactsDir));
-      if (status.kind !== "prose_judgment_pending") {
-        return { written: false, issues: [{ code: "intent_judgment_not_pending", message: `No prose intent judgment is pending (${status.kind}).` }] };
-      }
-      const verdict = value as IntentEquivalenceVerdictSubmission; // Validated by the lane's shared schema above.
-      if (verdict.judged_pair.prior_hash !== status.prior_hash || verdict.judged_pair.new_hash !== status.new_hash) {
-        return { written: false, issues: [{ code: "stale_intent_pair", message: "Intent verdict does not judge the current pair; obtain the current intent-equivalence step." }] };
-      }
-      // Admission stores a submission, not a resolution. The executor rechecks the
-      // live pair at consumption, including changes after this preflight.
+      const issue = validateIntentVerdictBinding(status, value as IntentEquivalenceVerdictSubmission);
+      if (issue) return { written: false, issues: [issue] };
     }
     const path = laneSubmissionPath(params.artifactsDir, params.lane);
     await assertOwnership();
     await writeJsonFile(path, value);
     return { written: true, path, issues: [] };
   });
+}
+
+export async function charterClarificationAdmission(artifactsDir: string, value: unknown) {
+  const bundle = await loadArtifactBundle(artifactsDir);
+  const register = bundle.charter_clarification;
+  if (charterClarificationOmits(bundle) || !bundle.charter_register || bundle.charter_register.status === "omitted" ||
+      !register || register.status === "omitted" || !register.asked.some(question => question.answer === undefined)) {
+    return { code: "charter_clarification_not_pending", message: "No interactive charter clarification is pending; obtain the current clarification step." };
+  }
+  try {
+    refuseUnaskedRequestIds(ClarificationAnswersSubmissionSchema.parse(value), register.asked);
+    return null;
+  } catch (error) {
+    return { code: "invalid_charter_clarification", message: errorMessage(error) };
+  }
 }

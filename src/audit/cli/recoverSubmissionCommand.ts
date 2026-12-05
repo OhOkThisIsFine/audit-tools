@@ -1,4 +1,6 @@
 import { auditReviewBinding } from "./reviewSubmission.js";
+import { charterClarificationAdmission, contractReviewAdmission } from "./submitGateResult.js";
+import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import { parseReviewSubmissionEnvelope } from "../../shared/types/reviewIndependence.js";
 // sites-pinned: tests/audit-workflow-pins.test.mjs, tests/locked-json-publication.test.mjs
 import { outputJson } from "./cliHelpers.js";
@@ -193,9 +195,18 @@ export async function cmdRecoverSubmission(argv: string[]): Promise<void> {
         })();
 
   const reviewBinding = await auditReviewBinding(artifactsDir, lane);
-  const validate = (value: unknown): SubmissionIssue | null => {
+  const validate = async (value: unknown): Promise<SubmissionIssue | null> => {
+    if (lane === GATE_LANES.design_review_contract) {
+      const admitted = await contractReviewAdmission(artifactsDir, value);
+      if (admitted.written) return null;
+      return { code: "submission_contract_invalid", message: admitted.issues.map(issue => issue.message).join("; ") };
+    }
     const parsed = parseReviewSubmissionEnvelope(value, reviewBinding);
-    return parsed.ok ? validateDomain(parsed.result) : { code: "submission_contract_invalid", message: parsed.issue };
+    if (!parsed.ok) return { code: "submission_contract_invalid", message: parsed.issue };
+    const issue = validateDomain(parsed.result);
+    if (issue || lane !== GATE_LANES.charter_clarification) return issue;
+    const admitted = await charterClarificationAdmission(artifactsDir, parsed.result);
+    return admitted ? { code: "submission_contract_invalid", message: admitted.message } : null;
   };
 
   // The gate's OWN roots, not the repo root: a rescued submission must report
@@ -204,7 +215,7 @@ export async function cmdRecoverSubmission(argv: string[]): Promise<void> {
   // recorded one, and — with an artifacts dir outside the repo — made the
   // report a throw after the payload had already landed.
   const roots = laneSubmissionRoots(artifactsDir);
-  const outcome = await recoverSubmission(
+  const outcome = await withArtifactTreeHold(artifactsDir, undefined, () => recoverSubmission(
     {
       root: roots.root,
       artifactsDir,
@@ -215,7 +226,7 @@ export async function cmdRecoverSubmission(argv: string[]): Promise<void> {
       submissionDir: roots.submissionDir,
     },
     validate,
-  );
+  ));
 
   if (!outcome.ok) {
     const issue: SubmissionIssue = outcome.issue;

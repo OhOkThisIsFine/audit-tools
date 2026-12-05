@@ -47,6 +47,17 @@ test('the exact checked contradiction controls the hold and cannot be silently o
   }).findingHolds[0].disposition, 'unresolved');
 });
 
+test('an explicitly reopened inconclusive claim admits a distinct check, not a repeat', () => {
+  const previous = result('inconclusive', 'unresolved', []);
+  const fresh = { ...request, question: 'Which caller reaches the formatting branch?' };
+  const proposal = { ...resolve('unresolved', [previous.id], []), checks: [fresh] };
+  assert.throws(() => validate(proposal, { receipts: [previous] }), /already challenged/);
+  assert.doesNotThrow(() => validate(proposal, { receipts: [previous], reopenedClaims: [claim] }));
+  assert.throws(() => validate({ ...proposal, checks: [request] }, { receipts: [previous], reopenedClaims: [claim] }), /already issued/);
+  const latest = { ...result('established', 'reject'), id: synthesisCheckId(fresh), request: fresh };
+  assert.equal(validate(resolve('rejected', [latest.id]), { receipts: [previous, latest], reopenedClaims: [claim] }).findingHolds[0].disposition, 'rejected');
+});
+
 test('source-question polarity never decides the original claim', () => {
   assert.deepEqual(validate(resolve('confirmed'), { receipts: [result('established', 'retain')] }).findingHolds, []);
   assert.equal(validate(resolve('rejected'), { receipts: [result('refuted', 'reject')] }).findingHolds[0].disposition, 'rejected');

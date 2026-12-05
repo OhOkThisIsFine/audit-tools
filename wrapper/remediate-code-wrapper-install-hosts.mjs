@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/install-bootstrap-opencode-stability.test.ts
+// sites-pinned: tests/remediation-entrypoints-regression.test.mjs
 import { mkdir, mkdtemp, readFile, rm, unlink } from 'node:fs/promises';
 import { assertDirectoryExists, collectVerifyCheck, ensureFile, ensureHostBootstrap, getFlag, normalizeNewlines, renderPromptFile, requireFlagValue, splitFrontmatter, toRepoRelativePath } from './shared-install-hosts.mjs';
 import { tmpdir } from 'node:os';
@@ -222,6 +222,13 @@ export const INSTALL_HOST_DEFINITIONS = {
           summary: 'Antigravity .agent/skills/remediate-code/SKILL.md is present and valid.',
           path: assetPaths.antigravitySkillPath,
         };
+      });
+      await collect(checks, 'antigravity_command', async () => {
+        const { body } = splitFrontmatter(await readFile(promptAssetPath, 'utf8'));
+        if (!await hasCurrentGeminiCommand(assetPaths.geminiCommandPath, body)) {
+          throw new Error('Antigravity command is not current. Run "remediate-code install --host antigravity".');
+        }
+        return { summary: 'Antigravity command uses the current source prompt.', path: assetPaths.geminiCommandPath };
       });
       await collect(checks, 'antigravity_guide', async () => {
         const content = await readFile(assetPaths.antigravityPlanningGuidePath, 'utf8');
@@ -919,6 +926,13 @@ export async function verifyInstalledBootstrap(argv) {
   process.exitCode = issueCount > 0 ? 1 : 0;
 }
 
+/** @param {string} path @param {string} promptBody */
+async function hasCurrentGeminiCommand(path, promptBody) {
+  const command = await readTextIfExists(path);
+  return command !== null &&
+    normalizeNewlines(command) === normalizeNewlines(renderGeminiCommandToml(promptBody));
+}
+
 export async function detectBootstrapRefreshReason(root, host) {
   const installManifestPath = join(
     root,
@@ -1034,6 +1048,9 @@ export async function detectBootstrapRefreshReason(root, host) {
         const antigravitySkill = await readTextIfExists(expectedSkillPath);
         if (antigravitySkill !== null && normalizeNewlines(antigravitySkill) !== sourceSkill) {
           return 'stale_host_asset:antigravity:skill';
+        }
+        if (!await hasCurrentGeminiCommand(assetPaths.geminiCommandPath, sourcePromptBody)) {
+          return 'stale_host_asset:antigravity:command';
         }
         break;
       }

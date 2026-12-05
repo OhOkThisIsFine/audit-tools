@@ -1,5 +1,5 @@
 import { buildGraphPathIndex, type GraphPathIndex } from "./graphPathIndex.js";
-// sites-pinned: tests/audit/graph-python-imports.test.ts, tests/audit/python-logical-lines.test.ts, tests/audit/scanner-linear-boundaries.test.ts
+// sites-pinned: tests/functional-regressions.test.mjs, tests/self-audit-mechanical-regressions.test.mjs
 import { posix } from "node:path";
 import type { GraphEdge } from "audit-tools/shared";
 import { scanStringAware, compareCodeUnits } from "audit-tools/shared";
@@ -205,7 +205,7 @@ function commonDirectoryPrefixLength(left: string, right: string): number {
   while (
     count < leftParts.length &&
     count < rightParts.length &&
-    leftParts[count]!.toLowerCase() === rightParts[count]!.toLowerCase()
+    leftParts[count] === rightParts[count]
   ) {
     count += 1;
   }

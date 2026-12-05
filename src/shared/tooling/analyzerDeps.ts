@@ -101,7 +101,7 @@ function isInstalledPackage(packageDir: string): boolean {
   return existsSync(join(packageDir, "package.json"));
 }
 
-// sites-pinned: tests/shared/analyzerDeps.test.ts
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 function findInCache(
   name: string,
   version: string | undefined,
@@ -228,7 +228,7 @@ export async function installToCache(
       ["npm", "install", pkgAtVersion, "--no-audit", "--no-fund", "--save-exact"],
       installDir,
     );
-    if (result.status !== 0) {
+    if (result.error || result.signal || result.status !== 0) {
       log(
         "[analyzerDeps] npm install %s failed (exit %d): %s",
         pkgAtVersion,
@@ -237,7 +237,7 @@ export async function installToCache(
       );
       return {
         ok: false,
-        error: result.stderr.trim() || `npm install exited with ${result.status}`,
+        error: result.error?.message || (result.signal ? `npm install terminated by ${result.signal}` : result.stderr.trim() || `npm install exited with ${result.status}`),
       };
     }
     const packageDir = packageDirIn(installDir, name);

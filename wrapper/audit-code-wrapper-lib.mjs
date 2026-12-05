@@ -3,18 +3,7 @@ import { spawn } from 'node:child_process';
 import { join, posix, resolve, win32 } from 'node:path';
 import { ensureBuilt, shouldBuildDistForPaths, assertWorkspaceInstalled } from './audit-code-wrapper-build.mjs';
 import { fileExists } from './audit-code-wrapper-io.mjs';
-import {
-  installBootstrap,
-  verifyInstalledBootstrap,
-  ensureBootstrap,
-  installHostPrompt,
-  _INSTALL_HOST_ORDER,
-  _INSTALL_HOST_DEFINITIONS,
-  _getInstallHostKeys,
-  _getInstallProfile,
-  _renderGeminiCommandToml,
-} from './audit-code-wrapper-install-hosts.mjs';
-// sites-pinned: tests/shared/installer-verb-help.test.ts
+// sites-pinned: tests/audit-wrapper-exit.test.mjs
 import {
   wantsInstallerVerbHelp,
   installerVerbHelp,
@@ -24,9 +13,8 @@ import { resolveWrapperRoot } from './repo-root.mjs';
 import { windowsStdioCwd } from './stdio-cwd.mjs';
 
 export { shouldBuildDistForPaths, assertWorkspaceInstalled };
-export { _INSTALL_HOST_ORDER, _INSTALL_HOST_DEFINITIONS, _getInstallHostKeys, _getInstallProfile, _renderGeminiCommandToml };
 
-// sites-pinned: tests/audit/cleanup.test.ts
+// sites-pinned: tests/audit-wrapper-exit.test.mjs
 const repoRoot = join(import.meta.dirname, '..');
 const distEntry = join(repoRoot, 'dist', 'audit', 'index.js');
 const packageJsonPath = join(repoRoot, 'package.json');
@@ -63,6 +51,7 @@ function flagOccurrences(argv, name) {
   const prefix = `${name}=`;
   const occurrences = [];
   for (let index = 0; index < argv.length; index += 1) {
+    if (argv[index] === "--") break;
     if (argv[index].startsWith(prefix)) {
       occurrences.push({ index, span: 1, inline: true });
     } else if (argv[index] === name) {
@@ -75,7 +64,7 @@ function flagOccurrences(argv, name) {
   return occurrences;
 }
 
-// sites-pinned: tests/shared/installer-verb-help.test.ts
+// sites-pinned: tests/audit-wrapper-exit.test.mjs, tests/audit-argv-contract.test.mjs
 function getFlag(argv, name) {
   let value;
   for (const entry of flagOccurrences(argv, name)) {
@@ -106,7 +95,8 @@ function setFlag(argv, name, value) {
   }
 
   if (!kept) {
-    argv.push(name, value);
+    const separator = argv.indexOf('--');
+    argv.splice(separator === -1 ? argv.length : separator, 0, name, value);
     return;
   }
 
@@ -289,7 +279,7 @@ async function printPromptPath() {
   console.log(resolve(promptAssetPath));
 }
 
-// sites-pinned: tests/audit/cleanup.test.ts
+// sites-pinned: tests/audit-wrapper-exit.test.mjs, tests/audit-argv-contract.test.mjs
 async function runDistCommand(commandName, argv) {
   const commandArgs = [...argv];
   // An absent --root is DISCOVERED (nearest ancestor owning .audit-tools/.git),
@@ -355,23 +345,17 @@ export async function runAuditCodeWrapper({
     return;
   }
 
-  if (argv[0] === 'ensure') {
-    await ensureBootstrap(argv.slice(1));
-    return;
-  }
-
-  if (argv[0] === 'install') {
-    await installBootstrap(argv.slice(1));
-    return;
-  }
-
-  if (argv[0] === 'install-host') {
-    await installHostPrompt(argv.slice(1));
-    return;
-  }
-
-  if (argv[0] === 'verify-install') {
-    await verifyInstalledBootstrap(argv.slice(1));
+  const installerVerb = argv[0];
+  if (installerVerb === 'ensure' || installerVerb === 'install' ||
+      installerVerb === 'install-host' || installerVerb === 'verify-install') {
+    // Install renderers depend on the built shared library. Load them only
+    // after cold-build recovery; informational commands need neither.
+    await ensureBuilt();
+    const installer = await import('./audit-code-wrapper-install-hosts.mjs');
+    if (installerVerb === 'ensure') await installer.ensureBootstrap(argv.slice(1));
+    else if (installerVerb === 'install') await installer.installBootstrap(argv.slice(1));
+    else if (installerVerb === 'install-host') await installer.installHostPrompt(argv.slice(1));
+    else await installer.verifyInstalledBootstrap(argv.slice(1));
     return;
   }
 

@@ -59,6 +59,8 @@ export const RemediationPlanSchema = ExecutableChangePlanSchema.extend({
 export type RemediationPlan = z.infer<typeof RemediationPlanSchema>;
 
 export const SourceVerificationSchema = z.object({
+  /** A stale audit citation is not a behavior-level verdict. */
+  behavior_recheck_reason: z.string().min(1).optional(),
   disposition_override: z.enum(PER_FINDING_DISPOSITIONS).optional(),
   evidence: EvidenceSchema.optional(),
   recorded_by_module: z.string().min(1).optional(),
@@ -343,12 +345,7 @@ export interface RemediationItemState {
    * {@link host_landed_files}; this is the per-item attribution that union
    * cannot express.
    *
-   * ITS READER IS `hasLandedCommitFor` (`steps/dispatch/hostHandoff.ts`), which
-   * asks whether ANY finding of a work item carries one. The ingest uses that
-   * answer to tell PARTIAL PROGRESS from unfinished work: a refusal that is
-   * "nothing is at the bound path" splits on it, so an item whose edits landed
-   * but whose result file is missing is reported to the host rather than
-   * disappearing as a bare missing-result line.
+   * This attribution belongs only to the accepted result, not a future retry.
    */
   host_landed_commit?: string;
   /** Repo-relative, path-sorted files the landed commit changed (see above). */

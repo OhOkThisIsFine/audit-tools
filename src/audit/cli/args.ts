@@ -54,21 +54,6 @@ export { artifactNameForId, isCanonicalResultFilename };
 export const quoteCommandArg = quotePromptCommandArg;
 export const toPosixCommandToken = toPromptPathToken;
 
-export function normalizePositiveInteger(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 1) {
-    return undefined;
-  }
-  return Math.floor(value);
-}
-
-export function parsePositiveIntegerFlag(
-  argv: string[],
-  name: string,
-): number | undefined {
-  const raw = getFlag(argv, name);
-  return raw === undefined ? undefined : normalizePositiveInteger(Number(raw));
-}
-
 /**
  * The repository root every audit-code command acts on.
  *
@@ -113,10 +98,16 @@ export function warnIfNotGitRepo(root: string): void {
 }
 
 export function getTimeoutMs(argv: string[]): number {
-  return (
-    parsePositiveIntegerFlag(argv, "--timeout") ??
-    DIRECT_CLI_DEFAULTS.timeoutMs
-  );
+  if (!hasFlag(argv, "--timeout")) return DIRECT_CLI_DEFAULTS.timeoutMs;
+  const raw = getFlag(argv, "--timeout");
+  const timeout = Number(raw);
+  // Node's timers cannot honor larger delays; reject instead of timing out
+  // after 1ms or silently substituting the default.
+  if (raw === undefined || !/^[0-9]+$/.test(raw) ||
+      !Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2_147_483_647) {
+    throw new Error("--timeout must be a positive integer in milliseconds (1–2147483647).");
+  }
+  return timeout;
 }
 
 export async function countLines(path: string): Promise<number> {

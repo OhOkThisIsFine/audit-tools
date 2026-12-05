@@ -34,14 +34,15 @@ test("audit-code distinguishes a signaled child from an ordinary nonzero exit", 
       if (mode === "terminate") process.kill(process.pid, "SIGTERM");
       else if (mode === "fail") process.exitCode = 7;
       else if (mode === "succeed") process.stdout.write('{"ok":true}');
+      else if (mode === "status") process.stdout.write(JSON.stringify(process.argv.slice(3)));
       else throw new Error("unexpected fixture command");
     `),
   ]);
 
   const env = { ...process.env };
   delete env.AUDIT_CODE_INVOCATION;
-  const run = (mode, preload = []) => {
-    const result = spawnSync(process.execPath, [...preload, join(root, "audit-code.mjs"), mode], {
+  const run = (mode, preload = [], args = []) => {
+    const result = spawnSync(process.execPath, [...preload, join(root, "audit-code.mjs"), mode, ...args], {
       cwd: root, encoding: "utf8", env, timeout: 10000, windowsHide: true,
     });
     assert.ifError(result.error);
@@ -53,6 +54,19 @@ test("audit-code distinguishes a signaled child from an ordinary nonzero exit", 
   assert.equal(success.status, 0);
   assert.equal(success.stdout, '{"ok":true}');
   assert.equal(success.stderr, "");
+
+  const help = run("install", [], ["--help"]);
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /Usage: node audit-code\.mjs install/i);
+  const missing = run("status", [], ["--root", "--"]);
+  assert.equal(missing.status, 1, missing.stderr);
+  assert.match(missing.stderr, /--root requires a value/);
+
+  const trailing = run("status", [], ["--"]);
+  assert.equal(trailing.status, 0, trailing.stderr);
+  assert.deepEqual(JSON.parse(trailing.stdout), ["--root", root, "--artifacts-dir", join(root, ".audit-tools", "audit"), "--"]);
+  const positional = run("status", [], ["--", "--root", "not-an-option"]);
+  assert.deepEqual(JSON.parse(positional.stdout), ["--root", root, "--artifacts-dir", join(root, ".audit-tools", "audit"), "--", "--root", "not-an-option"]);
 
   const failure = run("fail");
   assert.equal(failure.status, 1);

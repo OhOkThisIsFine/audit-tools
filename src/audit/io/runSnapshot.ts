@@ -900,16 +900,24 @@ export async function resolveRunSince(root: string, artifactsDir: string, since:
     timeout: TRACKED_CHILD_DEADLINE_MS,
   });
   const sha = result.status === 0 ? result.stdout.trim() : "";
-  if (sha.length === 0) return since;
-  if (record !== undefined) {
-    await writeJsonFile(runSnapshotPath(artifactsDir), { ...record, since: { ...record.since, [since]: sha } });
+  const resolved = sha || since;
+  const prior = Object.values(record?.since ?? {});
+  if (prior.length && !prior.includes(resolved)) {
+    throw new Error("This audit is bound to a different delta base; resume the bound scope or start a new audit.");
   }
-  return sha;
+  if (record !== undefined) {
+    await writeJsonFile(runSnapshotPath(artifactsDir), { ...record, since: { ...record.since, [since]: resolved } });
+  }
+  return resolved;
 }
 
 /** The `--since` resolution this run recorded, without resolving anything (no lock). */
-export async function lookupRunSince(artifactsDir: string, since: string): Promise<string> {
-  return (await readRunSnapshot(artifactsDir))?.since[since] ?? since;
+export async function lookupRunSince(artifactsDir: string, since?: string): Promise<string | undefined> {
+  const saved = (await readRunSnapshot(artifactsDir))?.since ?? {};
+  if (since !== undefined) return saved[since] ?? since;
+  const candidates = [...new Set(Object.values(saved))];
+  if (candidates.length > 1) throw new Error("Audit snapshot has multiple delta bases; resume with the original --since value.");
+  return candidates[0];
 }
 
 /**

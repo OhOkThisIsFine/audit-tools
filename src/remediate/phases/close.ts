@@ -1,4 +1,5 @@
 import { readGitPathList } from "audit-tools/shared";
+import { workingTreeTree } from "../../shared/git.js";
 import { admitRemediationDirtyBaseline } from "../state/dirtyBaseline.js";
 import { assertApprovedRuntimePlan, RemediationPlanAuthorityError } from "../contractPipeline/runtimePlanAuthority.js";
 import { executionPlanContextIssues } from "../contractPipeline/executionPlan.js";
@@ -6,14 +7,15 @@ import { contentSha256 } from "../../shared/submission/hostHandoffCore.js";
 import { AcceptedConformanceReviewSchema, ContractReviewOutcomeSchema, type ContractReviewOutcome } from "../../shared/types/reviewIndependence.js";
 import { archiveConformanceSubjects, assertSuccessfulConformance } from "./triageConformance.js";
 import { readContractReviewOutcomes } from "./closeReviewProvenance.js";
-// sites-pinned: tests/remediate/landing-gates-close.test.ts, tests/remediate/phase-close.test.ts, tests/remediate/close-committed-ownership.test.ts, tests/remediate/host-handoff-corroboration-obligations.test.ts
+// sites-pinned: tests/plan-authority.test.mjs, tests/remediation-closure-identity.test.mjs
 //   The landing-gate close leg (run once per declared gate, folded into
 //   `fullyGreen`, rendered in the report) is pinned by the landing-gates suite;
 //   the existing close behaviour around it is pinned by phase-close.
 import { StateStore, type RemediationState } from "../state/store.js";
 import { presentReportStep } from "../steps/frictionCloseout.js";
 import { FRICTION_CAPTURE_DIRNAME } from "../../shared/io/frictionCapture.js";
-import { cp, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm, rmdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { OrchestratorOptions } from "../types/options.js";
 import { basename, extname, isAbsolute, join, relative } from "node:path";
 import { readFileSync, existsSync } from "node:fs";
@@ -309,41 +311,17 @@ function reportHeadEvidence(
   outcome: HeadEvidenceOutcome,
   runLogger: RunLogger | undefined,
 ): void {
-  if (!outcome.ran) {
-    if (outcome.withheld.length > 0) {
-      console.warn(
-        `Read-at-HEAD evidence leg did not run: ${
-          outcome.head === null ? "no resolvable HEAD" : "no candidate items"
-        }.`,
-      );
-    }
-    return;
-  }
-  const determined = Object.values(outcome.recorded);
-  for (const record of determined) {
-    if (!record.determined) continue;
-    console.log(
-      `[head-evidence] ${record.finding_id}: ${record.disposition} (${record.evidence.file}:${record.evidence.line || "?"})`,
-    );
-  }
+  if (!outcome.ran) return;
   for (const record of outcome.withheld) {
-    console.warn(
-      `[head-evidence] ${record.finding_id}: no determination recorded — ${
-        record.determined ? "" : record.reason
-      }`,
-    );
+    console.warn(`[head-evidence] ${record.finding_id}: ${record.reason}`);
   }
-  if (determined.length > 0 || outcome.withheld.length > 0) {
-    runLogger?.event({
-      phase: "close",
-      kind: "state",
-      obligation: "closing",
-      note:
-        `Read-at-HEAD evidence leg: recorded ${determined.length} terminal disposition(s) ` +
-        `against audit-read commit ${outcome.base ?? "(none recorded)"} and HEAD ${outcome.head}` +
-        `${outcome.withheld.length > 0 ? `, withheld ${outcome.withheld.length}` : ""}.`,
-    });
-  }
+  runLogger?.event({
+    phase: "close",
+    kind: "state",
+    obligation: "closing",
+    note: `Read-at-HEAD checked ${outcome.withheld.length} citation(s) against audit commit ` +
+      `${outcome.base ?? "(none recorded)"} and HEAD ${outcome.head}. No behavioral verdict was inferred.`,
+  });
 }
 
 /**
@@ -443,6 +421,13 @@ export function buildRemediationOutcomesReport(
     const verified = recorded?.review_revision_sha256 === state.plan?.review_revision_sha256 &&
       recorded?.source_sha256 === contentSha256(finding) ? recorded : undefined;
     const allVerified = linked.length > 0 && linked.every(item => item && isVerifiedCompleteStatus(item.status));
+    // A no-change assertion alone does not settle a relocated defect. A
+    // current independent review of the actual verification (whose receipt
+    // runClosePhase checked) can close the linked execution unit as usual.
+    const behaviorRecheck = verified?.behavior_recheck_reason &&
+      !(allVerified && state.conformance_review?.enabled &&
+        linked.every(item => item?.conformance_review?.review.mode === "independent"))
+      ? verified.behavior_recheck_reason : undefined;
     const starts = linked.flatMap(item => item?.started_at ? [item.started_at] : []).sort();
     const ends = linked.flatMap(item => item?.completed_at ? [item.completed_at] : []).sort();
     const hasBlocked = linked.some(item => !item || isUnsuccessfulEndStatus(item.status));
@@ -475,7 +460,10 @@ export function buildRemediationOutcomesReport(
     let evidence: Evidence | undefined;
     let recordedByModule: string | undefined;
     let evidenceRefusalReason: string | undefined;
-    if (sourceDeferred && !ownerDisposition) {
+    if (behaviorRecheck && !ownerDisposition && !sourceDeferred) {
+      outcome = "blocked";
+      evidenceRefusalReason = behaviorRecheck;
+    } else if (sourceDeferred && !ownerDisposition) {
       outcome = "deferred";
     } else if (sourcePending) {
       outcome = "pending";
@@ -1219,6 +1207,7 @@ export async function executeClosingAction(
   options: ClosingOptions,
   recordCommand?: (receipts: ClosingCommandResult[], inFlight: string[] | null, terminal?: ClosingResult) => Promise<void>,
   prepare?: LocalPreparation,
+  verifiedTagTarget?: string,
 ): Promise<ClosingResult> {
   admitRemediationDirtyBaseline(state);
   const action = state.closing_plan!.action;
@@ -1304,11 +1293,12 @@ export async function executeClosingAction(
       (present.length === 0 || (await run("git", [...literal, "add", "--", ...present]))) &&
       (absent.length === 0 ||
         (await run("git", [...literal, "rm", "--cached", "--ignore-unmatch", "-q", "--", ...absent])));
-    if (staged) await commitClosingFiles(options.root, files, commitMessage, run, commands, action === "commit", !!prepare);
+    if (staged) await commitClosingFiles(options.root, files, commitMessage, run, commands, action === "commit" || !!prepare, !!prepare);
   } else if (action === "publish") {
     await run("npm", ["publish"], true);
   } else if (action === "tag") {
-    await run("git", ["tag", AUTO_REMEDIATION_TAG], true);
+    if (!verifiedTagTarget) throw new Error("No verified commit is available for the closing tag.");
+    await run("git", ["tag", AUTO_REMEDIATION_TAG, verifiedTagTarget], true);
   } else if (action === "custom") {
     const custom = state.closing_plan!.custom_command;
     if (custom?.length) {
@@ -1998,7 +1988,7 @@ async function cleanupArchivedCloseScratch(
   runLogger: RunLogger | undefined,
   landingGates: LandingGateVerifyOutcome,
   sourceOutcomes: RemediationOutcomesReport,
-): Promise<void> {
+): Promise<boolean> {
   // Only clean archived scratch on a fully-green close. When any test or
   // closing action failed, preserve the original evidence for diagnosis.
   //
@@ -2041,12 +2031,12 @@ async function cleanupArchivedCloseScratch(
       artifact: options.artifactsDir,
       note: `Artifacts directory preserved for diagnosis (combinedTest.passed=${combinedTest.passed}, e2e.passed=${e2eResult.passed}, landingGates.passed=${landingGates.passed}, closing=${closingResult.status}, closingAction=${closingResult.action}, anyBlocked=${anyBlocked}, unresolvedSources=${unresolvedSources}, unresolvedRequest=${Boolean(unresolvedRequest)}, unresolvedUnits=${unresolvedUnits}, recoveryReadError=${sourceOutcomes.recovery.read_error ?? "none"})`,
     });
-    return;
+    return true;
   }
 
   // Do not remove records if either archive fails, including a failed
   // per-file friction copy (best effort in the shared helper).
-  const archiveFailed = (operation: string, error: unknown): void => {
+  const archiveFailed = (operation: string, error: unknown): false => {
     const reason = errorMessage(error);
     console.warn(`Close-out archive/cleanup could not finish; remaining artifacts are kept: ${reason}`);
     runLogger?.event({
@@ -2056,6 +2046,7 @@ async function cleanupArchivedCloseScratch(
       artifact: options.artifactsDir,
       note: `${operation} failed - artifacts preserved: ${reason}`,
     });
+    return false;
   };
   await options.assertOwnership?.();
   let archived: string[];
@@ -2109,6 +2100,7 @@ async function cleanupArchivedCloseScratch(
       return archiveFailed("archived friction scratch cleanup", error);
     }
   }
+  return true;
 }
 
 /**
@@ -2122,6 +2114,7 @@ export function buildVerificationReport(
   combinedTest: CombinedTestResult,
   createdAt = new Date().toISOString(),
   e2eResult?: E2eTestResult,
+  testSubject?: CloseTestSubject,
 ): VerificationReport {
   const units = (state.plan?.units ?? []).map(unit => {
     const item = state.items?.[unit.id];
@@ -2167,12 +2160,13 @@ export function buildVerificationReport(
     contract_version: CONTRACT_PIPELINE_VERIFICATION_REPORT_VERSION,
     ...(state.plan?.goal_id ? {goal_id:state.plan.goal_id} : {}),
     findings, units,
+    ...(testSubject ? { test_subject: testSubject } : {}),
     overall_status: overallPassed ? "passed" : "failed",
     created_at: createdAt,
   };
 }
 
-// sites-pinned: tests/remediate/close-plan-authority.test.ts
+// sites-pinned: tests/plan-authority.test.mjs
 /** Closing observes reviewed context, allowing only changes explained by accepted landed work. */
 async function assertClosingPlanAuthority(state: RemediationState, options: OrchestratorOptions): Promise<void> {
   const approved = await assertApprovedRuntimePlan(options.artifactsDir, state);
@@ -2193,6 +2187,20 @@ export async function runClosePhase(
     return new StateStore(options.artifactsDir).withActiveOperator(async assertOwnership =>
       runClosePhase(state, { ...options, assertOwnership }, runLogger));
   }
+  const cleanup: Array<() => Promise<void>> = [];
+  try {
+    return await closeWithTestSubject(state, { ...options, assertOwnership: options.assertOwnership }, cleanup, runLogger);
+  } finally {
+    for (const release of cleanup.reverse()) await release();
+  }
+}
+
+async function closeWithTestSubject(
+  state: RemediationState,
+  options: ClosingOptions & { assertOwnership: () => Promise<void> },
+  cleanup: Array<() => Promise<void>>,
+  runLogger?: RunLogger,
+): Promise<RemediationState> {
   const resumed = await retryIncompleteCloseReport(state, options, runLogger);
   if (resumed) return resumed;
   if (state.status === "complete") return state;
@@ -2206,7 +2214,7 @@ export async function runClosePhase(
   }
 
   // Check before preview, verification, state mutation, action execution or promotion.
-  // sites-pinned: tests/remediate/host-handoff-corroboration-obligations.test.ts
+  // sites-pinned: tests/plan-authority.test.mjs
   await assertSuccessfulConformance(options.root, options.artifactsDir, state);
   await assertClosingPlanAuthority(state, options);
 
@@ -2271,17 +2279,90 @@ export async function runClosePhase(
 
   // 2. Acceptance begins only after preview/host pauses. The floor owns its
   // failure: stop before the combined-suite triage branch can re-block items.
+  const tagCandidate = action === "tag" ? await readGitObjectId(options.root, "HEAD") : undefined;
+  const matchesTagCandidate = async () => {
+    if (!tagCandidate || await readGitObjectId(options.root, "HEAD") !== tagCandidate) return false;
+    const [tracked, staged, untracked] = await Promise.all([
+      readGitPathList(options.root, ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", tagCandidate]),
+      readGitPathList(options.root, ["diff", "--cached", "--no-ext-diff", "--no-renames", "--name-only", "-z", tagCandidate]),
+      readGitPathList(options.root, ["ls-files", "--others", "--exclude-standard", "-z"]),
+    ]);
+    return tracked.ok && !tracked.paths.length && staged.ok && !staged.paths.length &&
+      untracked.ok && untracked.paths.every(path => path.startsWith(".audit-tools/")) &&
+      await readGitObjectId(options.root, "HEAD") === tagCandidate;
+  };
+  if (action === "tag" && !await matchesTagCandidate()) {
+    throw new RemediationPlanAuthorityError("A tag requires a committed candidate and no uncommitted source changes. Reverify the intended commit before tagging.");
+  }
+  // Capture the tested subject once. Plan/read-set authority alone does not
+  // identify the working tree seen by a whole-repository suite.
+  const liveSubject = await readCloseTestSubject(options.root);
+  const changedTestSubject = () => new RemediationPlanAuthorityError(action === "tag"
+    ? "Tag withheld: the verified commit changed during close verification."
+    : "Close withheld: the verification subject changed or could not be identified. Reverify the current candidate before closing.");
+  if (!liveSubject) throw changedTestSubject();
+  if (prepared && (liveSubject.head !== prepared.candidate ||
+      liveSubject.tree !== await readCloseCommitTree(options.root, prepared.candidate))) {
+    throw new RemediationPlanAuthorityError("Prepared delivery withheld: tests must run on the exact approved commit, not a different working tree.");
+  }
+  const createsCommit = action === "commit" || isDeliveryAction(action) && !prepared;
+  const commitScope = createsCommit ? (await collectStagingFiles(
+    options.root, resolveEditSurfaceManifest(state), toolDeliverablePaths(options),
+  )).files : undefined;
+  const requireCommitTree = async (files: string[]) => {
+    if (await workingTreeTree(options.root, { onlyPaths: files }) !== tested.tree) {
+      throw new RemediationPlanAuthorityError("Close withheld: the approved commit excludes content present during verification. Verify that commit's exact content before closing.");
+    }
+  };
+  const projectedTree = commitScope
+    ? await workingTreeTree(options.root, { onlyPaths: commitScope }) : liveSubject.tree;
+  if (!projectedTree) throw changedTestSubject();
+  // A matching Git digest is not a clean checkout: ignored local inputs are
+  // invisible to both digests. Only a report-only close may test the live tree.
+  const projection = action === "none" ? undefined
+    : await createCloseTestProjection(options.root, liveSubject.head, projectedTree, cleanup);
+  const testOptions = projection ? { ...options, root: projection.root } : options;
+  const tested = projection?.subject ?? liveSubject;
+  const requireLiveSubject = async () => {
+    const after = await readCloseTestSubject(options.root);
+    if (!after || liveSubject.head !== after.head || liveSubject.tree !== after.tree) throw changedTestSubject();
+  };
+  const requireVerificationSubject = async () => {
+    if (!projection) return requireLiveSubject();
+    // The projection was inspected once against the complete pinned tree.
+    // Subsequent checks only need its HEAD and changes to any tracked file
+    // or unignored non-scratch path. Do not rebuild three Git indices at
+    // every local verification boundary.
+    const status = await readGitPathList(projection.root, [
+      "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=none",
+    ]);
+    if (!status.ok || !status.paths.every(row => row.startsWith("?? .audit-tools/")) ||
+        await readGitObjectId(projection.root, "HEAD") !== tested.head) throw changedTestSubject();
+  };
+  const requireTestSubject = async () => {
+    await requireVerificationSubject();
+    if (projection) await requireLiveSubject();
+  };
+  const runBoundCombined = async () => {
+    await requireVerificationSubject();
+    const result = await runCombinedTestSuite(state, testOptions);
+    await requireVerificationSubject();
+    return result;
+  };
+  if (projection) await provisionCloseTestDependencies(projection.root);
+  await requireVerificationSubject();
   const acceptance = await runCloseAcceptance({
-    state, options, runLogger, assertOwnership: options.assertOwnership,
-    runCombined: () => runCombinedTestSuite(state, options),
+    state, options: testOptions, runLogger, assertOwnership: options.assertOwnership,
+    runCombined: runBoundCombined, assertTestSubject: requireVerificationSubject,
   });
+  await requireTestSubject();
   if (acceptance.gate && !acceptance.gate.passed) {
     console.warn("Blocking final acceptance failed; the closing action was withheld.");
     await options.assertOwnership();
     await options.onFinalGateRed?.(acceptance.gate);
     return state;
   }
-  const combinedTest = acceptance.combinedTest ?? await runCombinedTestSuite(state, options);
+  const combinedTest = acceptance.combinedTest ?? await runBoundCombined();
   if (!combinedTest.passed) {
     if (blockResolvedItemsOnCombinedFailure(state, combinedTest.output)) {
       console.log("Full test suite failed. Transitioning back to triage.");
@@ -2306,7 +2387,7 @@ export async function runClosePhase(
   const analyzerVerify = await verifyAnalyzerLeads({
     assertOwnership: options.assertOwnership,
     state,
-    root: options.root,
+    root: testOptions.root,
     ...(options.analyzerLeadVerifyOverrides
       ? { overrides: options.analyzerLeadVerifyOverrides }
       : {}),
@@ -2361,10 +2442,6 @@ export async function runClosePhase(
   // 2c. CDC-25/CDC-26 — the read-at-HEAD evidence leg: the PRODUCER for the two
   // evidence-bearing terminal dispositions (`verified_already_fixed` /
   // `refuted`), which were otherwise reachable only through a hand-transcribed
-  // document no code reads. For each item the host resolved `resolved_no_change`
-  // it re-reads the finding's own cited anchor at the AUDIT's commit and at HEAD
-  // and records the file/line/mechanism triple plus its module stamp, so the
-  // writer can emit a real disposition rather than a generic one.
   //
   // THE AUDIT'S COMMIT is `state.plan.audit_read` — the findings contract's
   // `audit_read`, stamped by the tool at plan application. It is read from
@@ -2390,7 +2467,9 @@ export async function runClosePhase(
   // on, never unconditionally (a failure with zero verified-complete items has
   // nothing to re-block, so an unconditional triage transition would enter a
   // state with no newly-blocked item to drive it forward).
-  const e2eResult = await runE2eTests(state, options);
+  await requireVerificationSubject();
+  const e2eResult = await runE2eTests(state, testOptions);
+  await requireVerificationSubject();
   if (!e2eResult.passed) {
     if (blockResolvedItemsOnCombinedFailure(state, e2eResult.output, "End-to-end tests")) {
       console.log("End-to-end tests failed. Transitioning back to triage.");
@@ -2422,7 +2501,7 @@ export async function runClosePhase(
   // red `combinedTest` gets when it has no items to re-block.
   const landingGates = await verifyLandingGates({
     assertOwnership: options.assertOwnership,
-    root: options.root,
+    root: testOptions.root,
     timeoutMs: CLOSING_CHILD_DEADLINE_MS,
     ...(!analyzerVerify.ran && !options.analyzerLeadVerifyOverrides && !options.headEvidenceOverrides &&
       !state.plan.e2e_command && acceptance.recheckNativeGuard
@@ -2449,6 +2528,10 @@ export async function runClosePhase(
     }
   }
 
+  // A report-only close can disclose a red suite, but never use it to authorize
+  // a closing command, even when no implementation item could be put in triage.
+  const suitesPassed = combinedTest.passed && e2eResult.passed;
+
   // Verification may await arbitrary repository commands. Revalidate the same
   // current authority immediately before the consequential closing boundary.
   // Once the authorized action runs, its real outcome is persisted and reported;
@@ -2459,10 +2542,16 @@ export async function runClosePhase(
   // 4. Record intent before each spawn and the returned receipt before the
   // next spawn. Replacing this record with the final report receipt is the
   // only successful exit; process interruption cannot implicitly replay it.
-  console.log(`Executing closing action: ${state.closing_plan.action}`);
-  const tagTarget = state.closing_plan.action === "tag"
-    ? await readNewTagTarget(options.root)
-    : undefined;
+  await requireTestSubject();
+  const tagAbsent = action === "tag" && (await runTrackedCommand(
+    options.root, "git", ["show-ref", "--verify", "--quiet", AUTO_REMEDIATION_TAG_REF],
+  )).exit_code === 1;
+  const tagTarget = tagAbsent && suitesPassed &&
+      (combinedTest.ran || e2eResult.ran || acceptance.gate?.results.some(test => test.passed && test.ran !== false)) &&
+      await matchesTagCandidate() ? tagCandidate : undefined;
+  if (action === "tag" && suitesPassed && !tagTarget) {
+    throw new RemediationPlanAuthorityError("Tag withheld: the verified commit changed, no verification ran, or the tag already exists. Reverify the intended candidate before tagging.");
+  }
   const intent = {
     root: options.root,
     plan_id: state.plan.plan_id,
@@ -2471,24 +2560,42 @@ export async function runClosePhase(
     action: state.closing_plan.action,
   };
   let context: CloseReportContext | undefined;
+  let mismatchedCommit: ClosingResult | undefined;
   const recordOutcome = async (closingResult: ClosingResult) => {
     const reportContext: CloseReportContext = {
-      combinedTest, e2eResult, landingGates, contractReviews, endedAt: new Date().toISOString(),
+      combinedTest, e2eResult, landingGates, contractReviews, testSubject: tested, endedAt: new Date().toISOString(),
     };
     await options.assertOwnership!();
     await writePendingCloseReport(resultPath, closingResult, state, reportContext);
     return reportContext;
   };
   let preparation: LocalPreparation | undefined;
+  let preparedCandidate: string | undefined;
   let delivery: ClosingDeliveryTarget | undefined;
   const record = async (receipts: ClosingCommandResult[], inFlight: string[] | null, terminal?: ClosingResult) => {
+    if (inFlight !== null && !receipts.some(receipt => receipt.command[0] === "git" &&
+        (receipt.command.includes("push") || receipt.command.includes("commit")))) await requireTestSubject();
+    if (inFlight?.[0] === "git" && inFlight.includes("commit") && commitScope?.length) await requireCommitTree(commitScope);
     if (terminal && (!isDeliveryAction(action) || delivery)) {
-      context = await recordOutcome(terminal);
+      if (action === "commit" && terminal.status === "success" && receipts.some(receipt => receipt.command[0] === "git" && receipt.command.includes("commit"))) {
+        const actual = await readGitObjectId(options.root, "HEAD");
+        if (!actual || await readCloseCommitTree(options.root, actual) !== tested.tree) {
+          mismatchedCommit = { ...terminal, status: "failed",
+            nondelivery_reason: "The local commit was created, but its tree does not match the tested subject. Reverify before delivery." };
+        }
+      }
+      context = await recordOutcome(mismatchedCommit ?? terminal);
     } else {
+      if (preparation && terminal?.status === "success" && !delivery) {
+        // Seal the committed object with the successful command receipt. A
+        // subsequent HEAD must not stand in for the object that was prepared.
+        preparedCandidate = await readGitObjectId(options.root, "HEAD", closingRunner(options));
+      }
       const inProgress = { ...intent, receipts, in_flight: inFlight,
-        verified_state: state, report_inputs: { combinedTest, e2eResult, landingGates, contractReviews },
+        verified_state: state, report_inputs: { combinedTest, e2eResult, landingGates, contractReviews, testSubject: tested },
         ...(tagTarget ? { tag_target: tagTarget } : {}),
         ...(preparation ? { preparation } : {}),
+        ...(preparedCandidate ? { prepared_candidate: preparedCandidate } : {}),
         ...(delivery ? { delivery } : {}),
       };
       const receiptSha256 = contentSha256(inProgress);
@@ -2502,8 +2609,14 @@ export async function runClosePhase(
     }
   };
   let closingResult: ClosingResult;
-  if (!isDeliveryAction(action)) {
-    closingResult = await executeClosingAction(state, options, record);
+  if (suitesPassed && action !== "none") console.log(`Executing closing action: ${action}`);
+  if (action !== "none" && !suitesPassed) {
+    closingResult = { contract_version: "remediate-code-closing-result/v1alpha1", action,
+      status: "failed", commands: [], nondelivery_reason: "Closing action withheld: a required combined or end-to-end suite did not pass." };
+
+  } else if (!isDeliveryAction(action)) {
+    const actionOptions = action === "publish" || action === "custom" ? testOptions : options;
+    closingResult = await executeClosingAction(state, actionOptions, record, undefined, tagTarget);
   } else if (prepared) {
     // The floor and advisory checks may have executed arbitrary local commands.
     // Re-derive the exact approval and live parent, then recheck raw ancestry
@@ -2536,8 +2649,7 @@ export async function runClosePhase(
       const commit_message = state.closing_plan.closing_action_preview?.commit_message ?? generateCommitMessage(state);
       preparation = { parent, files, commit_message, ...(leftover.length ? { leftover_files: leftover } : {}) };
       const local = await executeClosingAction(state, options, record, preparation);
-      const candidate = local.status === "success"
-        ? await readGitObjectId(options.root, "HEAD", closingRunner(options)) : undefined;
+      const candidate = local.status === "success" ? preparedCandidate : undefined;
       const body = { ...intent, ...preparation, started_at: state.started_at,
         review_revision_sha256: state.plan.review_revision_sha256, action,
         candidate: candidate ?? "", receipts: local.commands };
@@ -2554,11 +2666,12 @@ export async function runClosePhase(
       }
     }
   }
+  closingResult = mismatchedCommit ?? closingResult;
   context ??= await recordOutcome(closingResult);
   return reportRecordedClose(state, options, closingResult, context, runLogger, false);
 }
 
-// sites-pinned: tests/remediate/phase-close.test.ts
+// sites-pinned: tests/plan-authority.test.mjs
 const CLOSING_RESULT_FILENAME = "remediation-closing-result.json";
 const CLOSING_RECONCILIATION_FILENAME = "closing_reconciliation.json";
 
@@ -2570,6 +2683,7 @@ interface ClosingReconciliation {
 }
 
 interface CloseReportContext {
+  testSubject?: CloseTestSubject;
   endedAt: string;
   combinedTest: CombinedTestResult;
   e2eResult: E2eTestResult;
@@ -2618,6 +2732,7 @@ interface ClosingIntent {
   sha256: string;
   tag_target?: string;
   preparation?: LocalPreparation;
+  prepared_candidate?: string;
   delivery?: ClosingDeliveryTarget;
   verified_state?: RemediationState;
   report_inputs?: Omit<CloseReportContext, "endedAt">;
@@ -2735,6 +2850,71 @@ async function closeCommand(options: ClosingOptions, argv: string[]): Promise<Cl
   return receipt;
 }
 
+type CloseTestSubject = { head: string; tree: string };
+
+async function readCloseTestSubject(root: string): Promise<CloseTestSubject | undefined> {
+  const head = await readGitObjectId(root, "HEAD");
+  const tree = head && await workingTreeTree(root, { retainTrackedScratch: true });
+  return head && tree && await readGitObjectId(root, "HEAD") === head ? { head, tree } : undefined;
+}
+
+/** Give required tests only those source bytes the authorized scoped commit can deliver. */
+async function createCloseTestProjection(
+  root: string, parent: string, tree: string, cleanup: Array<() => Promise<void>>,
+): Promise<{ root: string; subject: CloseTestSubject }> {
+  const lease = await mkdtemp(join(tmpdir(), "audit-close-projection-"));
+  const checkout = join(lease, "tree");
+  let created = false;
+  cleanup.push(async () => {
+    try {
+      if (created && (await runTrackedCommand(root, "git", ["worktree", "remove", "--force", checkout])).exit_code !== 0) {
+        console.warn("Could not remove the isolated verification checkout:", checkout);
+        return;
+      }
+      await rmdir(lease);
+    } catch { console.warn("Could not remove the isolated verification directory:", lease); }
+  });
+  let head = parent;
+  if (await readCloseCommitTree(root, parent) !== tree) {
+    const commit = await runTrackedCommand(root, "git", ["-c", "user.name=Audit Tools verification",
+      "-c", "user.email=audit-tools-verification@invalid", "commit-tree", tree, "-p", parent, "-m", "Verify projected close tree"]);
+    if (commit.exit_code !== 0 || !commit.stdout || !SHA.test(commit.stdout)) {
+      throw new RemediationPlanAuthorityError("Close withheld: could not pin the projected commit for verification.");
+    }
+    head = commit.stdout;
+  }
+  const added = await runTrackedCommand(root, "git", ["-c", "core.hooksPath=" + join(lease, "no-hooks"),
+    "worktree", "add", "--detach", checkout, head]);
+  if (added.exit_code !== 0) {
+    throw new RemediationPlanAuthorityError("Close withheld: could not materialize the projected commit for verification.");
+  }
+  created = true;
+  const subject = await readCloseTestSubject(checkout);
+  if (!subject || subject.head !== head || subject.tree !== tree) {
+    throw new RemediationPlanAuthorityError("Close withheld: the isolated checkout did not match the projected commit.");
+  }
+  return { root: checkout, subject };
+}
+
+/** Do not copy a live installation, ignored source, or host environment files into the projection. */
+async function provisionCloseTestDependencies(root: string): Promise<void> {
+  const manifest = join(root, "package.json");
+  if (!existsSync(manifest) || !(existsSync(join(root, "package-lock.json")) ||
+      existsSync(join(root, "npm-shrinkwrap.json"))) || existsSync(join(root, "node_modules"))) return;
+  const data = JSON.parse(readFileSync(manifest, "utf8")) as Record<string, unknown>;
+  if (!["dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "workspaces"].some(field =>
+    data[field] && typeof data[field] === "object" && Object.keys(data[field]).length > 0)) return;
+  const result = await runTrackedCommand(root, "npm", ["ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"]);
+  if (!isSuccess(result)) {
+    throw new RemediationPlanAuthorityError("Close withheld: could not provision locked npm dependencies in the clean checkout. " +
+      "Make the locked dependencies available in the local npm cache and retry. " + (result.stderr ?? result.stdout ?? "").slice(-1500));
+  }
+}
+
+async function readCloseCommitTree(root: string, commit: string): Promise<string | undefined> {
+  const result = await runTrackedCommand(root, "git", ["--no-replace-objects", "rev-parse", "--verify", commit + "^{tree}"]);
+  return result.exit_code === 0 && result.stdout && SHA.test(result.stdout) ? result.stdout : undefined;
+}
 async function candidateMatches(options: ClosingOptions, prepared: LocalPreparation & { candidate: string }): Promise<boolean> {
   const { parent, candidate, files } = prepared;
   if (!SHA.test(candidate) || !SHA.test(parent) || parent === candidate ||
@@ -2890,10 +3070,6 @@ async function readGitObjectId(root: string, ref: string, run = runTrackedComman
     ? read.stdout : undefined;
 }
 
-async function readNewTagTarget(root: string): Promise<string | undefined> {
-  const tag = await runTrackedCommand(root, "git", ["show-ref", "--verify", "--quiet", AUTO_REMEDIATION_TAG_REF]);
-  return tag.exit_code === 1 ? readGitObjectId(root, "HEAD") : undefined;
-}
 
 /** Check before next-step changes lifecycle, plan, or source for this directory. */
 export async function assertNoUnresolvedClosingAction(artifactsDir: string): Promise<void> {
@@ -2965,7 +3141,7 @@ async function reconcileClosingTag(
   // an exact observed target can authorize report-only recovery.
   if (!matchesClosingIntent(state, options, intent) || intent.action !== "tag" || !intent.verified_state ||
       !intent.report_inputs || !intent.tag_target ||
-      JSON.stringify(intent.in_flight) !== JSON.stringify(["git", "tag", AUTO_REMEDIATION_TAG]) ||
+      JSON.stringify(intent.in_flight) !== JSON.stringify(["git", "tag", AUTO_REMEDIATION_TAG, intent.tag_target]) ||
       await readGitObjectId(options.root, AUTO_REMEDIATION_TAG_REF) !== intent.tag_target) {
     throw new UnresolvedClosingActionError(path);
   }
@@ -2982,6 +3158,35 @@ async function reconcileClosingTag(
   return reportRecordedClose(verified, options, result, context, runLogger, true);
 }
 
+/** Recover only a recorded successful local commit. Approval for delivery is separate. */
+async function recoverPreparedLocal(
+  state: RemediationState,
+  options: ClosingOptions,
+  intent: ClosingIntent,
+): Promise<boolean> {
+  if (!isDeliveryAction(intent.action) || !intent.preparation || intent.delivery ||
+      intent.in_flight !== null || !intent.started_at || !intent.review_revision_sha256 ||
+      !matchesClosingIntent(state, options, intent) || !intent.verified_state ||
+      !matchesClosingIntent(intent.verified_state, options, intent) || !intent.report_inputs) return false;
+  const run = closingRunner(options);
+  // Older receipts can corroborate the exact commit from Git's ordinary
+  // commit summary, but only if the abbreviated ID still resolves uniquely.
+  const priorSummary = intent.receipts?.at(-1)?.stdout?.match(/^\[[^\n]+ ([0-9a-f]{4,64})\] /mu);
+  const candidate = intent.prepared_candidate ??
+    (priorSummary ? await readGitObjectId(options.root, priorSummary[1]!, run) : undefined);
+  if (!candidate || (!intent.prepared_candidate && (!priorSummary || !candidate.startsWith(priorSummary[1]!)))) return false;
+  const body = {
+    ...intent.preparation, root: intent.root, plan_id: intent.plan_id,
+    started_at: intent.started_at, review_revision_sha256: intent.review_revision_sha256,
+    action: intent.action, candidate, receipts: intent.receipts,
+  };
+  const checkpoint = { ...body, sha256: contentSha256(body) };
+  if (!matchesPreparation(state, options, checkpoint) || !await candidateMatches(options, checkpoint)) return false;
+  await options.assertOwnership?.();
+  await writeJsonFile(join(options.artifactsDir, CLOSING_RESULT_FILENAME), { prepared_local: checkpoint });
+  return true;
+}
+
 /** Resume after the authorized action, including when a report write failed before state became complete. */
 export async function retryIncompleteCloseReport(
   state: RemediationState,
@@ -2995,6 +3200,7 @@ export async function retryIncompleteCloseReport(
   const saved = await readClosingRecord(options.artifactsDir);
   if (saved && "in_progress" in saved) {
     const intent = saved.in_progress;
+    if (await recoverPreparedLocal(state, options, intent)) return;
     return intent.action === "tag"
       ? reconcileClosingTag(state, options, intent, runLogger)
       : reconcileClosingWithoutReplay(state, options, intent, runLogger);
@@ -3030,8 +3236,8 @@ async function reportRecordedClose(
   const recovery = await readRunRecoveryFacts(options.artifactsDir, state);
   const { completeState: completed, outcomesReport } = await finishCloseReport(state, options, closingResult, context, recovery, runLogger, reportingRetry);
   const assertOwnership = options.assertOwnership!;
-  // Keep the pending-report receipt until publication succeeds. A later owner
-  // can retry reporting without re-running the authorized closing action.
+  // Keep the receipt until publication and any required archival finish. Both
+  // may be retried without re-running the authorized closing action.
   await assertOwnership();
   await new StateStore(options.artifactsDir).saveState(completed, assertOwnership);
   if (options.publishReport) {
@@ -3039,14 +3245,14 @@ async function reportRecordedClose(
   } else {
     await presentReportStep(options.root, options.artifactsDir, completed, assertOwnership);
   }
-  if (recovery.read_error === undefined) {
-    await assertOwnership();
-    await writeJsonFile(join(options.artifactsDir, CLOSING_RESULT_FILENAME), closingResult);
-  }
-  await cleanupArchivedCloseScratch(
+  const archived = await cleanupArchivedCloseScratch(
     options, completed, context.combinedTest, context.e2eResult, closingResult,
     runLogger, context.landingGates, outcomesReport,
   );
+  if (archived && recovery.read_error === undefined) {
+    await assertOwnership();
+    await writeJsonFile(join(options.artifactsDir, CLOSING_RESULT_FILENAME), closingResult);
+  }
   return completed;
 }
 
@@ -3054,7 +3260,7 @@ async function finishCloseReport(
   state: RemediationState,
   options: ClosingOptions,
   closingResult: ClosingResult,
-  { combinedTest, e2eResult, landingGates, contractReviews, endedAt }: CloseReportContext,
+  { combinedTest, e2eResult, landingGates, contractReviews, testSubject, endedAt }: CloseReportContext,
   recovery: RunRecovery,
   runLogger?: RunLogger,
   reportingRetry = false,
@@ -3173,7 +3379,7 @@ async function finishCloseReport(
   const outputDir = outputDirFor(options.artifactsDir);
 
   // 6. Write verification_report.json for the contract pipeline closing phase.
-  const verificationReport = buildVerificationReport(state, options, closingResult, combinedTest, endedAt, e2eResult);
+  const verificationReport = buildVerificationReport(state, options, closingResult, combinedTest, endedAt, e2eResult, testSubject);
   const verificationReportPath = join(outputDir, "verification_report.json");
   const completeState: RemediationState = { ...state, status: "complete" };
 

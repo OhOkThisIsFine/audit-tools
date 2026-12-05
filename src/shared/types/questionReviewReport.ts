@@ -52,6 +52,8 @@ export const QuestionReviewReportSchema = z.strictObject({
   file_coverage: z.strictObject({
     admitted_count: z.number().int().nonnegative(),
     inspected_count: z.number().int().nonnegative(),
+    /** False when source-range accounting is informational, not promised coverage. */
+    required: z.boolean().optional(),
     gaps: z.array(z.string().min(1)),
   }).refine(row => row.inspected_count + row.gaps.length === row.admitted_count &&
     new Set(row.gaps).size === row.gaps.length, "File coverage counts must match the distinct gaps").optional(),

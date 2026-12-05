@@ -1,6 +1,6 @@
-import { readOptionalReportBytes, readOwnedReportPublication, publishReportRender, withReportPublicationHold } from "../io/reportPublication.js";
+import { readOptionalReportBytes, readOwnedReportPublication, publishReportRender, resumeReportRender, withReportPublicationHold } from "../io/reportPublication.js";
 import { assertNoPendingFoldReceipt } from "../io/foldReceiptPath.js";
-// sites-pinned: tests/audit/resynthesize-command.test.ts
+// sites-pinned: tests/purpose-consolidation-regressions.test.mjs
 import { getArtifactsDir, getFlag } from "./args.js";
 import { archiveRunDiagnostics, expectedQuestionMarkdown } from "../io/artifacts.js";
 import {
@@ -21,6 +21,7 @@ export async function cmdResynthesize(argv: string[]): Promise<void> {
       withReportPublicationHold(artifactsDir, async assertDestination => {
         const assertOwnership = async () => { await assertTreeOwnership(); await assertDestination(); };
         await assertNoPendingFoldReceipt(artifactsDir);
+        await resumeReportRender(artifactsDir, assertOwnership);
         const pair = await readOwnedReportPublication(artifactsDir);
         if (!pair) throw new Error("The active audit does not own a verified promoted report pair.");
         const raw = pair.findings.toString("utf8");

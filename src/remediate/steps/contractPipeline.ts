@@ -2,7 +2,7 @@ import { acceptedExecutionContext } from "../contractPipeline/runtimePlanAuthori
 import { QUESTION_AUDIT_FINDINGS_CONTRACT_VERSION } from "../../shared/types/questionReviewReport.js";
 import { STATE_FILENAME, type RemediationState } from "../state/store.js";
 import type { ExecutionUnit } from "../../shared/types/executionPlan.js";
-// sites-pinned: tests/plan-authority.test.mjs
+// sites-pinned: tests/plan-authority.test.mjs, tests/remediation-entrypoints-regression.test.mjs
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -65,11 +65,13 @@ export async function writePathASeedFromFindings(
     if (stableStringify(existing.findings) !== stableStringify(findings)) throw new Error("Approved source findings changed during this run; preserve the current run and explicitly start a new source selection.");
     return;
   }
+  const questionReport = raw.contract_version === QUESTION_AUDIT_FINDINGS_CONTRACT_VERSION;
   const selectedThemes = new Map(findings.map(finding => [finding.id, finding.theme_id]));
   const advisoryThemes = (Array.isArray(raw.themes) ? raw.themes : []).flatMap(entry => {
     const theme = FindingThemeSchema.safeParse(entry);
     if (!theme.success) return [];
-    const finding_ids = uniqueSorted(theme.data.finding_ids.filter(id => selectedThemes.get(id) === theme.data.theme_id));
+    const finding_ids = uniqueSorted(theme.data.finding_ids.filter(id =>
+      questionReport ? selectedThemes.has(id) : selectedThemes.get(id) === theme.data.theme_id));
     return finding_ids.length ? [{ ...theme.data, finding_ids }] : [];
   });
   const audit = AuditReadSchema.safeParse(raw.audit_read);
@@ -83,7 +85,7 @@ export async function writePathASeedFromFindings(
   } : undefined;
   await writeJsonFile(paths.source, PlanSourceSchema.parse({
     plan_id: `plan-${randomUUID()}`, findings, audit_read: audit.success ? audit.data : null,
-    ...(raw.contract_version === QUESTION_AUDIT_FINDINGS_CONTRACT_VERSION ? { question_report: true } : {}),
+    ...(questionReport ? { question_report: true } : {}),
     ...(advisoryThemes.length ? { advisory_themes: advisoryThemes } : {}),
     sources, request, intent: await readExecutionIntent(artifactsDir),
   }));

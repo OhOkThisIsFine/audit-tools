@@ -41,7 +41,7 @@ test("support accepts only exact binding and cites inspected assigned code", () 
   const oversized = { ...findings[0], source_refs: [{ ...first, end_line: 3 }] };
   assert.throws(() => acceptPurposeSupport(binding, { ...followup, inspected: [first, second, outside],
     submission: { ...submission, answer: { ...submission.answer, findings: [oversized] } },
-  }, sources, acceptedAt), /anchored to the requested regions/);
+  }, sources, acceptedAt), /outside declared inspection/);
 });
 
 test("independent verification is exhaustive, exact, and source-bound", () => {

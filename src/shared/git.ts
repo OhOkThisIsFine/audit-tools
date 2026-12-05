@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/audit-read-state.test.ts, tests/remediate/phase-close.test.ts, tests/shared/git.test.ts, tests/shared/git-dirty-paths.test.ts, tests/audit/scope.test.ts, tests/shared/working-tree-scratch-exclusion.test.ts
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 import { randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -106,7 +106,7 @@ export async function headCommit(root: string): Promise<string | null> {
  */
 export async function workingTreeTree(
   root: string,
-  options: { excludePaths?: readonly string[] } = {},
+  options: { excludePaths?: readonly string[]; retainTrackedScratch?: boolean; onlyPaths?: readonly string[] } = {},
 ): Promise<string | null> {
   const indexFile = join(
     process.env.TMPDIR ?? tmpdir(),
@@ -124,8 +124,17 @@ export async function workingTreeTree(
   try {
     const head = await headCommit(root);
     if ((await git(head === null ? ["read-tree", "--empty"] : ["read-tree", head])) === null) return null;
-    if ((await git(["add", "-A", "--", `:(top,glob,exclude)${AUDIT_TOOLS_DIRNAME.replace(/^\./u, "[.]")}/**`])) === null) return null;
-    await git(["rm", "-r", "-q", "--cached", "-f", "--ignore-unmatch", `${AUDIT_TOOLS_DIRNAME}/`]);
+    if (options.onlyPaths) {
+      if (options.onlyPaths.length && await git(["--literal-pathspecs", "add", "-A", "--", ...options.onlyPaths]) === null) return null;
+    } else {
+      if ((await git(["add", "-A", "--", `:(top,glob,exclude)${AUDIT_TOOLS_DIRNAME.replace(/^\./u, "[.]")}/**`])) === null) return null;
+      if (options.retainTrackedScratch) {
+        const tracked = await git(["ls-files", "-z", "--", `${AUDIT_TOOLS_DIRNAME}/`]);
+        if (tracked === null || tracked && await git(["add", "-u", "--", `${AUDIT_TOOLS_DIRNAME}/`]) === null) return null;
+      } else {
+        if (await git(["rm", "-r", "-q", "--cached", "-f", "--ignore-unmatch", `${AUDIT_TOOLS_DIRNAME}/`]) === null) return null;
+      }
+    }
     for (const path of options.excludePaths ?? []) {
       await git(["rm", "-r", "-q", "--cached", "-f", "--ignore-unmatch", "--", path]);
     }
@@ -200,35 +209,24 @@ interface GitCommitRecord {
   files: string[];
 }
 
-/**
- * Parse `git log --name-only` output (with our `%H%x00%aN` mailmap-canonical
- * header format) into
- * per-commit records. Tolerant of blank lines and malformed headers; degrades
- * to an empty list rather than throwing on unexpected shapes.
- */
+/** Parse NUL paths verbatim. An empty field starts the explicit commit header. */
 function parseCommitRecords(stdout: string): GitCommitRecord[] {
+  const fields = stdout.split("\0");
   const records: GitCommitRecord[] = [];
-  let current: GitCommitRecord | null = null;
-  for (const rawLine of stdout.split(/\r?\n/)) {
-    const line = rawLine.replace(/\r$/, "");
-    if (line.length === 0) continue;
-    const nul = line.indexOf("\0");
-    if (nul >= 0) {
-      // Header line: "<sha>\0<author>".
-      const sha = line.slice(0, nul).trim();
-      const author = line.slice(nul + 1).trim();
-      if (sha.length > 0) {
-        current = { sha, author, files: [] };
-        records.push(current);
-      } else {
-        current = null;
-      }
-      continue;
+  let index = 0;
+  while (index < fields.length - 1) {
+    const boundary = fields[index++];
+    const sha = fields[index++];
+    const author = fields[index++];
+    if (boundary !== "" || !sha || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(sha) || author === undefined) return [];
+    const files: string[] = [];
+    // Git inserts exactly one LF before the first name. Preserve name bytes.
+    if (fields[index]?.startsWith("\n")) {
+      const first = fields[index++]!.slice(1);
+      if (first) files.push(first);
+      while (fields[index]) files.push(fields[index++]!);
     }
-    if (current) {
-      const file = line.trim();
-      if (file.length > 0) current.files.push(file);
-    }
+    records.push({ sha, author, files });
   }
   return records;
 }
@@ -338,7 +336,8 @@ export async function mineGitHistory(
       `--max-count=${maxCommits}`,
       "--no-merges",
       "--name-only",
-      "--format=%H%x00%aN",
+      "-z",
+      "--format=%x00%H%x00%aN",
     ],
     {
       cwd: root,
@@ -347,7 +346,7 @@ export async function mineGitHistory(
       maxBuffer: GIT_MAX_BUFFER,
     },
   );
-  if (result.status !== 0) return empty;
+  if (result.status !== 0 || result.error || result.signal) return empty;
 
   const records = parseCommitRecords(result.stdout);
   if (records.length === 0) return empty;

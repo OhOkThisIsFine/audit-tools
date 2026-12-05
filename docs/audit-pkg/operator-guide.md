@@ -59,7 +59,7 @@ There are no provider, model, routing, quota, context-window, worker-command, or
 headless-launch settings in audit-tools. Parallelism and concrete execution
 choices belong to the host runtime.
 
-## Purpose-led audit
+## Audit workflow
 
 After the normal evidence preparation and scope checkpoint, the audit lead
 uses one factual purpose map and a frozen evidence index. A focused operation
@@ -75,12 +75,27 @@ with no result stays pending; a declaration of unavailability does not count as
 a clean answer. An evidenced zero-candidate answer is valid. The operator can
 resume against the same frozen snapshot and assignment.
 
+At confirmation, state the concrete commitment instead of selecting a depth
+or challenge preset. Ask for comprehensive coverage to include every admitted
+range and behavior; otherwise the audit targets material behaviors. A design
+comparison is an ordinary named question. Ask for independent review of the
+plan and every primary report when that check is required, even if a report is
+clean or the plan notes no blockers.
+
 Integration links retained effects to final finding IDs. A merge keeps distinct
 supported effects and their origins; narrowing requires source evidence for
 both the change and what remains supported. Inaccessible evidence is disclosed,
 not treated as clean. The same accepted findings drive the Markdown and the
-structured remediation handoff. Previously issued legacy runs retain their
-review path.
+structured remediation handoff. The tool recomputes remaining work after
+each accepted coverage round and keeps revisiting accessible gaps. A pause or
+a genuine limitation produces a resumable partial pair, not a completed run.
+Use `next-step --pause-audit` to record an explicit pause, then normal
+`next-step` to resume without losing the freeze or receipts. Once an evidence
+blocker is cleared, use the reported `--retry-coverage` command. To reopen a
+named integration-only question, use the reported `--retry-synthesis` command;
+accepted reviews and independent checks are retained. Supported older checkpoints retain their evidence and scope; the normal entry point
+shows a partial checkpoint when an older binding cannot safely be resumed.
+
 
 ## Custom ordinary review lenses
 
@@ -333,6 +348,14 @@ omit optional phase ordinals, and let native close run the full suite after
 the fixes have been merged and accepted. An explicit phase boundary can run
 its own checks. A previous external suite log, even one naming the merged
 commit, cannot substitute for native close verification.
+
+Close actions run required checks in a clean checkout of the tree being
+delivered. They do not reuse ignored inputs from the original checkout.
+Locked npm dependencies can be restored from the local cache with lifecycle
+scripts disabled; if a required check cannot run there, the action is withheld.
+Publish and custom commands run in that same checkout, which is removed
+after close. A report-only close can describe checks in the current working
+checkout; it does not authorize delivery.
 
 ## Generated deliverables
 

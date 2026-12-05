@@ -9,7 +9,7 @@ import {
   prepareConceptualDispatch,
   resolveConceptualReviewSettings,
 } from "../dist/audit/cli/conceptualDispatch.js";
-import { handleDesignReviewBranch, tryConsumeSubmission } from "../dist/audit/cli/nextStepHelpers.js";
+import { handleDesignReviewBranch, handleIntentEquivalenceBranch, tryConsumeSubmission } from "../dist/audit/cli/nextStepHelpers.js";
 import { readAuditReviewBinding } from "../dist/audit/cli/auditReviewBindings.js";
 import { closeDispatchedLaneOutcomes, GATE_LANES, laneSubmissionPath, recordDispatchedLanes } from "../dist/audit/cli/laneSubmissions.js";
 import { commitFold, createFoldTransaction, recoverFoldReceipt } from "../dist/audit/cli/foldTransaction.js";
@@ -20,6 +20,35 @@ import { QuestionAuditFindingsReportSchema } from "../dist/shared/types/question
 import { readSubmissionLedger } from "../dist/shared/submission/submissionLedger.js";
 import { EXECUTOR_REGISTRY } from "../dist/audit/orchestrator/executors.js";
 import { decideNextStep, findObligation, PRIORITY } from "../dist/audit/orchestrator/nextStep.js";
+
+import { deriveIntentEquivalenceStatus, runIntentEquivalenceResolve } from "../dist/audit/orchestrator/intentEquivalenceExecutor.js";
+
+test("ordinary fold rejects a stale intent pair without recording acceptance", async t => {
+  const root = await mkdtemp(join(tmpdir(), "audit-intent-stale-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const artifactsDir = join(root, ".audit-tools", "audit");
+  const checkpoint = { confirmed_at: "2026-11-28T12:00:00Z", scope_summary: "First scope description" };
+  const baseline = runIntentEquivalenceResolve({ intent_checkpoint: checkpoint }).updated;
+  const pendingA = { ...baseline, intent_checkpoint: { ...checkpoint, scope_summary: "Second label" } };
+  const pendingB = { ...baseline, intent_checkpoint: { ...checkpoint, scope_summary: "Third description" } };
+  const a = deriveIntentEquivalenceStatus(pendingA);
+  const b = deriveIntentEquivalenceStatus(pendingB);
+  assert.equal(a.kind, "prose_judgment_pending");
+  assert.equal(b.kind, "prose_judgment_pending");
+  assert.notEqual(a.new_hash, b.new_hash);
+  const lane = GATE_LANES.intent_equivalence;
+  const slot = laneSubmissionPath(artifactsDir, lane);
+  await mkdir(dirname(slot), { recursive: true });
+  await writeFile(slot, JSON.stringify({ verdict: "equivalent", judged_pair: { prior_hash: a.prior_hash, new_hash: a.new_hash } }));
+  const tx = createFoldTransaction();
+  const result = await handleIntentEquivalenceBranch({ root, artifactsDir }, pendingB, {}, tx);
+  assert.equal(result.action, "return");
+  await commitFold(artifactsDir, pendingB, tx, async () => {});
+  const ledger = (await readSubmissionLedger(artifactsDir)).filter(event => event.lane === lane);
+  assert.deepEqual(ledger.map(event => event.kind), ["rejected"]);
+  assert.match(ledger[0].message, /does not judge the current pair/);
+  await assert.rejects(readFile(slot), { code: "ENOENT" });
+});
 
 const confirmedAt = "2026-11-28T12:00:00Z";
 const asCheckpoint = answeredAt => ({

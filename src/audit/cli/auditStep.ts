@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import type { AssertLockOwnership } from "../../shared/io/fileLock.js";
 import { assertNoPendingFoldReceipt } from "../io/foldReceiptPath.js";
@@ -97,6 +98,10 @@ export async function runAuditStep(
     // Check admitted tooling policy before an unsupported standalone executor
     // can restore, create or change the qualified review's frozen snapshot.
     const bundle = await loadArtifactBundle(options.artifactsDir);
+    if (options.preferredExecutor === "external_analyzer_import_executor" &&
+        existsSync(join(options.artifactsDir, "run-ended.json"))) {
+      throw new Error("This audit already published. Start a new run before importing distinct analyzer evidence; the finished report is unchanged.");
+    }
     if (options.preferredExecutor === "synthesis_executor") {
       return runStandaloneSynthesis(options, runLogger, bundle, assertOwnership);
     }

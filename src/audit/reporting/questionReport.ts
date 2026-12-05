@@ -252,7 +252,7 @@ export function buildQuestionAuditFindingsReport(input: QuestionReportInput): Qu
   const mappedInventory = new Set(input.plan.questions.flatMap(question => question.inventory_item_ids));
   const unmapped = input.plan.inventory.some(item => item.scope === "in_scope" &&
     !mappedInventory.has(item.inventory_item_id));
-  const completion = (input.materialGaps?.length ?? 0) > 0 || (input.fileCoverage?.gaps.length ?? 0) > 0 || questions.length === 0 || unmapped || input.plan.omissions.length > 0 ||
+  const completion = (input.materialGaps?.length ?? 0) > 0 || (input.fileCoverage?.required !== false && (input.fileCoverage?.gaps.length ?? 0) > 0) || questions.length === 0 || unmapped || input.plan.omissions.length > 0 ||
     findingHolds.some(hold => hold.disposition === "unresolved") ||
     questions.some(row => row.state !== "clean" && row.state !== "findings") ? "incomplete" : "complete";
   const question_review: QuestionReviewReport = {

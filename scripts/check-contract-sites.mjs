@@ -53,11 +53,11 @@
 // tests/shared/contract-construction-sites.test.ts); the CLI body runs only on
 // direct invocation.
 //
-// sites-pinned: tests/shared/contract-construction-sites.test.ts
+// sites-pinned: tests/release-qualification-regressions.test.mjs
 //   Each site of this file is pinned by the named tests; `npm run check:sites-pinned`
 //   derives the sites from the staged diff and refuses an unbound one.
 
-import { execFileSync } from 'node:child_process';
+import { trackedRepositoryPaths } from './shared/tracked-repository-paths.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isScriptEntry } from './shared/primitives.mjs';
@@ -356,17 +356,7 @@ function mentionsContract(readText, file, type) {
 }
 
 function main() {
-  // `git ls-files` — the TRACKED tree, never the filesystem. windowsHide: an
-  // unguarded spawn flashes a console window on win32 inside verify:checks
-  // (INV-WH).
-  const tracked = execFileSync('git', ['ls-files'], {
-    encoding: 'utf8',
-    cwd: repoRoot,
-    windowsHide: true,
-  })
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const tracked = trackedRepositoryPaths(repoRoot);
 
   const errors = reconcileContractSites({
     tracked,

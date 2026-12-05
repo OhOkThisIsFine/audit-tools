@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decidePurposePlanChallenge, decidePurposeLensChallenge } from "../dist/audit/orchestrator/purposeChallengePolicy.js";
+import { resolvePurposeReviewRequirements } from "../dist/audit/orchestrator/purposeChallengePolicy.js";
 import { preparePurposeAuditStep } from "../dist/audit/cli/purposeAuditStep.js";
 import { hashContent } from "../dist/shared/hash.js";
 import { makePurposeReportBinding } from "../dist/audit/orchestrator/purposeReport.js";
@@ -22,45 +22,17 @@ const lens = { id: "reader", purpose: "Read input", distinct_contribution: "Inpu
   nodes: ["entry"], primary_regions: [a], inspect_regions: [], prompt: "Read input." };
 const final = { ...lens, id: "response", nodes: ["response"], primary_regions: [b] };
 
-test("selective plan review requires an uncovered critical handoff, not just multiple lenses", () => {
-  assert.deepEqual(decidePurposePlanChallenge("selective", [lens, final], [flow]),
-    { selected: true, reasons: ["unassigned-critical-handoff:flow:display"] });
-  assert.equal(decidePurposePlanChallenge("selective", [{ ...lens, inspect_regions: [b] }, final], [flow]).selected, false);
-  assert.equal(decidePurposePlanChallenge("selective", [lens, final], [{ ...flow, paths: [] }]).selected, false);
-  assert.equal(decidePurposePlanChallenge("full", [lens], []).selected, true);
-  assert.equal(decidePurposePlanChallenge("none", [lens, final], [flow]).selected, false);
-});
-
-test("selective lens review weighs cited stakes and handoffs, not ordinary unconfirmed local issues", () => {
-  const decide = (finding, support = [], traces = []) => decidePurposeLensChallenge("selective", [lens, final], lens, [flow],
-    { submission: { answer: { findings: [finding] } }, support, traces });
-  const finding = { kind: "confirmed_defect", finding_id: "display-value", severity: "medium", source_refs: [a] };
-  assert.equal(decide(finding).selected, false);
-  assert.equal(decide({ ...finding, kind: "lead", severity: "high" }).selected, false);
-  assert.deepEqual(decide({ ...finding, severity: "high" }).reasons, ["high-stakes-claim:display-value"]);
-  assert.deepEqual(decide({ ...finding, source_refs: [a, b] }).reasons, ["cross-owner-claim:display-value"]);
-  assert.deepEqual(decide(finding, [{ regions: [a, b] }]).reasons, ["cross-owner-support-request"]);
-  const trace = { id: flow.id, status: "unresolved", outcome: "Output not anchored.", evidence: [] };
-  assert.equal(decide(finding, [], [trace]).selected, false);
-  assert.equal(decide(finding, [], [{ ...trace, evidence: [["entry", a.path, 1, 1]] }]).selected, false);
-  assert.deepEqual(decide(finding, [], [{ ...trace, evidence: [["entry", a.path, 1, 1], ["response", b.path, 2, 2]] }]).reasons,
-    ["partially-traced-critical-handoff:flow:display"]);
-});
-
-test("selective lens review uses edge receipts on a partial cross-owner path", () => {
-  const localExit = { ...map.nodes[1], id: "local", regions: [a] };
-  const bridge = { ...map.nodes[0], id: "bridge" };
-  const task = { ...flow, paths: [["entry", "bridge", "response"], ["entry", "local"]],
-    nodes: [...map.nodes, bridge, localExit] };
-  const decide = trace => decidePurposeLensChallenge("selective", [lens, final], lens, [task],
-    { submission: { answer: { findings: [] } }, support: [], traces: [trace] });
-  const trace = { id: task.id, status: "unresolved", outcome: "One path is incomplete.", evidence: [] };
-  const localRef = [0, a.path, 1, 1];
-  const foreignRef = [1, b.path, 2, 2];
-  assert.deepEqual(decide({ ...trace, path_receipts: [[0, "Reached bridge only.", [localRef]]] }).reasons,
-    ["partially-traced-critical-handoff:flow:display"]);
-  assert.equal(decide({ ...trace, path_receipts: [[1, "Local result.", [localRef]]] }).selected, false);
-  assert.equal(decide({ ...trace, path_receipts: [[0, "Reached response.", [localRef, foreignRef]]] }).selected, false);
+test("explicit independence and optional-challenge opt-out are distinct commitments", () => {
+  const requested = resolvePurposeReviewRequirements({audit_review:{
+    independently_review_plan_and_primaries:true,skip_optional_challenges:true,
+    coverage:"comprehensive",questions:["Could preserving state make failures safer?"],
+  }});
+  assert.equal(requested.independent,true);
+  assert.equal(requested.optionalChallenge,false);
+  assert.equal(requested.coverage,"comprehensive");
+  assert.deepEqual(requested.questions,["Could preserving state make failures safer?"]);
+  assert.equal(resolvePurposeReviewRequirements(undefined,"full").independent,true);
+  assert.equal(resolvePurposeReviewRequirements(undefined,"none").optionalChallenge,false);
 });
 
 test("native purpose workflow skips optional challenges without skipping mechanical ownership", async () => {
@@ -94,11 +66,8 @@ test("native purpose workflow skips optional challenges without skipping mechani
     assert.equal(revised.progress.summary, "revise the lens plan");
     assert.doesNotMatch(revised.prompt, /Independent lens-plan challenger/);
     await submit(revised, "lens_designer", { lenses: [lens, final] });
-    const challenged = await next();
-    assert.equal(challenged.progress.summary, "challenge lens selection, prompts and coverage");
-    assert.match(challenged.prompt, /unassigned-critical-handoff:flow:display/);
     const without = await next("none");
-    assert.equal(without.progress.summary, "review lenses and compare peers");
+    assert.equal(without.progress.summary, "review primary questions and independent caller behavior");
     assert.equal(without.progress.pending_packets, 3);
     const snapshotId = purposeDigest([{ path: a.path, fingerprint: hashContent(source), lines: 2, bytes: Buffer.byteLength(source) }]);
     for (const [i, owner] of [lens, final].entries()) {
@@ -124,7 +93,18 @@ test("native purpose workflow skips optional challenges without skipping mechani
       }
       await submit(leadStep, "lead", response);
     }
-    await submit(await next("none"), "peer", { comparison: "No external evidence in fixture." });
+    const wide = makePurposeReportBinding({ snapshotId, sources: { [a.path]: source }, followupKey:"independent-discovery",
+      lens:{id:"audit-wide-behavior",purpose:"Independently trace an important caller journey",
+        distinct_contribution:"Fresh discovery across the entire admitted audit scope",nodes:[],primary_regions:[],inspect_regions:[],
+        prompt:"Select a caller journey from the factual evidence."} }).assignment;
+    const {schema_version,snapshot_id,question_id,revision_id,assignment_id}=wide;
+    const identity={schema_version,snapshot_id,question_id,revision_id};
+    await submit(await next("none"), "behavior", {narrative:"Read the caller entry.",support_requests:[],submission:{
+      ...identity,assignment_id,submission_id:"discovery-"+assignment_id,inspected_sources:[a],evidence_ids:[],limitations:[],
+      answer:{outcome:"clean",findings:[],observations:[{...identity,observation_id:"one",part_id:"assessment",
+        kind:"source_confirmed",statement:"Read the caller entry.",source_refs:[a],evidence_refs:[]}],
+        parts:[{part_id:"assessment",outcome:"clean",observation_ids:["one"]}]},
+    }});
     const gaps = await next("none");
     assert.equal(gaps.progress.summary, "inspect named remaining gaps");
     await submit(gaps, "targeted_followup", { narrative: "Followed the display path.", inspected: [a, b], unresolved: [],

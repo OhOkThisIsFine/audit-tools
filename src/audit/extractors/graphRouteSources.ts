@@ -1,5 +1,6 @@
+import { normalizeGraphPath } from "./graphPathUtils.js";
 import { buildGraphPathIndex, type GraphPathIndex } from "./graphPathIndex.js";
-// sites-pinned: tests/audit/graph-framework-routes.test.ts, tests/audit/graph-edge-cache.test.ts
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 import type { TsParser } from "./analyzers/treeSitter.js";
 import { maskCommentSpans } from "./commentDecomposition.js";
 import { pythonLogicalLines, splitPythonImportList, resolvePythonModuleSpecifier } from "./graphPythonImports.js";
@@ -93,10 +94,17 @@ function pythonModuleBindings(source: string, parser?: TsParser): string | undef
         }
         const children = node.namedChildren;
         if (node.type === "expression_statement") {
-          // Match only the assignment syntax the legacy resolver handles, not
-          // source lines inside Python strings, parameter lists or expressions.
           const assignment = children.find((child) => child.type === "assignment");
-          if (assignment) bindings.push(assignment.text.split(/\r?\n/u, 1)[0]!);
+          const left = assignment?.childForFieldName("left");
+          let right = assignment?.childForFieldName("right");
+          if (left?.type !== "identifier") continue;
+          // Grouping, even across source lines, does not change which callable is used.
+          while (right?.type === "parenthesized_expression" && right.namedChildren.length === 1) right = right.namedChildren[0];
+          const call = right?.type === "call";
+          const target = call ? right?.childForFieldName("function") : right;
+          if (target?.type === "identifier" || target?.type === "attribute") {
+            bindings.push(left.text + " = " + target.text + (call ? "(" : ""));
+          }
           continue;
         }
         for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]!);
@@ -114,7 +122,7 @@ function pythonModuleBindings(source: string, parser?: TsParser): string | undef
 export function pythonRouterIdentities(files: Record<string, string>, lookup: Map<string, string>, pathIndex: GraphPathIndex = buildGraphPathIndex(lookup), parser?: TsParser): Map<string, Set<string>> {
   const bindings = new Map<string, Binding>();
   const key = (path: string, name: string): string => `${path}\0${name}`;
-  const entries = Object.entries(files).filter(([path]) => /\.py$/i.test(path) && lookup.has(path.toLowerCase()));
+  const entries = Object.entries(files).filter(([path]) => /\.py$/i.test(path) && lookup.has(normalizeGraphPath(path)));
   for (const [path, source] of entries) {
     const content = maskCommentSpans(source, path);
     const bindingsSource = pythonModuleBindings(source, parser) ?? content;

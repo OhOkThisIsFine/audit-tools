@@ -1,8 +1,9 @@
-// sites-pinned: tests/remediate/landing-gates-close.test.ts
+// sites-pinned: tests/self-audit-mechanical-regressions.test.mjs
 //   The `landing-gate` role addition (admit a command only when discovery emits
 //   it, same spawn path as test/e2e) is pinned by the landing-gate close suite,
 //   which drives the leg through this runner.
-import { beginOwnedProcessTermination, OWNED_PROCESS_DRAIN_GRACE_MS, spawnOwnedProcess } from "./ownedProcessLifecycle.js";
+import { StringDecoder } from "node:string_decoder";
+import { beginOwnedProcessTermination, OWNED_PROCESS_DRAIN_GRACE_MS, spawnOwnedProcess, watchOwnedGroupEmpty } from "./ownedProcessLifecycle.js";
 import { discoverProjectCommands } from "./testCommand.js";
 import { discoverLandingGates } from "./landingGates.js";
 import { resolveExecArgv, stripAuditToolsControlEnv } from "./exec.js";
@@ -160,30 +161,36 @@ function runAdmittedProjectCommand(
     let output = "";
     let truncated = false;
     let settled = false;
-    const capture = (chunk: unknown): void => {
-      if (settled || truncated) return;
-      const text = String(chunk);
+    const capture = (text: string): void => {
+      if (settled || truncated || !text.length) return;
       const remaining = maxCapturedOutput - output.length;
       if (remaining <= 0) {
         truncated = true;
         return;
       }
       if (text.length > remaining) {
-        output += text.slice(0, remaining);
+        const last = text.charCodeAt(remaining - 1);
+        output += text.slice(0, last >= 0xD800 && last <= 0xDBFF ? remaining - 1 : remaining);
         truncated = true;
       } else {
         output += text;
       }
     };
-    child.stdout?.on("data", capture);
-    child.stderr?.on("data", capture);
+    const stdout = new StringDecoder("utf8");
+    const stderr = new StringDecoder("utf8");
+    child.stdout?.on("data", (chunk: Buffer) => capture(stdout.write(chunk)));
+    child.stderr?.on("data", (chunk: Buffer) => capture(stderr.write(chunk)));
     let timedOut = false;
     let cancelTermination: (() => void) | undefined;
+    let cancelGroupWait: (() => void) | undefined;
     const settle = (spawnError?: string): void => {
       if (settled) return;
+      capture(stdout.end());
+      capture(stderr.end());
       settled = true;
       clearTimeout(timer);
       cancelTermination?.();
+      cancelGroupWait?.();
       // In particular, terminal fallback must not leave inherited capture pipes
       // or a Windows Job owner alive after its promise has resolved.
       child.stdin.destroy();
@@ -219,10 +226,15 @@ function runAdmittedProjectCommand(
     });
     child.on("close", () => {
       if (settled) return;
-      if (timedOut && !owned.cleanup(false).cleanup_verified) return;
-      // The Windows child's code is the Job helper's code, not the target's.
-      // Missing root_exit must never turn an owner failure into a successful test.
-      settle(owned.rootExited() ? undefined : "process owner closed without reporting the command exit");
+      const cleanup = owned.cleanup(false);
+      // The Windows helper already waits for the Job to empty before a normal close.
+      if (cleanup.scope === "windows_job") {
+        if (!timedOut || cleanup.cleanup_verified) settle(owned.rootExited() ? undefined : "process owner closed without reporting the command exit");
+        return;
+      }
+      if (!owned.rootExited()) { settle("process owner closed without reporting the command exit"); return; }
+      if (cleanup.cleanup_verified) { settle(); return; }
+      cancelGroupWait = watchOwnedGroupEmpty(owned, () => settle());
     });
     child.stdin.on("error", () => { /* a command may close its input immediately */ });
     child.stdin.end();

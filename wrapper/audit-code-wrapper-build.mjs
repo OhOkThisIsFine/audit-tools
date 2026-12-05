@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileExists, newestMtimeMs } from './audit-code-wrapper-io.mjs';
 import { resolveWithinRoot } from '../scripts/shared/primitives.mjs';
 
-// sites-pinned: tests/audit/cleanup.test.ts
+// sites-pinned: tests/wrapper-recovery-contract.test.mjs
 const repoRoot = join(import.meta.dirname, '..');
 const distEntry = join(repoRoot, 'dist', 'audit', 'index.js');
 const tsconfigPath = join(repoRoot, 'tsconfig.json');
@@ -82,6 +82,9 @@ export async function shouldBuildDistForPaths({
 }
 
 async function shouldBuildDist() {
+  if (await fileExists(join(repoRoot, ".audit-tools-build-incomplete"))) return true;
+  if (await fileExists(join(sourceRoot, "shared", "index.ts")) &&
+      !(await fileExists(join(repoRoot, "dist", "shared", "index.js")))) return true;
   return await shouldBuildDistForPaths({
     distEntryPath: distEntry,
     sourceRootPath: sourceRoot,

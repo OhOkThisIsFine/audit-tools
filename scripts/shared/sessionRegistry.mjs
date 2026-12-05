@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/session-registry.test.ts
+// sites-pinned: tests/maintainer-behavior.test.mjs
 // Session registry + the `-z` porcelain identity the session-scoped gates
 // share. Consumers: session-start-guards (registration + baseline capture),
 // closeout-challenge-gate (partition read + child skip), and the
@@ -242,8 +242,10 @@ export function writeSessionRecord(root, record) {
         if ((/** @type {NodeJS.ErrnoException} */ (error))?.code !== 'EEXIST') return false;
       }
     }
-    const now = new Date();
-    utimesSync(finalPath, now, now);
+    if (readSessionRecord(root, sid).state === 'ok') {
+      const now = new Date();
+      utimesSync(finalPath, now, now);
+    }
     return false;
   } catch {
     return false;
@@ -291,7 +293,6 @@ export function readSessionRecord(root, sessionId) {
   const sid = sanitizeSessionId(sessionId);
   if (!sid) return { state: 'absent', record: null };
   const recordPath = join(sessionsDir(root), `${sid}.json`);
-  if (!existsSync(recordPath)) return { state: 'absent', record: null };
   try {
     const parsed = JSON.parse(readFileSync(recordPath, 'utf8'));
     if (
@@ -303,8 +304,11 @@ export function readSessionRecord(root, sessionId) {
       return { state: 'ok', record: parsed };
     }
     return { state: 'corrupt', record: null };
-  } catch {
-    return { state: 'corrupt', record: null };
+  } catch (error) {
+    return {
+      state: /** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT' ? 'absent' : 'corrupt',
+      record: null,
+    };
   }
 }
 
@@ -495,9 +499,14 @@ if (invokedDirectly) {
     source: 'self-registration',
     baseline: [],
   });
-  if (!wrote && !existsSync(join(sessionsDir(root), `${sid}.json`))) {
-    console.error(`failed to write the session record for ${sid}.`);
-    process.exit(1);
+  if (!wrote) {
+    const existing = readSessionRecord(root, sid);
+    if (existing.state !== 'ok') {
+      console.error(existing.state === 'corrupt'
+        ? `session record for ${sid} is corrupt or unreadable; repair it before registering.`
+        : `failed to write the session record for ${sid}.`);
+      process.exit(1);
+    }
   }
   console.log(
     wrote

@@ -1,4 +1,8 @@
+// sites-pinned: tests/purpose-handoff-entry.test.mjs, tests/audit-workflow-pins.test.mjs, tests/self-audit-mechanical-regressions.test.mjs
 import { preparePurposeAuditStep } from "./purposeAuditStep.js";
+import { legacyQuestionPartialStep } from "./legacyQuestionPartial.js";
+import { ARTIFACT_DEFINITIONS } from "../io/artifacts.js";
+import { hashArtifactValue } from "../../shared/artifactFreshness.js";
 import { analyzerCalibrationRequest, currentAnalyzerCalibration, readAnalyzerCoverageGaps } from "../orchestrator/analyzerCalibration.js";
 import { hashContent } from "../../shared/hash.js";
 import { charterComparisonInputRevision } from "./charterComparisonPrompt.js";
@@ -101,7 +105,7 @@ import {
   persistConfigErrorHandoff,
 } from "./reviewRun.js";
 import type { ArtifactBundle } from "../io/artifacts.js";
-import { lookupRunSince } from "../io/runSnapshot.js";
+import { ensureRunSourceRoot, lookupRunSince, resolveRunSince } from "../io/runSnapshot.js";
 import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import { readQuestionReviewRunId } from "./questionReviewSession.js";
 import { renderConfirmIntentPrompt } from "./confirmIntentStep.js";
@@ -315,6 +319,7 @@ async function prepareContractDispatch(opts: {
 
 export async function cmdNextStep(argv: string[]): Promise<void> {
   validateAuditArguments("next-step", argv[2] === "next-step" ? argv.slice(3) : argv, NEXT_STEP_ARGUMENTS);
+  const timeoutMs = getTimeoutMs(argv);
   const root = getRootDir(argv);
   // Question-review workloads bind repository-relative paths. Reject an
   // unsupported destination before the backstop can write anything there.
@@ -327,7 +332,7 @@ export async function cmdNextStep(argv: string[]): Promise<void> {
   // even when publication fails or terminal cleanup must preserve its inventory.
   await runWithBlockedStepBackstop(
     async () => {
-      try { await cmdNextStepBody(argv, root, artifactsDir); }
+      try { await cmdNextStepBody(argv, root, artifactsDir, timeoutMs); }
       catch (error) {
         // A newly begun sweep can fail in its terminal tail too. Propagate
         // after the backstop scope so its writer cannot spoil the inventory.
@@ -364,6 +369,7 @@ async function cmdNextStepBody(
   argv: string[],
   root: string,
   artifactsDir: string,
+  timeoutMs: number,
 ): Promise<void> {
   const guidanceFile = getFlag(argv, "--guidance-file");
   const guidanceText = getFlag(argv, "--guidance");
@@ -440,13 +446,21 @@ async function cmdNextStepBody(
     return;
   }
 
+  const requestedSince = getFlag(argv, "--since");
+  // Preflight is itself a resumable handoff. Bind a requested delta before it
+  // can return a continuation whose caller no longer has the original argv.
+  if (requestedSince !== undefined) {
+    await withArtifactTreeHold(artifactsDir, undefined, async () => {
+      await ensureRunSourceRoot(root, artifactsDir);
+      await resolveRunSince(root, artifactsDir, requestedSince);
+    });
+  }
   const preflight = await resolveFunctionalPreflight(root, artifactsDir);
   if (preflight.step) {
     await NEXT_STEP_EMISSION.emitPlan(currentStepPlan(preflight.step));
     return;
   }
 
-  const timeoutMs = getTimeoutMs(argv);
   const deadline = { at: Date.now() + timeoutMs };
   const result = await runDeterministicForNextStep({
     root,
@@ -461,7 +475,7 @@ async function cmdNextStepBody(
     // session config can opt out). The executor builds its own global-`fetch`
     // adapter when no fetcher is injected. The unit/integration suite never reaches
     // here, so acquisition stays a hermetic no-op in tests.
-    externalAcquisition: { ...buildExternalAcquisitionOptions(analyzerPolicy), deadline },
+    externalAcquisition: { ...buildExternalAcquisitionOptions(analyzerPolicy), installedRepoRoot: root, deadline },
     autoFix: {
       ...(hasFlag(argv, "--auto-fix") ? { enabled: true } : {}),
       dryRun: hasFlag(argv, "--dry-run"),
@@ -476,14 +490,28 @@ async function cmdNextStepBody(
     return;
   }
 
-  if (result.kind === "charter_extraction" && !result.bundle.charter_register) {
+  if (result.kind === "charter_extraction") {
     const sinceFlag = getFlag(argv, "--since");
-    const activeSince = sinceFlag === undefined ? undefined : await lookupRunSince(artifactsDir, sinceFlag);
+    const activeSince = await lookupRunSince(artifactsDir, sinceFlag);
+    if (result.bundle.review_plan) {
+      await NEXT_STEP_EMISSION.emitPlan(currentStepPlan(await legacyQuestionPartialStep({
+        root, sourceRoot: result.sourceRoot, artifactsDir, ...(activeSince === undefined ? {} : { since: activeSince }),
+      })));
+      return;
+    }
     const challengeMode = resolveRunBoundDesignReview(result.bundle.intent_checkpoint)?.purpose_challenge_mode;
+    const charter = result.bundle.charter_register;
+    const charterName = ARTIFACT_DEFINITIONS.charter_register.fileName;
+    const historicalCharter = charter ? {
+      path: join(artifactsDir, charterName), digest: hashArtifactValue(charterName, charter),
+    } : undefined;
     await NEXT_STEP_EMISSION.emitPlan(currentStepPlan(await preparePurposeAuditStep({
-      root, sourceRoot: result.sourceRoot, artifactsDir, bundle: result.bundle,
+      root, sourceRoot: result.sourceRoot, artifactsDir, bundle: result.bundle, pause: hasFlag(argv, "--pause-audit"),
+      retryCoverage: hasFlag(argv, "--retry-coverage"),
+      retrySynthesis: hasFlag(argv, "--retry-synthesis"),
       ...(activeSince === undefined ? {} : { since: activeSince }),
       ...(challengeMode === undefined ? {} : { challengeMode }),
+      ...(historicalCharter === undefined ? {} : { historicalCharter }),
     })));
     return;
   }
@@ -687,6 +715,7 @@ export function buildExternalAcquisitionOptions(
   return {
     enabled: true,
     latestReleases: true,
+    requireAcquisitionConsent: true,
     hostSelection: true,
     analyzers: policy.analyzers,
   };
@@ -1426,7 +1455,7 @@ const emitConfirmIntent = emissionRow<"confirm_intent">(
     const preDigest = await computeScopePreDigest(
       result.bundle,
       sourceRoot,
-      sinceFlag === undefined ? undefined : await lookupRunSince(artifactsDir, sinceFlag),
+      await lookupRunSince(artifactsDir, sinceFlag),
     );
     let bootstrappedGuidance: string | undefined;
     if (!result.bundle.intent_checkpoint) {
@@ -1521,7 +1550,7 @@ const emitAnalyzerCalibration = emissionRow<"analyzer_calibration">(
       "All rows share this checkpoint. Registered checks are rerun by the backend. For a host check, execute the authorized command on the frozen snapshot and record measurement: { attempt_sha256: copy the currently issued digest for that tool, outcome: complete | partial | failed, evidence: actual command and observed result or artifact }. Import findings if available, but findings alone do not verify coverage. On a host retry, make the stated change, rerun the check yourself and submit the fresh measurement at the next checkpoint; never relabel earlier evidence. Do not silently replace partial evidence or infer equivalent coverage from a tool name. The registry is not a limit.",
       "Codebase Memory is a required calibration row, not an analyzer command. Verify a representative query against admitted source before accepting it. For a retry, correct the installed executable or its environment before the continuation. The backend builds a fresh index for that explicit changed attempt, without replacing an earlier issued handle.",
       "For retry, set existing_executable to the trusted analyzer's absolute local path if using it instead of the acquisition recipe. Semgrep requires local_rules for run-only consent (absolute path to a trusted local YAML file or directory); it must not fetch registry rules under that consent. This never grants new execution, install, source/config or network authority. If repair is exhausted or permission was refused, use action limited with recovery: { failure: partial or complete; disposition: exhausted or permission_refused; detail: what you checked or which permission was refused } and coverage: the specific still-missing rules/files.",
-      "For a retry, include change: { kind: environment or configuration; detail: the actual fix }. Keep the same frozen scope. Repeat with distinct corrective changes as needed, not a fixed number of retries. An identical runtime and recorded change cannot be retried twice; document missing scope if no further concrete repair is possible. The next step reruns only the named tools and requests a new assessment. Record unaddressed scope under unresolved, including selected checks not run and limitations of any alternatives.",
+      "For a retry, include change: { kind: environment or configuration; detail: the actual fix }. Keep the same frozen scope. Repeat with distinct corrective changes as needed, not a fixed number of retries. An identical runtime and recorded change cannot be retried twice; document missing scope if no further concrete repair is possible. The next step reruns only the named tools and requests a new assessment. Reassess any proposed gaps from analyzer selection against the measured results and the current run-consent receipt. Under unresolved, record only current unaddressed scope, including selected checks not run and limitations of alternatives. Do not use selection prose as consent evidence or treat authorization as evidence a tool ran.",
       JSON.stringify({ input_sha256: result.request.input_sha256, decisions: result.request.tools.map(tool => ({
         tool: tool.tool, action: "<accept only after checking coverage, retry after a change, or limited>",
         reason: "<reason, including repair or calibration tried>",
@@ -1561,7 +1590,7 @@ const emitAnalyzerSelection = emissionRow<"analyzer_selection">(
       "# Select analyzers for this frozen repository",
       "Use the admitted language counts and build, workspace, and CI clues below. Registered tools are suggestions, not an allowlist. Inspect the frozen source and actual configuration as needed; do not execute repo code to discover which tools to choose.",
       "Record a run or omit recommendation and concrete reason for every listed tool. In additional_checks use a unique descriptive label (never a registered analyzer or Codebase Memory ID) for each separately authorized invocation that covers a material gap. Otherwise record the uncovered scope in gaps. Omit a tool only if it is inapplicable, declined, or unnecessary for the scope; an earlier failure is not an omission. Select relevant failed tools so calibration can retry them or record an explicit failure. Selecting a tool grants no permission to install or run it; separate policy and consent still apply.",
-      "On a run decision, optionally set existing_executable to the trusted analyzer's absolute local path (native .exe on Windows). If known, check installed locations before requesting acquisition. Semgrep can also specify local_rules, an absolute local YAML file or directory, required with run-only consent. Explicit existing execution never falls back to acquisition.",
+      "On a run decision, optionally set existing_executable to the trusted analyzer's absolute local path (native .exe on Windows). Registered lockfile-matched Node analyzers and already verified offline binaries can resolve without an install. If known, check installed locations before requesting acquisition. Semgrep can also specify local_rules, an absolute local YAML file or directory, required with run-only consent. Explicit existing execution never falls back to acquisition.",
       "Use this JSON shape, replacing placeholder values and retaining the exact input_sha256:",
       JSON.stringify({ input_sha256: result.request.input_sha256,
         decisions: result.request.candidates.map(({ id }) => ({ tool: id, action: "run", reason: "<why this tool fits or should be omitted>" })),

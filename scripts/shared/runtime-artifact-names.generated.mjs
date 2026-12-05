@@ -58,6 +58,7 @@ export const RUNTIME_ARTIFACT_NAMES = [
   "index.json",
   "intake-clarifications.json",
   "intake-summary.json",
+  "intake-verification-command.json",
   "intent-interpretation.json",
   "intent_checkpoint.json",
   "operator-handoff.json",

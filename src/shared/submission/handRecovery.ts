@@ -1,4 +1,4 @@
-// sites-pinned: tests/shared/hand-recovery-uses-the-same-validator.test.ts
+// sites-pinned: tests/purpose-consolidation-regressions.test.mjs
 /**
  * Hand recovery — the ONLY place a human hand may re-land a submission.
  *
@@ -15,6 +15,7 @@
  * distinguishable from one the host got right.
  */
 import { readFile, unlink } from "node:fs/promises";
+import { hashContent } from "../hash.js";
 
 import {
   errorMessage,
@@ -101,7 +102,7 @@ async function resolveLane(
  */
 export async function recoverSubmission(
   request: HandRecoveryRequest,
-  validate: (value: unknown) => SubmissionIssue | null,
+  validate: (value: unknown) => SubmissionIssue | null | Promise<SubmissionIssue | null>,
 ): Promise<HandRecoveryOutcome> {
   const paths = {
     root: request.root,
@@ -149,7 +150,7 @@ export async function recoverSubmission(
     };
   }
 
-  const issue = validate(read.value);
+  const issue = await validate(read.value);
   if (issue !== null) {
     return { ok: false, issue };
   }
@@ -191,6 +192,15 @@ export async function recoverSubmission(
 
   const lane =
     request.lane ?? (await resolveLane(request.artifactsDir, request.submissionId));
+  // Record exact recovery provenance before making the bytes visible to any
+  // normal reader. An interruption cannot expose an unmarked recovered payload.
+  const content_sha256 = hashContent(JSON.stringify(read.value));
+  await appendSubmissionEvent(request.artifactsDir, {
+    contract_version: SUBMISSION_LEDGER_EVENT_CONTRACT_VERSION,
+    run_id: request.runId, submission_id: request.submissionId, lane,
+    kind: "recovery_prepared", content_sha256, message: "validated recovery from " + request.fromPath,
+    recorded_at: new Date().toISOString(),
+  });
   await writeJsonFile(landingPath, read.value);
 
   try {
@@ -200,6 +210,7 @@ export async function recoverSubmission(
       submission_id: request.submissionId,
       lane,
       kind: "recovered_by_hand",
+      content_sha256,
       message: `re-landed by hand from ${request.fromPath}`,
       recorded_at: new Date().toISOString(),
     });
@@ -242,7 +253,7 @@ export async function recoverSubmission(
       throw new Error(
         `hand recovery for '${request.submissionId}' could not record the ledger event ` +
           `(${detail}), and the landed payload could NOT be rolled back (${rollbackDetail}). ` +
-          `The payload IS on disk at ${boundPath} with no recovered_by_hand record — ` +
+          `The payload IS on disk at ${boundPath} with recovery provenance but no landing receipt — ` +
           "remove it or retry the recovery before the next next-step consumes it." +
           (priorContent === null
             ? ""

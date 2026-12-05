@@ -1,4 +1,4 @@
-// sites-pinned: tests/audit/graph-manifest-edges.test.ts, tests/audit/graph-edge-cache.test.ts
+// sites-pinned: tests/graph-source-coverage.test.mjs
 import { posix } from "node:path";
 import type { GraphEdge } from "audit-tools/shared";
 import { graphEdge, resolveManifestRelativeTarget, resolveCandidate, isTypescriptProjectConfigPath } from "../graphPathUtils.js";
@@ -35,7 +35,7 @@ function resolveTypescriptProjectReference(
     return direct;
   }
 
-  return pathLookup.get(posix.join(target, "tsconfig.json").toLowerCase());
+  return pathLookup.get(posix.join(target, "tsconfig.json"));
 }
 
 export function extractTypescriptProjectReferenceEdges(

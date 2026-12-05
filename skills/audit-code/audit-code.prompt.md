@@ -19,6 +19,9 @@ changes. First bootstrap current assets:
 audit-code ensure --quiet
 ```
 
+In a Git checkout quiet preflight does not refresh tracked loader files. Do
+not substitute an install or a forced refresh before freezing source.
+
 Preserve user arguments:
 
 - run from inside the target repository; every command resolves that repository's
@@ -36,7 +39,9 @@ The command prints a JSON step record. Read the prompt file at its
 `prompt_path`, then follow only that prompt. Do not inspect workload, result,
 schema, or state files unless the current prompt directs you to them.
 
-For a purpose review step, dispatch required independent assignments in fresh
+At intake preserve delta scope, explicit completeness or design questions,
+and required independence. Do not ask the user to select a depth or challenge
+preset. For a review step, dispatch required independent assignments in fresh
 contexts with only their bound prompts and allowed evidence. Do not relay
 other reviewers' conclusions to the independent behavior reviewer. Perform
 explicitly lead-owned work in this conversation or delegate it as instructed.

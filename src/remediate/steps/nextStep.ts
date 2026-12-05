@@ -343,6 +343,7 @@ function inputValues(input?: string | string[]): string[] {
 export async function resolveInputPaths(
   root: string,
   input?: string | string[],
+  discoverDefault = true,
 ): Promise<InputResolution> {
   const auditDir = auditArtifactsDir(root);
   const workingReportPaths = new Set([auditFindingsPath(auditDir), auditReportPath(auditDir)]);
@@ -373,7 +374,7 @@ export async function resolveInputPaths(
     };
   }
 
-  const checked = defaultInputCandidates(root);
+  const checked = discoverDefault ? defaultInputCandidates(root) : [];
   // Default discovery probes the same logical artifact (the audit output) in
   // several canonical locations and two formats. Select the single
   // highest-priority match — never feed both the structured contract and its
@@ -527,7 +528,8 @@ function hasUnansweredClarification(state: RemediationState): boolean {
  *     a phase P > 0 — i.e. a lower foundations phase precedes it (and, by the
  *     barrier, is fully VERIFIED-complete now); AND
  *   - phase P is at its untouched entry — every block at phase P still has all
- *     its items `pending` (nothing dispatched yet).
+ *     its eligible items untouched. An owner decline before dispatch is not
+ *     evidence that the phase began.
  * The second clause makes the predicate pure and reblock-safe: it fires exactly
  * once as foundations→consumers crosses into P, never again on P's later
  * intra-phase levels, and re-fires only if a coarse re-block reopens the lower
@@ -547,7 +549,11 @@ export function phaseBoundaryToGate(state: RemediationState): number | null {
   if (dispatchPhase <= 0) return null;
   const pristine = plan.units
     .filter((b) => phaseOf(b) === dispatchPhase)
-    .every((b) => items[b.id]?.status === "pending");
+    .every(({ id }) => {
+      const item = items[id];
+      return item?.status === "pending" ||
+        (item?.status === "ignored" && !item.started_at && !item.rework_count);
+    });
   return pristine ? dispatchPhase : null;
 }
 
@@ -817,7 +823,10 @@ export function renderImplementDispatchPrompt(
     "Review each exact declared command and the repository instructions or scripts it maps to. Before dispatch, report the required runtimes and dependencies and, for any necessary isolated fixtures, how startup, readiness checks, and teardown will be handled. Report missing, unverified, or separately authorized prerequisites as blockers instead of assuming readiness. Do not infer database access from arbitrary command text or substitute live services or production credentials.",
     "This preview does not run the commands or start fixtures. These work-item tests are separate from repository verification.",
     "",
-    "The file lists the issued wave. Give each item's prompt to a worker. Do not start unissued units; units with overlapping write scope wait for a later wave.",
+    "The file lists the issued wave. Only dispatch unstarted items. Do not start unissued units; units with overlapping write scope wait for a later wave.",
+    ...(ingested.issues.some(issue => issue.code === "submission_missing_head_changed") ? [
+      "Hold the named items with missing results on a changed checkout. Check the original worker first; until its landing is known, do not delegate or redo those items.",
+    ] : []),
     "",
     ...report,
     ...(reportNamesResultFiles(ingested) ? ["Change only the result files named above.", ""] : []),
@@ -832,6 +841,9 @@ export function renderImplementDispatchPrompt(
   return `\n${promptLines.join("\n")}\n`;
 }
 
+// sites-pinned: tests/remediation-closure-identity.test.mjs, tests/plan-authority.test.mjs
+type VerifiedPhaseCandidate = { head: string; stillCurrent: () => Promise<boolean>; pause: () => Promise<RemediateOutcome> };
+
 async function buildImplementDispatchStep(ctx: {
   root: string;
   artifactsDir: string;
@@ -840,6 +852,7 @@ async function buildImplementDispatchStep(ctx: {
   store: StateStore;
   runLogger: RunLogger;
   reconcileOnly?: boolean;
+  verifiedCandidate?: VerifiedPhaseCandidate;
 }): Promise<RemediateOutcome> {
   const { root, artifactsDir, state, store, runLogger } = ctx;
   const runId = requireStateRunId(state);
@@ -933,7 +946,9 @@ async function buildImplementDispatchStep(ctx: {
       allowedCommands: [next], stopCondition: "Return only results from the existing bound handoff.", artifactPaths: {},
     }) };
   }
-  const baselineCommit = await headCommit(root);
+  const verifiedCandidate = ctx.verifiedCandidate;
+  if (verifiedCandidate && !await verifiedCandidate.stillCurrent()) return verifiedCandidate.pause();
+  const baselineCommit = verifiedCandidate?.head ?? await headCommit(root);
   if (!baselineCommit) {
     throw new Error("Cannot prepare remediation host work without a repository HEAD commit.");
   }
@@ -943,6 +958,7 @@ async function buildImplementDispatchStep(ctx: {
       root, artifactsDir, runId, baselineCommit, state: boundaryState,
     });
   } catch (error) {
+    if (verifiedCandidate && !await verifiedCandidate.stillCurrent()) return verifiedCandidate.pause();
     if (!(error instanceof RemediationHostPreparationError)) throw error;
     const sourcePath = join(artifactsDir, STATE_FILENAME);
     const diagnosticsPath = join(artifactsDir, "steps", "handoff-repair.json");
@@ -970,6 +986,7 @@ async function buildImplementDispatchStep(ctx: {
       RETIRED_DISPATCH_SHAPE_MESSAGE,
     );
   }
+  if (verifiedCandidate && !await verifiedCandidate.stillCurrent()) return verifiedCandidate.pause();
   if (
     !state.conformance_review || state.host_handoff?.workload_sha256 !==
     handoff.handoff_record.workload_sha256
@@ -1001,11 +1018,13 @@ async function buildImplementDispatchStep(ctx: {
   // between sections (the measured friction: a host parser special-casing "no
   // result file exists").
   const nextCommand = loaderCommand("next-step");
+  if (verifiedCandidate && !await verifiedCandidate.stillCurrent()) return verifiedCandidate.pause();
   return {
     kind: "emit",
     step: await writeCurrentStep({
       stepKind: "dispatch_implement",
-      status: "ready",
+      status: handoff.workload.work_items.every(item => ingested.issues.some(issue =>
+        issue.work_item_id === item.id && issue.code === "submission_missing_head_changed")) ? "blocked" : "ready",
       runId,
       repoRoot: root,
       artifactsDir,
@@ -1104,6 +1123,12 @@ async function activateIntakePlan(root: string, artifactsDir: string, origin: "n
     : outcome.state;
 }
 
+// Intake can return multiple host steps before there is a remediation state.
+// Keep this run-scoped operator choice outside the independently reviewed plan.
+function intakeVerificationCommandPath(artifactsDir: string): string {
+  return join(artifactsDir, "intake-verification-command.json");
+}
+
 async function activateApprovedPlan(
   root: string, artifactsDir: string, existing: RemediationState,
   origin: "new_pre_edit_run" | "existing_run",
@@ -1114,6 +1139,9 @@ async function activateApprovedPlan(
   if (!approved) return { kind: "blocked", reason: "No current independently approved executable plan exists. Re-run planning; unreviewed projections cannot dispatch." };
   const facts = (await readProjectFacts(artifactsDir)) ?? neutralProjectFacts();
   const { canonical, source } = approved;
+  const explicitTest = origin === "new_pre_edit_run"
+    ? (await readOptionalJsonFile<{ command: string }>(intakeVerificationCommandPath(artifactsDir)))?.command
+    : existing.plan?.test_command_source !== "project_facts" ? existing.plan?.test_command : undefined;
   let plan: RemediationPlan = {
     ...canonical.plan,
     source: "execution_plan",
@@ -1124,7 +1152,8 @@ async function activateApprovedPlan(
     project_type: facts.project_type,
     candidate_closing_actions: facts.candidate_closing_actions,
     audit_read: source.audit_read,
-    ...(facts.commands.test ? { test_command: renderPromptCommand(facts.commands.test), test_command_source: "project_facts" as const } : {}),
+    ...(explicitTest ? { test_command: explicitTest, test_command_source: "explicit" as const }
+      : facts.commands.test ? { test_command: renderPromptCommand(facts.commands.test), test_command_source: "project_facts" as const } : {}),
     ...(facts.commands.e2e ? { e2e_command: renderPromptCommand(facts.commands.e2e), e2e_command_source: "project_facts" as const } : {}),
   };
   plan = await applyCheckpointIntentOrdering(artifactsDir, plan);
@@ -2203,12 +2232,14 @@ function explicitFinalGateTestCommand(state: RemediationState): string[] | undef
  * pass OR the gate is GREEN — in which case the caller proceeds to dispatch the
  * phase.
  */
-async function runPhaseBoundaryGate(ctx: {
+// sites-pinned: tests/remediation-closure-identity.test.mjs
+export async function runPhaseBoundaryGate(ctx: {
   root: string;
   artifactsDir: string;
   state: RemediationState;
   options: NextStepOptions;
   runLogger: RunLogger;
+  onVerified?: (candidate: VerifiedPhaseCandidate) => void;
 }): Promise<RemediateOutcome | null> {
   const { root, artifactsDir, state, options, runLogger } = ctx;
   admitRemediationDirtyBaseline(state);
@@ -2244,7 +2275,32 @@ async function runPhaseBoundaryGate(ctx: {
   //
   // A boundary that re-dispatches work will get a different id on the next call
   // and the floor re-runs — which is correct: the tree it certified is gone.
-  const tree = await worktreeContentId(root);
+  const currentCandidate = async () => {
+    const head = await headCommit(root);
+    const content = await worktreeContentId(root);
+    return head && content && await headCommit(root) === head ? head + ":" + content : null;
+  };
+  const tree = await currentCandidate();
+  const candidateChanged = async (): Promise<RemediateOutcome> => {
+    const reason = "Candidate identity changed or could not be established during phase verification.";
+    await recordFinalGateOutcome({
+      artifactsDir, state, scope, gateKey, runLogger, outcome: "disabled",
+      passed: false, commandsRun: 0, reason: reason + " Any command verdict is withheld.",
+    });
+    return { kind: "emit", step: await writeCurrentStep({
+      stepKind: "final_gate_red", status: "blocked", runId: stateRunId(state), repoRoot: root, artifactsDir,
+      prompt: "# Remediation paused: candidate verification is stale\n\n" + reason +
+        " No work was dispatched. Stabilize the checkout and run next-step to verify this candidate.",
+      allowedCommands: [loaderCommand("next-step")],
+      stopCondition: "Reverify the stable candidate before dispatching the next phase.",
+    }) };
+  };
+  const allowDispatch = async () => {
+    const stillCurrent = async () => !!tree && await currentCandidate() === tree;
+    if (!tree || !await stillCurrent()) return candidateChanged();
+    ctx.onVerified?.({ head: tree.split(":")[0]!, stillCurrent, pause: candidateChanged });
+    return null;
+  };
   const testCommand = explicitFinalGateTestCommand(state);
   const binding = finalGateBinding(root, testCommand);
 
@@ -2255,7 +2311,7 @@ async function runPhaseBoundaryGate(ctx: {
   // known and was already recorded. A HIT is therefore a full substitute,
   // including for a RED one (see {@link readFinalGateVerdict} — the pause is
   // rebuilt from the cached results rather than re-derived).
-  // sites-pinned: tests/plan-authority.test.mjs
+  // sites-pinned: tests/remediation-closure-identity.test.mjs, tests/plan-authority.test.mjs
   const cached = await readFinalGateVerdict(artifactsDir, scope, tree, binding, options.retryFinalGate);
   if (cached !== undefined) {
     // Recorded as a distinct outcome from a real run: the judge is `history`,
@@ -2276,7 +2332,7 @@ async function runPhaseBoundaryGate(ctx: {
         `recorded_at ${cached.recorded_at}); the floor was NOT re-run because the tree it ` +
         "would run against has not changed",
     });
-    if (cached.passed) return null; // cached green (or scope-out) → dispatch
+    if (cached.passed) return allowDispatch(); // cached green (or scope-out) → dispatch
     // Cached RED. The run has not progressed since that verdict — the pause
     // mutates nothing — so re-entering it is the same pause, rebuilt from the
     // cached command results so the record keeps its failing command, exit code
@@ -2310,6 +2366,7 @@ async function runPhaseBoundaryGate(ctx: {
     note: gateKey,
   });
   const gate = await runToolOwnedFinalGate(root, { runner: options.finalGateRunner, testCommand });
+  if (!tree || await currentCandidate() !== tree) return candidateChanged();
   await writeFinalGateVerdict(artifactsDir, {
     scope,
     tree,
@@ -2333,7 +2390,7 @@ async function runPhaseBoundaryGate(ctx: {
       : {}),
     durationMs: Date.now() - gateStart,
   });
-  if (gate.passed) return null; // green (or declared-out-of-scope) → dispatch
+  if (gate.passed) return allowDispatch(); // green (or declared-out-of-scope) → dispatch
 
   // RED at the boundary. The next phase does NOT dispatch — but nothing is
   // re-opened or closed either; the run pauses exactly where it stands.
@@ -3540,12 +3597,14 @@ export function buildMainObligations(ctx: RemediateCtx, deferredReplan = false):
           // whole-repo suite once over the just-landed foundations. A red PAUSES
           // here (an emitted step, no state written); green / no-boundary falls
           // through to dispatch.
+          let verifiedCandidate: VerifiedPhaseCandidate | undefined;
           const gated = await runPhaseBoundaryGate({
             root,
             artifactsDir,
             state: s,
             options,
             runLogger,
+            onVerified: candidate => { verifiedCandidate = candidate; },
           });
           if (gated) return gated;
           return buildImplementDispatchStep({
@@ -3555,6 +3614,7 @@ export function buildMainObligations(ctx: RemediateCtx, deferredReplan = false):
             options,
             store,
             runLogger,
+            verifiedCandidate,
           });
         }
         // Dead-end pending nodes that can never enter the frontier (INV-RS-01)
@@ -3737,17 +3797,21 @@ async function advanceUnderPhaseLock(deps: {
     await assertNoUnresolvedClosingAction(artifactsDir);
   } catch (error) {
     if (!(error instanceof UnresolvedClosingActionError)) throw error;
-    let unresolved = error;
+    let unresolved: UnresolvedClosingActionError | undefined = error;
     if (state && !pendingReplan) {
       try {
         const completed = await retryClosing(state);
         if (completed) return completed;
+        // A durably successful local commit may have been promoted to the
+        // prepared checkpoint without reporting or authorizing delivery.
+        await assertNoUnresolvedClosingAction(artifactsDir);
+        unresolved = undefined;
       } catch (reconcileError) {
         if (!(reconcileError instanceof UnresolvedClosingActionError)) throw reconcileError;
         unresolved = reconcileError;
       }
     }
-    return emitUnresolvedClosingStep(root, artifactsDir, state, unresolved, assertPhaseOwnership);
+    if (unresolved) return emitUnresolvedClosingStep(root, artifactsDir, state, unresolved, assertPhaseOwnership);
   }
   const noOtherRequest = options.severity === undefined && options.findingIds === undefined &&
     options.guidanceFile === undefined && options.guidanceText === undefined && options.verificationCommand === undefined &&
@@ -3810,15 +3874,6 @@ async function advanceUnderPhaseLock(deps: {
     if (options.guidanceText !== undefined) applyGuidanceText(artifactsDir, options.guidanceText);
   }
 
-  // sites-pinned: tests/functional-regressions.test.mjs, tests/remediate-resume-choice.test.mjs
-  if (options.verificationCommand !== undefined && state?.plan) {
-    if (!parseCommandString(options.verificationCommand)[0]) {
-      throw new Error("--verification-command must name an executable command");
-    }
-    state.plan.test_command = options.verificationCommand;
-    state.plan.test_command_source = "explicit";
-    await store.saveState(state);
-  }
   // step_count is incremented once per host invocation. The `counted` flag guards
   // the shared `countStep` closure so the forceReplan preamble, the pre-intake
   // obligation executors, and the post-intake count point can never double-count
@@ -3835,11 +3890,15 @@ async function advanceUnderPhaseLock(deps: {
     await store.saveState(current);
   };
 
-  const inputResolution = await resolveInputPaths(root, options.input);
+  // Conversation guidance is a chosen source; a working report is not selected
+  // unless the operator names it. Keep this true on resume of guidance intake.
+  const ip = intakePaths(artifactsDir);
+  const guidanceSupplied = Boolean(options.guidanceFileSupplied || options.guidanceFile || options.guidanceText !== undefined);
+  const inputResolution = await resolveInputPaths(root, options.input,
+    !guidanceSupplied && !existsSync(ip.conversationStart));
 
   // Pre-read the once-async signals the pre-intake derive()s consume
   // synchronously (no transition inside this advance call rewrites either file).
-  const ip = intakePaths(artifactsDir);
   const checkpointPath = ip.intentCheckpoint;
   // LENIENT: this read feeds the pre-intake derive()s, whose confirmation
   // obligation is what REFUSES a malformed checkpoint by name and re-asks. A
@@ -3905,11 +3964,25 @@ async function advanceUnderPhaseLock(deps: {
     boundSource?.sources.map(source => source.path).filter(path => resolve(path) !== resolve(ip.brief)),
   );
 
-  const guidanceSupplied = Boolean(options.guidanceFileSupplied || options.guidanceFile || options.guidanceText !== undefined);
   const conflictingInput = hasIntakeConflict({
     selectionAlreadyBound: recordedSelection !== undefined, inputSelectionChanged, suppliedInput: inputResolution.supplied,
     suppliedInputUnchanged, guidanceFileSupplied: guidanceSupplied, sourceAlreadyBound: boundSource !== undefined, entryState: state,
   });
+  // A replacement request cannot configure the bound run unless the input
+  // admission gate accepts it.
+  const override = options.verificationCommand;
+  if (override !== undefined && !conflictingInput) {
+    if (!parseCommandString(override)[0]) {
+      throw new Error("--verification-command must name an executable command");
+    }
+    if (state?.plan) {
+      state.plan = { ...state.plan, test_command: override, test_command_source: "explicit" };
+      await store.saveState(state);
+      await writeJsonFile(join(artifactsDir, "remediation_plan.json"), state.plan);
+    } else {
+      await writeJsonFile(intakeVerificationCommandPath(artifactsDir), { command: override });
+    }
+  }
   const replanRequested = Boolean(pendingReplan || options.forceReplan || pendingPlanSubmission || revisionMismatch);
   const deferredReplan = replanRequested && pendingWaveSimplification(state) !== undefined;
 
