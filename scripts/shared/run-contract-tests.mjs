@@ -61,9 +61,9 @@ const release = acquireDistOwnership("suite", token);
 try {
   const before = worktreeTrees(root)?.tree ?? null;
   if (!before) throw new Error("Could not bind tests to a Git worktree tree");
-  // On Windows the full fixture inventory can exceed two minutes while still
-  // making progress. Keep a finite deadline and require the same complete TAP.
-  const timeoutMs = process.platform === "win32" ? 240_000 : 120_000;
+  // The full fixture inventory can exceed two minutes on Windows and hosted Linux
+  // while making progress. Keep a four-minute deadline and require complete TAP.
+  const timeoutMs = 240_000;
   const result = spawnSync(process.execPath, ["--test", "--test-reporter=tap", ...paths], {
     cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], windowsHide: true, timeout: timeoutMs,
   });
