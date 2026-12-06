@@ -1,7 +1,8 @@
 // sites-pinned: tests/purpose-handoff-entry.test.mjs
 import { preparePurposeAuditStep } from "./purposeAuditStep.js";
 import { legacyQuestionPartialStep } from "./legacyQuestionPartial.js";
-import { ARTIFACT_DEFINITIONS } from "../io/artifacts.js";
+import { ARTIFACT_DEFINITIONS, expectedQuestionMarkdown } from "../io/artifacts.js";
+import { readOwnedReportPublication, withReportPublicationHold } from "../io/reportPublication.js";
 import { hashArtifactValue } from "../../shared/artifactFreshness.js";
 import { analyzerCalibrationRequest, currentAnalyzerCalibration, readAnalyzerCoverageGaps } from "../orchestrator/analyzerCalibration.js";
 import { hashContent } from "../../shared/hash.js";
@@ -34,6 +35,8 @@ import {
   writeJsonFile,
   toPromptPathToken,
   AUDIT_FINDINGS_FILENAME,
+  promotedAuditFindingsPath,
+  promotedAuditReportPath,
   isFileMissingError,
   readOptionalJsonFile,
   resolveRunBoundDesignReview,
@@ -392,7 +395,33 @@ async function cmdNextStepBody(
   // so it is not rolled over. Must run BEFORE the sweep, the mkdir and applyGuidanceFile
   // below (fresh guidance must never be swept), and before the fold loads the
   // bundle (a retained `complete` state would short-circuit every derivation).
-  await rollOverFinishedRun(artifactsDir, root);
+  let presentedRecoveredReport = false;
+  await rollOverFinishedRun(artifactsDir, root, undefined, async assertTreeOwnership => {
+    // The shared step file is not a receipt that the host got the response.
+    if (hasFlag(argv, "--start-new")) return false;
+    const marker = await readOptionalJsonFile<unknown>(join(artifactsDir, "purpose-completion.json"));
+    if (marker === undefined) return false;
+    const report = promotedAuditReportPath(artifactsDir);
+    const findings = promotedAuditFindingsPath(artifactsDir);
+    return withReportPublicationHold(artifactsDir, async assertDestination => {
+      if (await expectedQuestionMarkdown(artifactsDir) == null || !await readOwnedReportPublication(artifactsDir)) {
+        throw new Error("Completed purpose audit has no matching verified report pair.");
+      }
+      await assertTreeOwnership();
+      await assertDestination();
+      await NEXT_STEP_EMISSION.emitPlan(currentStepPlan({
+        repoRoot: root, artifactsDir, runId: null, stepKind: "purpose_review", status: "complete",
+        prompt: "Present the purpose audit report at " + toPromptPathToken(report) +
+          " and state its remaining coverage limits. Start a new audit only at the operator's request, with " +
+          renderAuditCommand(["next-step", "--root", root, "--artifacts-dir", artifactsDir, "--start-new"]) + ".",
+        stopCondition: "Present the report and stop.", allowedCommands: [],
+        artifactPaths: { report, findings }, access: { read_paths: [report, findings], write_paths: [] },
+      }));
+      presentedRecoveredReport = true;
+      return true;
+    });
+  });
+  if (presentedRecoveredReport) return;
   // Pre-run sweep (docs-14; one rule, 74c89b226ab9b9cd): clear a stale working
   // dir so the fresh run starts clean — one whose run is `not_started` (junk
   // from a run that never got going). The rule is the same one the `cleanup`

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {execFile} from "node:child_process";
 import {mkdir, mkdtemp, readFile, realpath, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -6,6 +7,7 @@ import {basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep} 
 import test from "node:test";
 import {promisify} from "node:util";
 import {persistAnalyzerSettings} from "../dist/shared/analyzerPolicy.js";
+import {readAnalyzerCoverageGaps} from "../dist/audit/orchestrator/analyzerCalibration.js";
 import {EXTERNAL_ANALYZER_CANDIDATES} from "../dist/shared/analyzers/candidates.js";
 
 const refs = ["src/app.ts", "src/value.ts"].map(path => ({path,start_line:1,end_line:1}));
@@ -135,6 +137,15 @@ async function plan(t) {
 
 test("normal entry: parallel blind reviewer, unavailable resume, seal, preserved merge and publication",async t=>{
   const {next,discovery,invoke}=await plan(t);
+  // A retained checkpoint may have raw analyzer statuses without a current
+  // calibration receipt, including after the evidence has changed.
+  const retained=join(discovery.repo_root,"retained-calibration-fixture");
+  await put(join(retained,"analyzer-calibration.json"),{input_sha256:"0".repeat(64),decisions:[],unresolved:[]});
+  const coverage=await readAnalyzerCoverageGaps(retained,{external_analyzer_acquisition:{enabled:true,tool_statuses:[
+    {tool:"eslint",status:"failed",resolved:true},
+    {tool:"knip",status:"success",resolved:true},
+  ]}});
+  assert.deepEqual(coverage,["eslint (failed): no current analyzer calibration verifies coverage."]);
   const behavior=one(discovery,"behavior");
   const leadKeys=laneKeys(discovery,"lead");
   assert.equal(leadKeys.length,2);
@@ -212,6 +223,9 @@ test("normal entry: parallel blind reviewer, unavailable resume, seal, preserved
   const pausedReport=await readJson(pausedAfterCheck.artifact_paths.findings);
   const pausedProse=await readFile(pausedAfterCheck.artifact_paths.report,"utf8");
   assert.equal(pausedAfterCheck.status,"blocked");
+  const pausedAnalyzerGaps=pausedReport.question_review.analyzer_coverage_gaps;
+  assert.ok(pausedAnalyzerGaps.some(gap=>gap.includes("Source used directly")));
+  for (const gap of pausedAnalyzerGaps) assert.ok(pausedProse.includes(gap),gap);
   assert.ok(pausedReport.findings.some(finding=>finding.summary==="Number formatting yields text."));
   assert.match(pausedProse,/Number formatting yields text\./);
   assert.doesNotMatch(pausedProse,/The input is mutated before the returned text is formatted\./);
@@ -223,6 +237,14 @@ test("normal entry: parallel blind reviewer, unavailable resume, seal, preserved
     evidence:[{source:app,establishes:"splice(0) changes the original object before the failure return."}],check_ids:[]}];
   await worker(reconsider,one(reconsider,"lead_synthesis"),{...empty,relationships:relations,disputes:[{claim:lead,disposition:"confirmed",
     rationale:"Retain the narrower observed effect.",evidence,check_ids:[checks.receipts[0].id]}]},"degraded");
+  // A pause still applies when final integration is already sealed. The
+  // accepted decisions are projected, but no completed report is promoted.
+  const pausedWithFinal=await next("--pause-audit");
+  const finalPauseReport=await readJson(pausedWithFinal.artifact_paths.findings);
+  assert.equal((await invoke("status")).status,"partial");
+  assert.ok(finalPauseReport.question_review.material_gaps.includes("The operator paused this audit."));
+  assert.match(await readFile(pausedWithFinal.artifact_paths.report,"utf8"),/The operator paused this audit\./);
+  assert.equal(finalPauseReport.findings.length,2);
   const done=await next();
   assert.equal(done.status,"blocked");
   const report=await readJson(done.artifact_paths.findings);
@@ -248,4 +270,36 @@ test("normal entry: parallel blind reviewer, unavailable resume, seal, preserved
   assert.ok(report.question_review.material_gaps.some(gap=>gap.startsWith("Unresolved flow:")));
   assert.equal(archive.candidate_dispositions.find(row=>row.answer_id===second.answer_id).disposition,"merged");
   assert.ok(archive.candidate_dispositions.every(row=>row.final_finding_id));
+  // Simulate the durable files left just after terminal promotion, before
+  // next-step writes the completed handoff. The prior partial step is still current.
+  const artifacts = done.artifacts_dir;
+  const complete = structuredClone(report);
+  complete.question_review.completion = "complete";
+  delete complete.question_review.material_gaps;
+  const markdown = "# Fixture completed audit\n";
+  const machine = JSON.stringify(complete);
+  const digest = value => createHash("sha256").update(value).digest("hex");
+  for (const dir of [artifacts, dirname(artifacts)]) {
+    await writeFile(join(dir,"audit-report.md"),markdown);
+    await writeFile(join(dir,"audit-findings.json"),machine);
+  }
+  await put(join(dirname(artifacts),"audit-report-publication.json"),{
+    version:1, markdown_sha256:digest(markdown), findings_sha256:digest(machine),
+  });
+  await put(join(artifacts,"purpose-completion.json"),{
+    version:1, snapshot:complete.question_review.snapshot_id, markdown_hash:digest(markdown), findings_hash:digest(machine),
+  });
+  await put(join(artifacts,"run-ended.json"),{});
+  const recovered = await next();
+  assert.equal(recovered.step_kind,"purpose_review");
+  assert.equal(recovered.status,"complete");
+  assert.equal(await readFile(recovered.artifact_paths.report,"utf8"),markdown);
+  assert.equal(await readFile(recovered.artifact_paths.findings,"utf8"),machine);
+  assert.equal((await invoke("status")).status,"complete");
+  // A persisted completion step is not proof that a caller got the response.
+  const replay = await next();
+  assert.equal(replay.status,"complete");
+  assert.equal(await readFile(replay.artifact_paths.findings,"utf8"),machine);
+  await next("--start-new");
+  await assert.rejects(readFile(join(artifacts,"purpose-completion.json")), {code:"ENOENT"});
 });

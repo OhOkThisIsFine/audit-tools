@@ -204,13 +204,14 @@ export async function preparePurposeAuditStep(opts: {
   let provisionalConsolidations: Parameters<typeof buildPurposeReport>[0]["consolidations"];
   let provisionalSharedCauseGroups: Parameters<typeof buildPurposeReport>[0]["sharedCauseGroups"];
   let provisionalGaps: string[] = [];
+  const pauseReason = "The operator paused this audit.";
   async function writePartial(markdown: string, findings: ReturnType<typeof buildPurposeReport>) {
     return withArtifactTreeHold(artifactsDir, undefined, assertOwnership =>
       writePurposePartial(artifactsDir, markdown, findings, assertOwnership));
   }
   async function emit(stage: string, specs: FanoutLaneSpec[], detail: readonly string[] = []): Promise<Step> {
     if (opts.pause || specs.every(spec => unavailableLanes.has(spec.id))) {
-      const reason = opts.pause ? "The operator paused this audit." : "The required reviewer context is unavailable.";
+      const reason = opts.pause ? pauseReason : "The required reviewer context is unavailable.";
       const fallback = makePurposeReportBinding({ snapshotId: snapshot, sources, followupKey: "pause",
         lens: { id: "paused-review", purpose: "Resume the frozen audit", distinct_contribution: "Preserve pending evidence",
           prompt: "Resume the frozen audit", nodes: [], primary_regions: [], inspect_regions: [] } });
@@ -226,7 +227,9 @@ export async function preparePurposeAuditStep(opts: {
       });
       const markdown = ["# " + basename(root) + " audit", "", "Partial audit. " + reason, "",
         renderPurposeSynthesis({ relationships: [], disputes: [], checks: [], unresolved: [] }, findings, "", []),
-        "## Remaining evidence and review", "", ...gaps.map(gap => "- " + gap), ""].join("\n");
+        "## Remaining evidence and review", "",
+        ...(findings.question_review.analyzer_coverage_gaps ?? []).map(gap => "- " + gap),
+        ...gaps.map(gap => "- " + gap), ""].join("\n");
       const files = await writePartial(markdown, findings);
       // Materialize unavailable lanes again to expose their exact response path.
       // Do not issue fresh work when the operator deliberately paused.
@@ -1066,7 +1069,8 @@ export async function preparePurposeAuditStep(opts: {
       bindings: [...bindings, ...(behavior ? [behaviorBinding] : []), ...supportCandidates.map(item => item.binding)], submissions, ...projection,
       auditRead: await readAuditReadState(sourceRoot, null, { excludePaths: await readRunSnapshotLinks(artifactsDir) }),
       analyzerCoverageGaps: await readAnalyzerCoverageGaps(artifactsDir, bundle),
-      materialGaps: [...new Set([...sourceLimits, ...inaccessible.map(request => request.question + " " + request.why),
+      materialGaps: [...new Set([...(opts.pause ? [pauseReason] : []), ...sourceLimits,
+        ...inaccessible.map(request => request.question + " " + request.why),
         ...supportResults.slice(0, ordinarySupportCount).flatMap((result, i) =>
           remainingSupplement(support[i]!, inspection.uncovered, acceptedTraces) ? result!.unresolved : []),
         ...inspection.uncovered.filter(region => comprehensive && (!focusedPaths || focusedPaths.includes(region.path)))
@@ -1260,7 +1264,8 @@ export async function preparePurposeAuditStep(opts: {
         ". State the remaining evidence and coverage obligations. Resume with: " + command +
         (retry ? "\nIf a named coverage blocker is now cleared, reopen only those obligations: " + retry : "") +
         (retrySynthesis ? "\nIf a named synthesis gap can now be settled, reopen only integration: " + retrySynthesis : ""),
-      stopCondition: "Partial audit: unresolved required evidence remains. Preserve the frozen snapshot and accepted work.",
+      stopCondition: (opts.pause ? pauseReason : "Partial audit: unresolved required evidence remains.") +
+        " Preserve the frozen snapshot and accepted work.",
       allowedCommands: [command, ...(retry ? [retry] : []), ...(retrySynthesis ? [retrySynthesis] : [])], artifactPaths: { ...files, map: partialMap, purpose_archive: partialArchive },
       access: { read_paths: [files.report, files.findings, partialMap, partialArchive], write_paths: [] },
       progress: { summary: "Partial audit, with exact remaining evidence listed in the report", pending_packets: 0 },

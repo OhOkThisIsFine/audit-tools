@@ -38,6 +38,9 @@ step resumes that work; use the report's explicit coverage-retry command if a
 named coverage blocker has been cleared. Neither operation starts a new audit.
 Follow checkpoint migration instructions without discarding accepted evidence.
 
+Once an audit completes, an ordinary next step presents its saved report again.
+When the operator requests a new audit, start it with `audit-code next-step --start-new`.
+
 ## Loader protocol
 
 Bootstrap once, then request one step at a time:

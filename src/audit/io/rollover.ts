@@ -118,9 +118,12 @@ function warn(message: string): void {
  * working copies it already deleted or allow the next run to adopt old consent.
  * If diagnostics cannot be archived or the snapshot cannot be removed, the
  * sweep does not begin: the working dir retains what is needed to retry.
- * Returns whether it rolled the dir over.
+ * Returns whether it rolled the dir over. Before starting a fresh sweep, the
+ * CLI may recover a terminal handoff that was interrupted after publication.
  */
-export async function rollOverFinishedRun(artifactsDir: string, root?: string, runLogger?: RunLogger): Promise<boolean> {
+export async function rollOverFinishedRun(artifactsDir: string, root?: string, runLogger?: RunLogger,
+  recoverTerminal?: (assertOwnership: import("../../shared/io/fileLock.js").AssertLockOwnership) => Promise<boolean>,
+): Promise<boolean> {
   if (!existsSync(runEndedPath(artifactsDir))) return false;
   await assertOutsideAuthoritativeGuards(artifactsDir);
   return await withArtifactTreeHold(artifactsDir, runLogger, async (assertOwnership) => {
@@ -128,6 +131,7 @@ export async function rollOverFinishedRun(artifactsDir: string, root?: string, r
     if (await hasPendingFoldReceipt(artifactsDir)) return false;
     const marker = await readOptionalJsonFile<{ sweep_ready?: boolean }>(markerPath);
     if (marker === undefined) return false;
+    if (!marker.sweep_ready && await recoverTerminal?.(assertOwnership)) return false;
     const digests = (paths: string[]) => Promise.all(paths.map(path =>
       readFile(path).then(bytes => hashContent(bytes)).catch(error => {
         if (!isFileMissingError(error)) throw error;

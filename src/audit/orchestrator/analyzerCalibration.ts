@@ -183,13 +183,17 @@ export function currentAnalyzerCalibration(value: unknown, request: AnalyzerCali
   return answer.data;
 }
 
-/** Report only operator dispositions bound to the evidence still in use. */
+// sites-pinned: tests/purpose-handoff-entry.test.mjs
+/** Use calibrated dispositions when current; otherwise keep observed gaps visible. */
 export async function readAnalyzerCoverageGaps(artifactsDir: string, bundle: ArtifactBundle): Promise<string[]> {
   const raw = await readOptionalJsonFile<unknown>(join(artifactsDir, "analyzer-calibration.json"));
-  if (!raw) return [];
   const selection = await readOptionalJsonFile<unknown>(join(artifactsDir, "analyzer-selection.json"));
-  const receipt = currentAnalyzerCalibration(raw, analyzerCalibrationRequest(bundle, selection));
-  if (!receipt || receipt.decisions.some(row => row.action === "retry")) return [];
+  const request = analyzerCalibrationRequest(bundle, selection);
+  const receipt = currentAnalyzerCalibration(raw, request);
+  if (!receipt || receipt.decisions.some(row => row.action === "retry")) {
+    return request.tools.filter(tool => tool.incomplete).map(tool =>
+      tool.tool + " (" + tool.status + "): no current analyzer calibration verifies coverage.");
+  }
   // Selection precedes execution and can contain superseded permission or coverage assumptions.
   // Only the calibrated measurement may supply report coverage notes.
   const notes = [

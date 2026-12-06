@@ -9,7 +9,7 @@ export interface AuditArgumentContract {
 const COMMON_VALUES = ["--root", "--artifacts-dir"] as const;
 export const NEXT_STEP_ARGUMENTS: AuditArgumentContract = {
   values: ["--guidance", "--guidance-file", "--timeout", "--since"],
-  switches: ["--auto-fix", "--dry-run", "--pause-audit", "--retry-coverage", "--retry-synthesis"],
+  switches: ["--auto-fix", "--dry-run", "--pause-audit", "--retry-coverage", "--retry-synthesis", "--start-new"],
 };
 export function auditArgumentNames(contract: AuditArgumentContract): string[] {
   return [...auditValueNames(contract), ...(contract.switches ?? []), "--help", "-h"];

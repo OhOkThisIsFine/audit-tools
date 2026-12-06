@@ -152,6 +152,26 @@
     }
   },
   "reviews": {
+    "1afe95f2f6418037": {
+      "reviewed_by": "dot-patch-behavior",
+      "attester_class": "agent",
+      "checked": "Independent exact-tree review checked terminal replay versus explicit rollover, cancellation lock ordering, analyzer coverage, snapshot byte binding, and the release precursor changes.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "52df6c508731f5f1d4c9decf2bf2f313b6c0c469",
+        "ran_at": "2026-12-06T20:01:49.436Z"
+      },
+      "attested_at": "2026-12-06T20:01:54.353Z",
+      "vouches": {
+        "src/audit/cli/nextStepCommand.ts": "e0afb00dafa4e30c1ceeaa7149eb8765c139ed29",
+        "src/audit/cli/purposeAuditStep.ts": "4c19f0fd60268921536c003b64d2748fb2acd36f",
+        "src/audit/io/rollover.ts": "b01c85251c48cbc2664bff029709367bbeddaef2",
+        "src/audit/orchestrator/analyzerCalibration.ts": "7d8e9388ee4b410a83e0b080c33c475d75dcf025",
+        "src/remediate/steps/nextStep.ts": "61bcb1bc27fb0819f17544ef126a35a13571e3dc"
+      }
+    },
     "1cf911e70252bf35": {
       "reviewed_by": "claude-opus-5-5-independent-review-subagent",
       "attester_class": "agent",
@@ -471,22 +491,6 @@
         "src/shared/submission/workerPromptBinding.ts": "118daf84de44affb5b9c91c8928406970ee4bdc7"
       }
     },
-    "8188c44e7e6e2f79": {
-      "reviewed_by": "dot-graph-case",
-      "attester_class": "agent",
-      "checked": "Independent source review checked exact lane and archive binding against the rejection ledger and confirmed npm publish cannot inherit live inputs or unignored suite outputs. The normal-entry suite exercised rejection, reopen and resumption without rerunning the primary reviewer. Focused close replay exercised tracked drift, red suites, fallback, custom, publish refusals and exact tag binding.",
-      "verdict": "clear",
-      "override": null,
-      "tests_ran": {
-        "scope": "full-suite",
-        "tree": "3eda9df038a5f9225ec63d2024fea119e762e1b7",
-        "ran_at": "2026-12-05T19:29:46.520Z"
-      },
-      "attested_at": "2026-12-05T19:29:47.239Z",
-      "vouches": {
-        "src/audit/cli/purposeAuditStep.ts": "6edb8c1760f9a1372b93a75bf5958c3acbff91d1"
-      }
-    },
     "a712756e4b77a26a": {
       "reviewed_by": "independent agents c4_rem_plan_critique, c4_guided_judge, c4_rem_plan_judge, g_testname",
       "attester_class": "agent",
@@ -697,7 +701,7 @@
       "review": "424116d43b8150b5"
     },
     "src/audit/cli/nextStepCommand.ts": {
-      "review": "1cf911e70252bf35"
+      "review": "1afe95f2f6418037"
     },
     "src/audit/cli/nextStepHelpers.ts": {
       "review": "1cf911e70252bf35"
@@ -706,7 +710,7 @@
       "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/purposeAuditStep.ts": {
-      "review": "8188c44e7e6e2f79"
+      "review": "1afe95f2f6418037"
     },
     "src/audit/cli/questionReviewCycle.ts": {
       "review": "7e9b29f72a302bab"
@@ -724,7 +728,7 @@
       "review": "424116d43b8150b5"
     },
     "src/audit/io/rollover.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "1afe95f2f6418037"
     },
     "src/audit/io/runSnapshot.ts": {
       "review": "1cf911e70252bf35"
@@ -739,7 +743,7 @@
       "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/analyzerCalibration.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "1afe95f2f6418037"
     },
     "src/audit/orchestrator/analyzerSelection.ts": {
       "review": "7e9b29f72a302bab"
@@ -1024,7 +1028,7 @@
       "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/nextStep.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "1afe95f2f6418037"
     },
     "src/remediate/steps/planningGraph.ts": {
       "review": "7e9b29f72a302bab"

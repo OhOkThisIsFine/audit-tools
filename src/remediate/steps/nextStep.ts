@@ -1499,12 +1499,14 @@ async function handleReadyIntakeContractPipeline(
     ? manifestSources.filter(source => source.type !== "structured_audit").map(source => source.path)
     : [];
   let auditFindings: QuestionAuditFindingsReport | undefined;
+  let auditSourceRead: { path: string; bytes: Buffer } | undefined;
   for (const source of auditSources) {
+    let bytes: Buffer | undefined;
     let raw: unknown;
     try {
-      const content = source.path === discoveredInput?.path
-        ? discoveredInput.bytes.toString("utf8") : await readFile(source.path, "utf8");
-      raw = JSON.parse(content);
+      bytes = source.path === discoveredInput?.path
+        ? discoveredInput.bytes : await readFile(source.path);
+      raw = JSON.parse(bytes.toString("utf8"));
     } catch { raw = undefined; }
     const parsed = QuestionAuditFindingsReportSchema.safeParse(raw);
     if (!parsed.success) {
@@ -1517,6 +1519,7 @@ async function handleReadyIntakeContractPipeline(
       });
     }
     auditFindings ??= parsed.data;
+    if (bytes) auditSourceRead ??= { path: source.path, bytes };
   }
 
   // Slice 2 — compute & persist the shared intake risk/complexity signal the
@@ -1614,13 +1617,13 @@ async function handleReadyIntakeContractPipeline(
         seedSourcePath,
         approvedPayload,
         guidancePaths,
-        discoveredInput,
+        auditSourceRead,
       );
     }
   }
 
   if (auditSource && auditFindings && !await readPlanSource(artifactsDir)) {
-    await writePathASeedFromFindings(artifactsDir, auditSource.path, auditFindings, guidancePaths, discoveredInput);
+    await writePathASeedFromFindings(artifactsDir, auditSource.path, auditFindings, guidancePaths, auditSourceRead);
   }
 
   const paths = intakePaths(artifactsDir);
@@ -3788,6 +3791,10 @@ async function advanceUnderPhaseLock(deps: {
   // Loaded FRESH under the mutex: a peer may have advanced and persisted state
   // between the entry read and this process winning the lock.
   let state = await store.loadState();
+  let control = await store.loadOperatorLifecycle();
+  if (control?.mode === "cancelled") {
+    return buildOperatorControlStep(root, artifactsDir, state, control);
+  }
   let pendingReplan: Awaited<ReturnType<typeof readPendingReplan>>;
   try { pendingReplan = await readPendingReplan(artifactsDir); }
   catch (error) {
@@ -3845,7 +3852,6 @@ async function advanceUnderPhaseLock(deps: {
   }
   if (state && reportOnlyRequest) admitRemediationDirtyBaseline(state);
   if (state) await store.reconcileDecisionApplications(state);
-  let control = await store.loadOperatorLifecycle();
   if (control && control.mode !== "active") {
     return buildOperatorControlStep(root, artifactsDir, state, control);
   }
