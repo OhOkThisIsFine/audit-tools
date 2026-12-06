@@ -181,7 +181,13 @@ test("normal entry: parallel blind reviewer, unavailable resume, seal, preserved
   await assert.rejects(invoke("reopen-lane","--lane",lane),/No validation refusal matches/);
   await assert.rejects(invoke("reopen-lane","--lane","../other"),/exact purpose lane ID/);
   await writeFile(seal,"{broken JSON");
-  await assert.rejects(next(),/reopen-lane.*purpose_behavior_/);
+  await assert.rejects(next(), error => {
+    assert.match(error.message,/reopen-lane.*purpose_behavior_/);
+    const continuation=error.message.split(", then run ")[1]?.split(" for a fresh submission.")[0] ?? "";
+    assert.match(continuation,/next-step --root .* --artifacts-dir /);
+    assert.ok(continuation.replaceAll("\\","/").includes(artifactsDir.replaceAll("\\","/")));
+    return true;
+  });
   const reopen=await invoke("reopen-lane","--lane",lane);
   assert.equal(reopen.status,"reopened");
   assert.equal(await readFile(reopen.archived_seal,"utf8"),"{broken JSON");

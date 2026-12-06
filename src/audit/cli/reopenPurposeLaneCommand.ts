@@ -9,7 +9,7 @@ import { appendSubmissionEvent, readSubmissionLedger, SUBMISSION_LEDGER_EVENT_CO
 import { getArtifactsDir, getFlag, getRootDir } from "./args.js";
 import { outputJson } from "./cliHelpers.js";
 import { AUDIT_GATE_SUBMISSION_SCOPE, laneSubmissionId, laneSubmissionPath } from "./laneSubmissions.js";
-import { renderAuditCommand } from "./prompts.js";
+import { nextStepCommand, renderAuditCommand } from "./prompts.js";
 
 export function purposeSealPath(artifactsDir: string, lane: string): string {
   if (!/^purpose_[a-z_]+_[a-f0-9]{24}$/.test(lane)) {
@@ -58,7 +58,8 @@ export async function invalidPurposeSeal(opts: {
   }
   const command = renderAuditCommand(["reopen-lane", "--root", root, "--artifacts-dir", artifactsDir, "--lane", lane]);
   return new Error("Purpose review: the sealed result at " + purposeSealPath(artifactsDir, lane) +
-    " no longer validates. Run " + command + ", then run next-step for a fresh submission. " +
+    " no longer validates. Run " + command + ", then run " + nextStepCommand(root, artifactsDir) +
+    " for a fresh submission. " +
     errorMessage(error), { cause: error });
 }
 
