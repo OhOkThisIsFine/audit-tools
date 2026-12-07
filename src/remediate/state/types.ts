@@ -328,6 +328,8 @@ export interface RemediationItemState {
   status: RemediationItemStatus;
   last_successful_step?: string;
   failure_reason?: string;
+  /** Revision whose owner decision excluded this item before dispatch. */
+  owner_declined_revision_sha256?: string;
   /** Prompt-bound evidence supplied for a verified no-change host outcome. */
   host_result_evidence?: string[];
   /** Validated successful semantic review receipt, retained through final outcomes. */

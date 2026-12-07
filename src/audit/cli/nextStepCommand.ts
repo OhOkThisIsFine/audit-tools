@@ -108,7 +108,7 @@ import {
   persistConfigErrorHandoff,
 } from "./reviewRun.js";
 import type { ArtifactBundle } from "../io/artifacts.js";
-import { ensureRunSourceRoot, lookupRunSince, resolveRunSince } from "../io/runSnapshot.js";
+import { ensureRunSourceRoot, lookupRunDeltaRequest, lookupRunSince, resolveRunSince } from "../io/runSnapshot.js";
 import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import { readQuestionReviewRunId } from "./questionReviewSession.js";
 import { renderConfirmIntentPrompt } from "./confirmIntentStep.js";
@@ -1480,10 +1480,12 @@ const emitConfirmIntent = emissionRow<"confirm_intent">(
     // The `--since` commit the fold resolved and recorded for this run, so the
     // pre-digest names the same delta the planning draw uses.
     const sinceFlag = getFlag(argv, "--since");
+    const deltaRequest = await lookupRunDeltaRequest(artifactsDir, sinceFlag);
     const preDigest = await computeScopePreDigest(
       result.bundle,
       sourceRoot,
-      await lookupRunSince(artifactsDir, sinceFlag),
+      deltaRequest?.resolved,
+      deltaRequest?.requested,
     );
     let bootstrappedGuidance: string | undefined;
     if (!result.bundle.intent_checkpoint) {

@@ -27,7 +27,7 @@ import {
   validatePurposeSynthesisCheck, renderPurposeSynthesis, type SynthesisCheckReceipt,
 } from "../orchestrator/purposeSynthesis.js";
 import { measurePurposeCoverage, type SourceInventory, type SourceRegion } from "../orchestrator/purposeCoverage.js";
-import { assignResidualPurposeCoverage, coverageBlockerText, PurposeCoverageBlockerSchema, residualPurposeCoverage, sourceRegionLabel,
+import { addsResidualInspection, assignResidualPurposeCoverage, coverageBlockerText, PurposeCoverageBlockerSchema, residualPurposeCoverage, sourceRegionLabel,
   type ResidualAssignment, type ScopeCoverageBlock } from "../orchestrator/purposeResidualCoverage.js";
 import { applyPurposeMapRepairs, nearestPurposeLens, purposeObligations, purposeTraceCoverage, PurposeMapRepairSchema, PurposeTraceSchema,
   splitPurposePaths, validatePurposeTraces, type PurposeObligation } from "../orchestrator/purposeFlowCoverage.js";
@@ -717,10 +717,12 @@ export async function preparePurposeAuditStep(opts: {
   const retryRounds = savedRetry?.version === 1 && savedRetry.snapshot === snapshot && savedRetry.base === base &&
     savedRetry.rounds.every(round => Number.isSafeInteger(round) && round >= 0) ? savedRetry.rounds : [];
   const residualAssignments: ResidualAssignment[] = [];
+  // Derived from the accepted round history, so a plain resume cannot reset the stop.
+  const lastResidualMiss = new Map<string, number>();
   const coverageHistory: Array<{ assignment: ResidualAssignment; narrative: string; unresolved: string[];
     inspected: z.infer<typeof CoverageResultSchema>["inspected"] }> = [];
   type FrozenCoverageLane = { task: ResidualAssignment; previous: typeof coverageHistory; traces: z.infer<typeof PurposeTraceSchema>[] };
-  type FrozenRepair = { repair: Array<{ task: PurposeObligation; reason: string }> };
+  type FrozenRepair = { repair: Array<{ task: PurposeObligation; reason: string }>; revisiting?: true };
   type FrozenRound = FrozenCoverageLane[] | FrozenRepair;
   const roundsPath = join(purposeDir, "coverage-rounds-" + purposeDigest({ base, plan }).slice(0, 20) + ".json");
   const rounds = (await readOptionalJsonFile<FrozenRound[]>(roundsPath)) ?? [];
@@ -744,7 +746,7 @@ export async function preparePurposeAuditStep(opts: {
   const requiredTracePackets = () => new Map(required.flatMap(task =>
     splitPurposePaths(task).map(path => [path.id, { task, digest: purposeDigest(path) }] as const)));
   const repairReceipts: z.infer<typeof PurposeMapRepairSchema>["repairs"] = [];
-  const attemptedRepairs = new Set<string>();
+  const attemptedRepairs = new Map<string, number>();
   const staleBefore = new Map<string, number>();
   const repaired = new Map<string, PurposeObligation>();
   const currentTraces = (traces: readonly z.infer<typeof PurposeTraceSchema>[], index: number) =>
@@ -785,32 +787,36 @@ export async function preparePurposeAuditStep(opts: {
     const tasks = issued ? [] : assignResidualPurposeCoverage(residual, residualAssignments);
     const toRepair: FrozenRepair["repair"] = issued && !Array.isArray(issued) ? issued.repair :
       !issued ? residual.unresolved.flatMap(row => {
-        if (attemptedRepairs.has(row.id)) return [];
+        if ((attemptedRepairs.get(row.id) ?? -1) >= retryFrom) return [];
         const task = required.find(item => item.id === row.id)!;
         const packetIds = new Set([row.id, ...splitPurposePaths(task).map(path => path.id)]);
         const assigned = coverageHistory.filter(item => item.assignment.kind === "behavior" && packetIds.has(item.assignment.task.id));
         // Historical reviewers described bad mappings in prose. This signal only routes a second
         // look; the accepted source-grounded mapper decision is what can change the obligation.
         const mappingConcerns = [...row.unresolved.map(item => item.reason), ...assigned.flatMap(item => item.unresolved),
-          ...activeBlockers.filter(block => block.assignment.kind === "behavior" && packetIds.has(block.assignment.task.id)).map(coverageBlockerText)]
+          ...coverageBlockers.filter(block => block.assignment.kind === "behavior" && packetIds.has(block.assignment.task.id)).map(coverageBlockerText)]
           .filter(reason => /\b(map(?:s|ped|ping)?|wrong (?:entry ?point|route)|off[- ]flow)\b/i.test(reason));
         if (!row.mapping_limit && !mappingConcerns.length && task.nodes.length && task.nodes.every(node => node.regions.length)) return [];
         return [{ task, reason: [row.mapping_limit, ...mappingConcerns]
           .filter(Boolean).join("; ") || "At least one mapped node lacks a source anchor." }];
       }).slice(0, 8) : [];
     if (toRepair.length) {
-      if (!issued) await saveRound({ repair: toRepair });
+      const revisiting = issued && !Array.isArray(issued) ? issued.revisiting :
+        toRepair.some(({ task }) => attemptedRepairs.has(task.id));
+      if (!issued) await saveRound({ repair: toRepair, ...(revisiting ? { revisiting: true } : {}) });
       for (const { task } of toRepair) {
-        if (attemptedRepairs.has(task.id) || purposeDigest(required.find(item => item.id === task.id)) !== purposeDigest(task)) {
+        if ((attemptedRepairs.get(task.id) ?? -1) >= retryFrom ||
+            purposeDigest(required.find(item => item.id === task.id)) !== purposeDigest(task)) {
           throw new Error("Saved map repair refers to an unissued or changed obligation: " + task.id);
         }
-        attemptedRepairs.add(task.id);
+        attemptedRepairs.set(task.id, round);
       }
       const spec = lane("mapper", { round, toRepair }, "Repair unresolved behavior mapping",
         "Re-read the frozen source before retrying these traces. For each issued ID, cite the decisive pinned source and explain whether the existing route is sound (keep), " +
         "give a corrected complete entry-to-observable-outcome route (route), or reclassify it as an independently reviewable responsibility (module). " +
         "A module is for real responsibilities without a critical-flow route, not for avoiding a hard trace. In either case preserve the original behavior ID and the scope of its question. " +
-        "Give every node addressable source ranges. Preserve and cite any originally anchored outcome; if the evidence cannot connect the proposed route to that outcome, keep the original obligation open. Do not claim the corrected obligation has been traced; a separate reviewer will do that.",
+        "Give every node addressable source ranges. Preserve and cite any originally anchored outcome; if the evidence cannot connect the proposed route to that outcome, keep the original obligation open. Do not claim the corrected obligation has been traced; a separate reviewer will do that." +
+        (revisiting ? " This is an explicit retry: preserve each already checked path unchanged when possible. For mutually exclusive outcomes, use separate paths with separate terminal nodes and narrow source ranges. Retain each original outcome on the path that actually reaches it." : ""),
         PurposeMapRepairSchema, [packet("coverage-map-repair.json", "Bound unresolved mapping obligations", toRepair)], "coverage-map-repair", true);
       const answer = await readSealed(spec, PurposeMapRepairSchema,
         result => { applyPurposeMapRepairs(toRepair.map(item => item.task), result, sources); });
@@ -829,7 +835,12 @@ export async function preparePurposeAuditStep(opts: {
         const replacement = changes.get(task.id);
         if (!replacement) continue;
         repaired.set(task.id, replacement);
-        for (const id of [task.id, ...splitPurposePaths(task).map(path => path.id), ...splitPurposePaths(replacement).map(path => path.id)]) {
+        const priorPackets = splitPurposePaths(task);
+        const replacementPackets = splitPurposePaths(replacement);
+        const unchangedPaths = new Set(revisiting ? priorPackets.filter(path => replacementPackets.some(next =>
+          next.id === path.id && purposeDigest(next) === purposeDigest(path))).map(path => path.id) : []);
+        for (const id of new Set([task.id, ...[...priorPackets, ...replacementPackets]
+          .map(path => path.id).filter(id => !unchangedPaths.has(id))])) {
           staleBefore.set(id, supportResults.length);
           retired.add(id);
         }
@@ -933,8 +944,21 @@ export async function preparePurposeAuditStep(opts: {
       supportResults.push(answer);
       residualAssignments.push(item.task);
       coverageHistory.push({ assignment: item.task, narrative: answer.narrative, unresolved: answer.unresolved, inspected: answer.inspected });
-      if (answer.blocker) {
-        const blocked = { assignment: item.task, reason: answer.blocker };
+      const taskKey = purposeDigest(item.task);
+      const madeProgress = addsResidualInspection(item.task, residual.inspection.uncovered, answer.inspected) ||
+        (item.task.kind === "behavior" && !!purposeTraceCoverage([item.task.task], [
+          { reviewer: item.spec.id, traces: answer.purpose_traces ?? [] },
+        ])[0]?.checked_by.length);
+      const repeatedMiss = !madeProgress && (lastResidualMiss.get(taskKey) ?? -1) >= retryFrom;
+      if (madeProgress) lastResidualMiss.delete(taskKey);
+      else if (!answer.blocker) lastResidualMiss.set(taskKey, round);
+      const blocked: ScopeCoverageBlock | undefined = answer.blocker ? { assignment: item.task, reason: answer.blocker }
+        : repeatedMiss ? { assignment: item.task, stalled: true, reason: {
+          missing_observation: item.spec.label,
+          prevented_by: "Two accepted attempts at this exact obligation added no required inspection or checked trace.",
+          alternative_unavailable_because: "Try a different deciding observation or reviewer using the same frozen source.",
+        } } : undefined;
+      if (blocked) {
         coverageBlockers.push(blocked);
         blockedRounds.set(blocked, round);
       }
@@ -1048,8 +1072,9 @@ export async function preparePurposeAuditStep(opts: {
   const reopenedClaims: Array<z.infer<typeof PurposeSynthesisSchema>["disputes"][number]["claim"]> = [];
   let retryRequested = opts.retrySynthesis && !opts.pause;
   let final: z.infer<typeof PurposeSynthesisSchema>;
+  // The projection also carries verifier-owned holds, which synthesis cannot change.
   const synthesisHasOpenWork = (decision: z.infer<typeof PurposeSynthesisSchema>) =>
-    decision.unresolved.length > 0 || projected?.projection.findingHolds.some(hold => hold.disposition === "unresolved") === true;
+    decision.unresolved.length > 0 || decision.disputes.some(dispute => dispute.disposition === "unresolved");
   let projected: { findings: ReturnType<typeof buildPurposeReport>; inspection: typeof inspected;
     projection: ReturnType<typeof validatePurposeSynthesis> } | undefined;
   const validate = async (decision: z.infer<typeof PurposeSynthesisSchema>) => {
@@ -1109,7 +1134,7 @@ export async function preparePurposeAuditStep(opts: {
     synthesisRevisions.push(synthesis.semanticInputRevision!);
     if (!decision.checks.length) {
       const revision = synthesis.semanticInputRevision!;
-      if (synthesisHasOpenWork(decision) && (reopened.includes(revision) || retryRequested)) {
+      if (reopened.includes(revision) || (retryRequested && synthesisHasOpenWork(decision))) {
         if (!reopened.includes(revision)) {
           await withArtifactTreeHold(artifactsDir, undefined, async assertOwnership => {
             const live = (await readOptionalJsonFile<string[]>(synthesisRetryPath)) ?? [];
@@ -1258,16 +1283,33 @@ export async function preparePurposeAuditStep(opts: {
     const command = continuation();
     const retry = coverageBlockers.length ? continuation(true) : undefined;
     const retrySynthesis = synthesisHasOpenWork(final) ? continuation(false, true) : undefined;
+    const openVerifiers = await Promise.all(supportCandidates
+      .filter((_, i) => followupHolds[i]!.some(hold => hold.disposition === "unresolved"))
+      .map(async ({ spec }) => {
+        const binding = await readAuditReviewBinding(artifactsDir, spec.id);
+        return { resultPath: submissionPath(spec), promptPath: binding?.promptPath,
+          inputPaths: binding?.inputs.map(input => input.path) ?? [] };
+      }));
     return {
       repoRoot: root, artifactsDir, runId: null, stepKind: "purpose_review", status: "blocked",
       prompt: "Present the partial audit report at " + toPromptPathToken(files.report) +
         ". State the remaining evidence and coverage obligations. Resume with: " + command +
-        (retry ? "\nIf a named coverage blocker is now cleared, reopen only those obligations: " + retry : "") +
+        (retry ? "\nIf a named coverage blocker is cleared or a stalled check can take a different approach, reopen those obligations: " + retry : "") +
+        (opts.pause && openVerifiers.length ? "\nResume the audit before dispatching corrections to unresolved targeted verifier results." :
+        openVerifiers.length ? "\nIntegration cannot settle targeted verifier holds. When a new independent review supplies the missing evidence, " +
+          "retain the prior verdict for reference, submit a bound correction, and resume with the ordinary command.\n" +
+          openVerifiers.map(({ promptPath, resultPath }) => "- " +
+            (promptPath ? "Review " + toPromptPathToken(promptPath) + "; correction: " + toPromptPathToken(resultPath) :
+              "Binding unavailable for " + toPromptPathToken(resultPath) + "; recover its bound prompt before submitting a correction.")).join("\n") : "") +
         (retrySynthesis ? "\nIf a named synthesis gap can now be settled, reopen only integration: " + retrySynthesis : ""),
       stopCondition: (opts.pause ? pauseReason : "Partial audit: unresolved required evidence remains.") +
         " Preserve the frozen snapshot and accepted work.",
       allowedCommands: [command, ...(retry ? [retry] : []), ...(retrySynthesis ? [retrySynthesis] : [])], artifactPaths: { ...files, map: partialMap, purpose_archive: partialArchive },
-      access: { read_paths: [files.report, files.findings, partialMap, partialArchive], write_paths: [] },
+      access: { read_paths: [files.report, files.findings, partialMap, partialArchive,
+        ...(openVerifiers.some(item => item.promptPath) ? [sourceRoot] : []),
+        ...openVerifiers.flatMap(({ resultPath, promptPath, inputPaths }) =>
+          promptPath ? [promptPath, resultPath, ...inputPaths] : [resultPath])],
+        write_paths: opts.pause ? [] : openVerifiers.filter(item => item.promptPath).map(item => item.resultPath) },
       progress: { summary: "Partial audit, with exact remaining evidence listed in the report", pending_packets: 0 },
     };
   }

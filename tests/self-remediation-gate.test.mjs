@@ -7,6 +7,8 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { runRemediationGateSmoke } from "../scripts/remediate/smoke-remediate-gate.mjs";
 import { assertTrackedRootExit } from "./support/tracked-root-exit.mjs";
+import { buildVerificationReport } from "../dist/remediate/phases/close.js";
+import { detectBootstrapRefreshReason } from "../wrapper/remediate-code-wrapper-install-hosts.mjs";
 
 test("remediation's own final gate uses the replacement suite and refuses its failure", async (t) => {
   await assertTrackedRootExit();
@@ -19,6 +21,19 @@ test("remediation's own final gate uses the replacement suite and refuses its fa
     await rm(path, { recursive: true, force: true });
   });
   const cli = resolve("dist/remediate/index.js");
+  const manifestDir=join(root,".remediate-code","install");
+  await mkdir(manifestDir,{recursive:true});
+  await writeFile(join(manifestDir,"manifest.json"),JSON.stringify({
+    contract_version:"remediate-code-install/v1alpha1",repo_root:temp,
+  }));
+  assert.equal(await detectBootstrapRefreshReason(root,"gemini"),"stale_install_manifest_root");
+  const emptyPlan={items:{}};
+  const reportOnly={action:"none",status:"skipped",commands:[]};
+  const noSuite={ran:false,passed:true,output:""};
+  assert.equal(buildVerificationReport(emptyPlan,{},reportOnly,noSuite).overall_status,"failed",
+    "skipping all checks must not yield green verification");
+  assert.equal(buildVerificationReport(emptyPlan,{},reportOnly,noSuite,undefined,undefined,undefined,true).overall_status,"passed",
+    "an actual passing floor counts without an optional combined suite");
   const artifacts = join(root, ".audit-tools", "remediation");
   await mkdir(artifacts, { recursive: true });
   const state = join(artifacts, "state.json");

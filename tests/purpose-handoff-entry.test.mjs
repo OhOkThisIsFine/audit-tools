@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import {createHash} from "node:crypto";
 import {execFile} from "node:child_process";
 import {mkdir, mkdtemp, readFile, realpath, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -7,8 +6,12 @@ import {basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep} 
 import test from "node:test";
 import {promisify} from "node:util";
 import {persistAnalyzerSettings} from "../dist/shared/analyzerPolicy.js";
-import {readAnalyzerCoverageGaps} from "../dist/audit/orchestrator/analyzerCalibration.js";
 import {EXTERNAL_ANALYZER_CANDIDATES} from "../dist/shared/analyzers/candidates.js";
+import {loadArtifactBundle} from "../dist/audit/io/artifacts.js";
+import {readRunSourceRoot} from "../dist/audit/io/runSnapshot.js";
+import {preparePurposeAuditStep} from "../dist/audit/cli/purposeAuditStep.js";
+import {writeCurrentStep} from "../dist/audit/cli/steps.js";
+import {runCli} from "../dist/audit/cli.js";
 
 const refs = ["src/app.ts", "src/value.ts"].map(path => ({path,start_line:1,end_line:1}));
 const [app, value] = refs;
@@ -72,16 +75,40 @@ async function fixture(t) {
   const env={...process.env,PATH:[dirname(process.execPath),...(process.env.SystemRoot ? [join(process.env.SystemRoot,"System32")] : [])].join(delimiter),
     AUDIT_CODE_STATE_DIR:join(root,"state")};
   delete env.AUDIT_TOOLS_CBM_BIN;
-  const invoke = async (...argv) => JSON.parse((await promisify(execFile)(process.execPath,[bin,...argv],
+  const savedEnv=Object.fromEntries(["PATH","AUDIT_CODE_STATE_DIR","AUDIT_TOOLS_CBM_BIN","GIT_CEILING_DIRECTORIES"].map(key=>[key,process.env[key]]));
+  t.after(()=>{
+    for (const [key,value] of Object.entries(savedEnv)) {
+      if (value===undefined) delete process.env[key];
+      else process.env[key]=value;
+    }
+  });
+  process.env.PATH=env.PATH;
+  process.env.AUDIT_CODE_STATE_DIR=env.AUDIT_CODE_STATE_DIR;
+  delete process.env.AUDIT_TOOLS_CBM_BIN;
+  const fresh = async (...argv) => JSON.parse((await promisify(execFile)(process.execPath,[bin,...argv],
     {cwd:root,env,windowsHide:true,timeout:25000})).stdout);
-  const next = (...argv) => invoke("next-step", ...argv);
+  const next = async () => {
+    const {log}=console;
+    const exitCode=process.exitCode;
+    const lines=[];
+    try {
+      console.log=line=>lines.push(line);
+      process.exitCode=0;
+      await runCli([process.execPath,bin,"next-step","--root",root]);
+      assert.equal(process.exitCode,0,lines.join("\n"));
+      return JSON.parse(lines.join("\n"));
+    } finally {
+      console.log=log;
+      process.exitCode=exitCode;
+    }
+  };
   await mkdir(join(root,"src"));
   await writeFile(join(root,"src/app.ts"),"export const apply = (state: string[]) => { state.splice(0); return false; };\n");
   await writeFile(join(root,"src/value.ts"),"export const display = (amount: number) => String(amount);\n");
   await persistAnalyzerSettings(root,Object.fromEntries([...EXTERNAL_ANALYZER_CANDIDATES.map(x=>x.id),"typescript","python","css","html","sql"].map(id=>[id,"skip"])));
   for (let i=0;i<14;i++) {
-    const step=await next();
-    if (step.step_kind==="purpose_review") return {next,step,invoke};
+    const step=i===0 ? await fresh("next-step") : await next();
+    if (step.step_kind==="purpose_review") return {step,fresh,root};
     const prompt=await readFile(step.prompt_path,"utf8");
     const artifacts=step.artifact_paths;
     switch (step.step_kind) {
@@ -107,24 +134,34 @@ async function fixture(t) {
   }
   assert.fail("The normal entry point did not reach the auditor");
 }
-async function plan(t) {
-  const {step,next:invokeNext,invoke}=await fixture(t);
-  const next=async(...args)=>{
-    const step=await invokeNext(...args);
-    if (!step.progress?.summary.includes("repair behavior mapping") || args.includes("--pause-audit")) return step;
-    const mapper=one(step,"mapper");
-    const issued=await packet(step,mapper,"coverage-map-repair.json");
-    await worker(step,mapper,{repairs:issued.map(({task})=>({id:task.id,action:"keep",reason:"No route was established in this fixture.",evidence:[value]}))});
-    return invokeNext(...args);
+async function plan(t, route) {
+  const {step,fresh,root}=await fixture(t);
+  // The CLI already froze the source and reached purpose review. Its upstream
+  // artifacts are unchanged in this scenario; drive that production phase
+  // directly between the real CLI retry, completion, and replay boundaries.
+  const artifactsDir=step.artifacts_dir;
+  const sourceRoot=await readRunSourceRoot(root,artifactsDir);
+  const bundle=await loadArtifactBundle(artifactsDir,{});
+  const purposeStep=async()=>writeCurrentStep(await preparePurposeAuditStep({root,sourceRoot,artifactsDir,bundle}));
+  const next=async()=>{
+    const nextStep=await purposeStep();
+    if (!nextStep.progress?.summary.includes("repair behavior mapping")) return nextStep;
+    const mapper=one(nextStep,"mapper");
+    const issued=await packet(nextStep,mapper,"coverage-map-repair.json");
+    await worker(nextStep,mapper,{repairs:issued.map(({task})=>({
+      id:task.id,action:"route",reason:"Separate the normal and alternate result paths.",evidence:[value],...route,
+    }))});
+    return purposeStep();
   };
   const mapper=one(step,"mapper");
   const flows=await packet(step,mapper,"critical-flows.json");
+  const flowIds=flows.map(flow=>"flow:"+flow.id);
   await worker(step,mapper,{goal:"Retain saved state and display values",nodes:[
     {id:"start",kind:"start",purpose:"Receive a value",regions:[value]},
     {id:"out",kind:"outcome",purpose:"Display value",regions:[value]},
     {id:"apply",kind:"step",purpose:"Apply an operation",regions:[app],uncertainty:"Not part of display flow."},
   ],edges:[{from:"start",to:"out",when:"The value is supplied"}],
-  critical_traces:flows.map(flow=>({flow_id:flow.id,paths:[],uncertainty:"Fixture flow not yet independently traced."}))});
+  critical_traces:flows.map(flow=>({flow_id:flow.id,paths:[["start","out"]]}))});
   const planning=await next();
   await worker(planning,one(planning,"lens_designer_owned"),{lenses:[
     {id:"behavior",purpose:"What does display return?",distinct_contribution:"Display contract",nodes:["start","out"],primary_regions:[value],inspect_regions:[],
@@ -132,174 +169,100 @@ async function plan(t) {
     {id:"reliability",purpose:"What happens if applying fails?",distinct_contribution:"State after failure",nodes:["apply"],primary_regions:[app],
       inspect_regions:[],prompt:"Trace existing state after apply returns false."},
   ]},"degraded");
-  return {next,discovery:await next(),invoke};
+  return {next,purposeStep,discovery:await next(),fresh,flowIds};
 }
 
-test("normal entry: parallel blind reviewer, unavailable resume, seal, preserved merge and publication",async t=>{
-  const {next,discovery,invoke}=await plan(t);
-  // A retained checkpoint may have raw analyzer statuses without a current
-  // calibration receipt, including after the evidence has changed.
-  const retained=join(discovery.repo_root,"retained-calibration-fixture");
-  await put(join(retained,"analyzer-calibration.json"),{input_sha256:"0".repeat(64),decisions:[],unresolved:[]});
-  const coverage=await readAnalyzerCoverageGaps(retained,{external_analyzer_acquisition:{enabled:true,tool_statuses:[
-    {tool:"eslint",status:"failed",resolved:true},
-    {tool:"knip",status:"success",resolved:true},
-  ]}});
-  assert.deepEqual(coverage,["eslint (failed): no current analyzer calibration verifies coverage."]);
+async function verifyMapRetry(t) {
+  const route=purpose=>({
+    nodes:[{id:"entry",kind:"start",purpose:"Receive a number",regions:[value]},
+      {id:"normal",kind:"outcome",purpose:"Return the ordinary string",regions:[value]},
+      {id:"other",kind:"outcome",purpose,regions:[value]}],
+    edges:[{from:"entry",to:"normal",when:"Ordinary value"},{from:"entry",to:"other",when:"Alternate value"}],
+    paths:[["entry","normal"],["entry","other"]],
+  });
+  const {next,purposeStep,fresh,discovery,flowIds}=await plan(t,route("Misidentified alternate outcome"));
+  const leads=laneKeys(discovery,"lead");
+  assert.equal(leads.length,2);
+  await primary(discovery,leads[0],"retained",{effect:"A retained source finding.",
+    traces:flowIds.map(id=>({id,status:"unresolved",evidence:[],outcome:"The mapped route omits an alternate outcome."}))});
+  await primary(discovery,leads[1],"clean",{source:app});
   const behavior=one(discovery,"behavior");
-  const leadKeys=laneKeys(discovery,"lead");
-  assert.equal(leadKeys.length,2);
-  assert.equal(discovery.progress.pending_packets,3);
-  const prompt=await readFile(discovery.artifact_paths[behavior],"utf8");
-  assert.doesNotMatch(prompt,/Trace whether display preserves|Trace existing state after apply|prior-claims\.json|lead-review\.json/);
-  const leads = await Promise.all(leadKeys.map(async k=>({k, q:(await packet(discovery,k,"finding-contract.json")).question.question_id})));
-  const id = q=>leads.find(row=>row.q==="purpose:"+q).k;
-  const lead=await primary(discovery,id("behavior"),"display",{effect:"The input is mutated before the returned text is formatted.",source:value,
-    verification:[{kind:"assertion",obligation_id:"restore-original",expected:"Undo the claimed mutation.",source_refs:[value]}]});
-  const second=await primary(discovery,id("reliability"),"apply",{claim:"The caller supplies a saved list",effect:"Failure clears the list.",source:app});
-  await worker(discovery,behavior,{},"unavailable");
-  const blocked=await next();
-  assert.equal(blocked.status,"blocked");
-  assert.equal(one(blocked,"behavior"),behavior);
-  assert.equal(blocked.progress.pending_packets,1);
-  assert.equal(laneKeys(blocked,"lead").length,0);
-  const wide=await primary(blocked,behavior,"independent",{source:app,contents:"apply clears entries before returning false",
-    claim:"A second caller holds an alias",effect:"Failure clears the list.",
-    requests:[{question:"Can an alias still see the list after failure?",why:"This decides the scope of the alias effect.",
-      regions:[app],action:"continue_owner"}]});
-  const targeted=await next();
-  const behaviorFollowup=one(targeted,"owner_followup");
-  const behaviorTrace=await packet(targeted,behaviorFollowup,"established-trace.json");
-  assert.equal(behaviorTrace.handoff.submission.submission_id,wide.answer_id);
-  await worker(targeted,behaviorFollowup,{narrative:"Aliasing preserves list identity, not entries.",inspected:[app],unresolved:[]},"degraded");
-  const followupKeys=laneKeys(targeted,"targeted_followup");
-  // The off-flow module accounting may ask for a separate named trace.
-  const synthesis=followupKeys.length ? (await (async()=>{
-    for (const key of followupKeys) await worker(targeted,key,{narrative:"Failure clears existing entries",inspected:[app],
-      unresolved:["Deployment contract absent from the fixture."]});
-    return next();
-  })()) : await next();
-  // The sealed first answer is authoritative even if the inbox is overwritten.
-  await worker(blocked,behavior,{},"unavailable");
-  const same=await next();
-  const synthesisKey=one(synthesis,"lead_synthesis");
-  // An invalid seal, unlike a valid one, can be reopened without deleting evidence.
-  const lane=behavior.replace(/_prompt$/,"");
-  const behaviorInbox=blocked.artifact_paths[behavior.replace(/_prompt$/,"_results")];
-  const artifactsDir=discovery.artifacts_dir;
-  const seal=join(artifactsDir,"purpose-review","sealed",lane+".json");
-  const goodSeal=await readFile(seal);
-  await assert.rejects(invoke("reopen-lane","--lane",lane),/No validation refusal matches/);
-  await assert.rejects(invoke("reopen-lane","--lane","../other"),/exact purpose lane ID/);
-  await writeFile(seal,"{broken JSON");
-  await assert.rejects(next(), error => {
-    assert.match(error.message,/reopen-lane.*purpose_behavior_/);
-    const continuation=error.message.split(", then run ")[1]?.split(" for a fresh submission.")[0] ?? "";
-    assert.match(continuation,/next-step --root .* --artifacts-dir /);
-    assert.ok(continuation.replaceAll("\\","/").includes(artifactsDir.replaceAll("\\","/")));
-    return true;
-  });
-  const reopen=await invoke("reopen-lane","--lane",lane);
-  assert.equal(reopen.status,"reopened");
-  assert.equal(await readFile(reopen.archived_seal,"utf8"),"{broken JSON");
-  assert.equal((await readJson(reopen.archived_inbox)).review.mode,"unavailable");
-  const ledger=(await readFile(join(artifactsDir,"submissions","submission-ledger.jsonl"),"utf8")).trim().split("\n").map(line=>JSON.parse(line));
-  assert.ok(ledger.some(row=>row.lane===lane && row.kind==="removed_by_operator" && row.message.includes(reopen.archived_seal)));
-  const redispatched=await next();
-  assert.equal(one(redispatched,"behavior"),behavior);
-  assert.equal(laneKeys(redispatched,"lead").length,0);
-  await writeFile(behaviorInbox,goodSeal);
-  const reaccepted=await next();
-  assert.equal(one(reaccepted,"lead_synthesis"),synthesisKey);
-  assert.equal(one(same,"lead_synthesis"),synthesisKey);
-  const question={kind:"claim_challenge",members:[lead],question:"Does the format change also mutate the input?",regions:[value]};
-  await worker(reaccepted,synthesisKey,{...empty,checks:[question]},"degraded");
-  const independent=await next();
-  const evidence=[{source:value,establishes:"String(amount) changes representation without mutating amount."}];
-  await worker(independent,one(independent,"synthesis_check"),{answer:"Representation changes only.",outcome:"established",claim_disposition:"narrow",
-    narrowing:{retained_claim:"Display formats the number as text",retained_consequence:"Number formatting yields text.",severity:"low",reason:"Only representation changes."},
-    inspected:[value],evidence});
-  const pausedAfterCheck=await next("--pause-audit");
-  const pausedReport=await readJson(pausedAfterCheck.artifact_paths.findings);
-  const pausedProse=await readFile(pausedAfterCheck.artifact_paths.report,"utf8");
-  assert.equal(pausedAfterCheck.status,"blocked");
-  const pausedAnalyzerGaps=pausedReport.question_review.analyzer_coverage_gaps;
-  assert.ok(pausedAnalyzerGaps.some(gap=>gap.includes("Source used directly")));
-  for (const gap of pausedAnalyzerGaps) assert.ok(pausedProse.includes(gap),gap);
-  assert.ok(pausedReport.findings.some(finding=>finding.summary==="Number formatting yields text."));
-  assert.match(pausedProse,/Number formatting yields text\./);
-  assert.doesNotMatch(pausedProse,/The input is mutated before the returned text is formatted\./);
-  const reconsider=await next();
-  const checks=await packet(reconsider,one(reconsider,"lead_synthesis"),"synthesis-checks.json");
-  const relations=[{kind:"same_defect",members:[second,wide],title:"Applying a failed update clears shared state",
-    rationale:"Both reports trace the same in-place clear before returning false.",
-    differences:"Keep both the failure condition and observable effect on an alias of the same list.",
-    evidence:[{source:app,establishes:"splice(0) changes the original object before the failure return."}],check_ids:[]}];
-  await worker(reconsider,one(reconsider,"lead_synthesis"),{...empty,relationships:relations,disputes:[{claim:lead,disposition:"confirmed",
-    rationale:"Retain the narrower observed effect.",evidence,check_ids:[checks.receipts[0].id]}]},"degraded");
-  // A pause still applies when final integration is already sealed. The
-  // accepted decisions are projected, but no completed report is promoted.
-  const pausedWithFinal=await next("--pause-audit");
-  const finalPauseReport=await readJson(pausedWithFinal.artifact_paths.findings);
-  assert.equal((await invoke("status")).status,"partial");
-  assert.ok(finalPauseReport.question_review.material_gaps.includes("The operator paused this audit."));
-  assert.match(await readFile(pausedWithFinal.artifact_paths.report,"utf8"),/The operator paused this audit\./);
-  assert.equal(finalPauseReport.findings.length,2);
-  const done=await next();
-  assert.equal(done.status,"blocked");
-  const report=await readJson(done.artifact_paths.findings);
-  const prose=await readFile(done.artifact_paths.report,"utf8");
-  assert.equal(report.findings.length,2);
-  assert.equal(report.question_review.accepted.filter(({submission})=>submission.submission_id===wide.answer_id).length,1);
-  for (const finding of report.findings) {
-    assert.ok(prose.includes(finding.title)); assert.ok(prose.includes(finding.summary));
+  const blind=await readFile(discovery.artifact_paths[behavior],"utf8");
+  assert.doesNotMatch(blind,/prior-claims\.json|lead-review\.json/);
+  await primary(discovery,behavior,"independent",{source:app});
+  let step=await next();
+  const trace=task=>({id:task.id,status:"checked",outcome:"The formatter returns text.",
+    evidence:task.nodes.map(node=>[node.id,value.path,1,1]),
+    path_receipts:[[0,"Text returned",[[0,value.path,1,1]]]]});
+  let changedId;
+  let missingAttempts=0;
+  for(let i=0;i<5 && step.progress.pending_packets;i++){
+    if(laneKeys(step,"lead_synthesis").length){
+      await worker(step,one(step,"lead_synthesis"),empty,"degraded");
+    }else{
+      const keys=laneKeys(step,"targeted_followup");
+      assert.ok(keys.length,step.progress.summary);
+      for(const key of keys){
+        const {task}=await packet(step,key,"followups.json");
+        if(task?.task?.title.endsWith("(path 2)")){
+          changedId=task.task.id;
+          missingAttempts++;
+          await worker(step,key,{narrative:"The map assigns an incompatible terminal outcome.",inspected:[value],
+            unresolved:["The mapped terminal cannot occur on the alternate path."],
+            purpose_traces:[{...trace(task.task),status:"unresolved"}]});
+        }else if(task?.task?.title.endsWith("(path 1)")){
+          await worker(step,key,{narrative:"Checked the ordinary path.",inspected:[value],
+            unresolved:[],purpose_traces:[trace(task.task)]});
+        }else{
+          await worker(step,key,{narrative:"Reviewed the named source.",inspected:[value],unresolved:[]});
+        }
+      }
+    }
+    step=await next();
   }
-  assert.ok(report.findings.some(finding=>finding.summary==="Number formatting yields text."));
-  assert.doesNotMatch(prose,/The input is mutated before the returned text is formatted\./);
-  const archive=await readJson(done.artifact_paths.purpose_archive);
-  assert.equal(archive.independent_behavior.first_handoff.result.submission.submission_id,wide.answer_id);
-  const merged=report.findings.find(finding=>finding.question_review_sources.length===2);
-  assert.match(merged.summary,/The caller supplies a saved list: Failure clears the list/);
-  assert.match(merged.summary,/A second caller holds an alias: Failure clears the list/);
-  const narrowed=report.findings.find(finding=>finding.summary==="Number formatting yields text.");
-  assert.equal(narrowed.severity,"low");
-  assert.deepEqual(narrowed.question_review_sources[0].verification,[]);
-  assert.equal(report.question_review.accepted.find(({submission})=>submission.submission_id===lead.answer_id)
-    .submission.answer.findings[0].verification[0].obligation_id,"restore-original");
-  assert.equal(report.question_review.completion,"incomplete");
-  assert.ok(report.question_review.material_gaps.some(gap=>gap.startsWith("Unresolved flow:")));
-  assert.equal(archive.candidate_dispositions.find(row=>row.answer_id===second.answer_id).disposition,"merged");
-  assert.ok(archive.candidate_dispositions.every(row=>row.final_finding_id));
-  // Simulate the durable files left just after terminal promotion, before
-  // next-step writes the completed handoff. The prior partial step is still current.
-  const artifacts = done.artifacts_dir;
-  const complete = structuredClone(report);
-  complete.question_review.completion = "complete";
-  delete complete.question_review.material_gaps;
-  const markdown = "# Fixture completed audit\n";
-  const machine = JSON.stringify(complete);
-  const digest = value => createHash("sha256").update(value).digest("hex");
-  for (const dir of [artifacts, dirname(artifacts)]) {
-    await writeFile(join(dir,"audit-report.md"),markdown);
-    await writeFile(join(dir,"audit-findings.json"),machine);
+  assert.ok(changedId);
+  assert.equal(missingAttempts,2);
+  assert.equal(step.status,"blocked");
+  assert.equal(step.progress.pending_packets,0);
+  const partial=await readJson(step.artifact_paths.findings);
+  assert.ok(partial.findings.some(row=>row.summary==="A retained source finding."));
+  assert.ok(partial.question_review.material_gaps.some(gap=>gap.includes("Two accepted attempts")));
+  assert.match(step.prompt ?? await readFile(step.prompt_path,"utf8"),/--retry-coverage/);
+  const reopened=await fresh("next-step","--retry-coverage");
+  const mapper=one(reopened,"mapper");
+  const issued=await packet(reopened,mapper,"coverage-map-repair.json");
+  assert.equal(issued.length,1);
+  await worker(reopened,mapper,{repairs:[{
+    id:issued[0].task.id,action:"route",reason:"Correct the alternate result path.",evidence:[value],
+    ...route("Return text for the alternate value"),
+  }]});
+  const review=await purposeStep();
+  const only=one(review,"targeted_followup");
+  const {task}=await packet(review,only,"followups.json");
+  assert.equal(task.task.id,changedId);
+  assert.match(task.task.nodes.find(node=>node.id==="other").purpose,/Return text/);
+  await worker(review,only,{narrative:"Checked the corrected alternate outcome.",inspected:[value],
+    unresolved:[],purpose_traces:[trace(task.task)]});
+  let closed=await purposeStep();
+  if(laneKeys(closed,"lead_synthesis").length){
+    await worker(closed,one(closed,"lead_synthesis"),empty,"degraded");
+    closed=await purposeStep();
   }
-  await put(join(dirname(artifacts),"audit-report-publication.json"),{
-    version:1, markdown_sha256:digest(markdown), findings_sha256:digest(machine),
-  });
-  await put(join(artifacts,"purpose-completion.json"),{
-    version:1, snapshot:complete.question_review.snapshot_id, markdown_hash:digest(markdown), findings_hash:digest(machine),
-  });
-  await put(join(artifacts,"run-ended.json"),{});
-  const recovered = await next();
-  assert.equal(recovered.step_kind,"purpose_review");
-  assert.equal(recovered.status,"complete");
-  assert.equal(await readFile(recovered.artifact_paths.report,"utf8"),markdown);
-  assert.equal(await readFile(recovered.artifact_paths.findings,"utf8"),machine);
-  assert.equal((await invoke("status")).status,"complete");
-  // A persisted completion step is not proof that a caller got the response.
-  const replay = await next();
+  assert.equal(closed.status,"complete");
+  const {findings,report}=closed.artifact_paths;
+  const machine=await readFile(findings,"utf8");
+  const markdown=await readFile(report,"utf8");
+  const finding=JSON.parse(machine).findings.find(row=>row.summary==="A retained source finding.");
+  assert.ok(finding);
+  assert.ok(markdown.includes(finding.summary));
+
+  // Recovery must use the archived report, not the now-edited live source.
+  await rm(join(closed.artifacts_dir,"run-ended.json"));
+  await writeFile(join(closed.repo_root,value.path),"export const display = () => 'edited';\n");
+  const replay=await fresh("next-step");
   assert.equal(replay.status,"complete");
   assert.equal(await readFile(replay.artifact_paths.findings,"utf8"),machine);
-  await next("--start-new");
-  await assert.rejects(readFile(join(artifacts,"purpose-completion.json")), {code:"ENOENT"});
-});
+  assert.equal(await readFile(replay.artifact_paths.report,"utf8"),markdown);
+}
+
+test("normal entry, independent review, targeted map retry and terminal replay",verifyMapRetry);

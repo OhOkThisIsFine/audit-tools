@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { interpretFreeFormIntent, interpretIntent, constraintClausesFromIntent, writeJsonFile, isRecord, type ConstraintClauseRecord, type InterpretedIntent, type IntentCheckpoint, type RunLogger } from "audit-tools/shared";
+import { interpretFreeFormIntent, interpretIntent, constraintClausesFromIntent, writeJsonFile, hashContent, isRecord, type ConstraintClauseRecord, type InterpretedIntent, type IntentCheckpoint, type RunLogger } from "audit-tools/shared";
 
 // ---------------------------------------------------------------------------
 // Deterministic free_form_intent interpretation at the call site (INV-S04)
@@ -20,13 +20,14 @@ import { interpretFreeFormIntent, interpretIntent, constraintClausesFromIntent, 
 
 /** Sidecar artifact recording the deterministic interpretation of free_form_intent. */
 export const INTENT_INTERPRETATION_FILENAME = "intent-interpretation.json";
-// v1alpha3: repair older sidecars whose clause boundaries could have
-// produced orphan questions, and record passive directives alongside signals.
+// v1alpha4: bind derived clauses and signals to the checkpoint text they interpret.
 export const INTENT_INTERPRETATION_SCHEMA_VERSION =
-  "remediate-code-intent-interpretation/v1alpha3";
+  "remediate-code-intent-interpretation/v1alpha4";
 
 export interface PersistedIntentInterpretation {
   schema_version: typeof INTENT_INTERPRETATION_SCHEMA_VERSION;
+  /** SHA-256 of the exact confirmed free-form intent string (JSON encoded). */
+  free_form_intent_hash: string;
   /** The interpreter's structured output (lens weights / priority / scope). */
   interpreted: InterpretedIntent;
   /**
@@ -89,6 +90,7 @@ export async function interpretConfirmedCheckpointIntent(
   }
   const persisted: PersistedIntentInterpretation = {
     schema_version: INTENT_INTERPRETATION_SCHEMA_VERSION,
+    free_form_intent_hash: hashContent(JSON.stringify(raw)),
     interpreted: interpretFreeFormIntent(signalClauses.length === clauseResult.clauses.length ? raw : signalClauses.join("\n")),
     unencodable_clauses,
     preservation_directives,
@@ -127,7 +129,7 @@ export async function interpretConfirmedCheckpointIntent(
 /**
  * Read the persisted intent interpretation — the LOAD-BEARING input to the
  * constraint-clause gate — repairing it by re-derivation when it is missing,
- * unparseable, or carries a stale schema_version. Returns null only when
+ * unparseable, stale by schema, or bound to different intent text. Returns null only when
  * there is nothing to interpret (no confirmed checkpoint / empty intent).
  */
 export async function readOrRepairIntentInterpretation(
@@ -142,6 +144,7 @@ export async function readOrRepairIntentInterpretation(
   try {
     const parsed = parsePersistedIntentInterpretation(
       JSON.parse(await readFile(sidecarPath, "utf8")),
+      raw,
     );
     if (parsed) return parsed;
   } catch {
@@ -150,13 +153,15 @@ export async function readOrRepairIntentInterpretation(
   return interpretConfirmedCheckpointIntent(artifactsDir, checkpoint, runLogger);
 }
 
-/** Pure shape gate for the sidecar: current version + record-shaped clauses, else null. */
+/** Require current schema, matching input and record-shaped clauses. */
 function parsePersistedIntentInterpretation(
   parsed: unknown,
+  raw: string,
 ): PersistedIntentInterpretation | null {
   if (
     isRecord(parsed) &&
     parsed.schema_version === INTENT_INTERPRETATION_SCHEMA_VERSION &&
+    parsed.free_form_intent_hash === hashContent(JSON.stringify(raw)) &&
     Array.isArray(parsed.preservation_directives) &&
     parsed.preservation_directives.every((text) => typeof text === "string") &&
     Array.isArray(parsed.unencodable_clauses) &&
@@ -180,10 +185,14 @@ function parsePersistedIntentInterpretation(
  */
 export function readPersistedIntentInterpretationSync(
   sidecarPath: string,
+  checkpoint: IntentCheckpoint | undefined,
 ): PersistedIntentInterpretation | null {
+  const raw = confirmedFreeFormIntent(checkpoint);
+  if (raw === null) return null;
   try {
     return parsePersistedIntentInterpretation(
       JSON.parse(readFileSync(sidecarPath, "utf8")),
+      raw,
     );
   } catch {
     return null;

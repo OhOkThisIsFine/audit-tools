@@ -455,11 +455,14 @@ export async function promoteCompletedReport(
         JSON.stringify(await witness()) !== JSON.stringify(before)) return inPlacePath;
     await assertOutsideAuthoritativeGuards(hostScratchDir(artifactsDir, AUDIT_GATE_SUBMISSION_SCOPE));
     await assertOwnership();
+    // Commit terminal replay before dropping the source it would otherwise
+    // reacquire. The verified publication, not snapshot removal, ends the run.
+    await markRunEnded(artifactsDir);
+    await assertOwnership();
     for (const problem of await removeRunSnapshot(artifactsDir, root, hold)) {
       process.stderr.write("[audit-code] run snapshot cleanup: " + problem + "\n");
     }
     await assertOwnership();
-    await markRunEnded(artifactsDir);
     await removeCompletedHostScratch(artifactsDir);
     return promotedPath;
   }));

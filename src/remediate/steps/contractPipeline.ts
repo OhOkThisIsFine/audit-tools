@@ -6,7 +6,6 @@ import type { ExecutionUnit } from "../../shared/types/executionPlan.js";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { z } from "zod";
 import { hashContent, stableStringify, readOptionalJsonFile, writeJsonFile, FindingSchema, FindingThemeSchema, AuditReadSchema, uniqueSorted } from "audit-tools/shared";
 import { bindWorkerPrompt } from "../../shared/submission/workerPromptBinding.js";
 import { parseReviewSubmissionEnvelope, reviewIndependenceIssue } from "../../shared/types/reviewIndependence.js";
@@ -21,14 +20,14 @@ import {
   readPlanReviewHistory, readPlanReview, readApprovedExecutionPlan,
   CritiqueSchema, CriticSchema, PlanJudgeSchema, PlanRiskDecisionSchema, PLAN_REVIEW_ROLES, executionPlanContextIssues,
   PlanReviewReceiptSchema, readExecutionIntent, type PlanSource, type PlanReviewRole, type CanonicalPlan, type PlanReviewReceipt,
-  readPendingReplan, readReplanBase, resolvePlanCounterexamples, type PlanReviewHistory,
+  readPendingReplan, readReplanBase, resolvePlanCounterexamples, ownerDecisionForPlan, type PlanReviewHistory,
 } from "../contractPipeline/executionPlan.js";
 
 export { readApprovedExecutionPlan } from "../contractPipeline/executionPlan.js";
 
 export interface ContractPipelineStepOptions {
   root: string; artifactsDir: string; runId: string; sourcePaths?: string[];
-  sourceRead?: { path: string; bytes: Buffer };
+  sourceReads?: ReadonlyMap<string, Buffer>;
   planningGraph?: () => Promise<string>;
 }
 
@@ -46,16 +45,16 @@ export async function resolveAdversarialDepth(artifactsDir: string) {
 }
 
 
-async function readPlanSourceBytes(paths: readonly string[], verified?: ContractPipelineStepOptions["sourceRead"]) {
+async function readPlanSourceBytes(paths: readonly string[], verified?: ContractPipelineStepOptions["sourceReads"]) {
   return Promise.all(uniqueSorted(paths).map(async path => {
-    const bytes = verified?.path === path ? verified.bytes : await readFile(path);
+    const bytes = verified?.get(path) ?? await readFile(path);
     return { path, sha256: hashContent(bytes), text: bytes.toString("utf8") };
   }));
 }
 
 export async function writePathASeedFromFindings(
   artifactsDir: string, sourcePath: string, payload: unknown, guidancePaths: string[] = [],
-  sourceRead?: ContractPipelineStepOptions["sourceRead"],
+  sourceReads?: ContractPipelineStepOptions["sourceReads"],
 ): Promise<void> {
   const raw = payload as { findings?: unknown[]; audit_read?: unknown; contract_version?: unknown; themes?: unknown };
   const findings = (raw.findings ?? []).map(finding => FindingSchema.parse(finding));
@@ -75,7 +74,7 @@ export async function writePathASeedFromFindings(
     return finding_ids.length ? [{ ...theme.data, finding_ids }] : [];
   });
   const audit = AuditReadSchema.safeParse(raw.audit_read);
-  const reads = await readPlanSourceBytes([sourcePath, ...guidancePaths], sourceRead);
+  const reads = await readPlanSourceBytes([sourcePath, ...guidancePaths], sourceReads);
   const sources = reads.map(({ path, sha256 }) => ({ path, sha256 }));
   const guidanceSources = reads.filter(source => source.path !== sourcePath);
   const request = guidanceSources.length > 0 ? {
@@ -95,7 +94,7 @@ export async function writePathASeedFromFindings(
 async function ensureSource(options: ContractPipelineStepOptions): Promise<PlanSource> {
   const existing = await readPlanSource(options.artifactsDir);
   if (existing) return existing;
-  const reads = await readPlanSourceBytes(options.sourcePaths ?? [], options.sourceRead);
+  const reads = await readPlanSourceBytes(options.sourcePaths ?? [], options.sourceReads);
   const sources = reads.map(({ path, sha256 }) => ({ path, sha256 }));
   const requestText = reads.map(source => source.text).join("\n\n");
   const id = `plan-${randomUUID()}`;
@@ -293,10 +292,8 @@ export async function buildNextContractPipelineStep(options: ContractPipelineSte
   if (pending || source.request || canonical.plan.source_dispositions.some(entry => entry.status === "deferred")) {
     const decisionPath = paths.ownerDecision;
     const rawDecision = await readOptionalJsonFile<unknown>(decisionPath);
-    const decision = z.object({ revision_sha256: z.string(), confirmed_by: z.literal("host"), approved_unit_ids: z.array(z.string()), declined_units: z.array(z.object({ id: z.string(), reason: z.string().min(1) }).strict()), deferred_findings: z.array(z.object({ finding_id:z.string(), reason:z.string().min(1) }).strict()).default([]) }).strict().safeParse(rawDecision);
     const ids = canonical.plan.units.map(unit => unit.id);
-    const covered = decision.success ? [...decision.data.approved_unit_ids, ...decision.data.declined_units.map(unit => unit.id)] : [];
-    if (!decision.success || decision.data.revision_sha256 !== canonical.revision_sha256 || new Set(covered).size !== ids.length || covered.length !== ids.length || covered.some(id => !ids.includes(id)) || canonical.plan.source_dispositions.filter(entry => entry.status === "deferred").some(entry => !decision.data.deferred_findings.some(chosen => chosen.finding_id === entry.finding_id))) {
+    if (!ownerDecisionForPlan(rawDecision, canonical)) {
       return emit(options, `# Confirm the requested change plan\n\nPresent the concrete execution units, affected boundaries and unresolved choices in ${paths.canonical}. Distinguish design options from defects, and show which options remain open, were chosen, or were rejected. Summarize the tradeoff for consequential unresolved choices. Batch scope/behavior questions now. Preserve the operator's existing intent and permissions; never silently discard requested work. Record the operator's unit choices in ${decisionPath}:\n${JSON.stringify({revision_sha256:canonical.revision_sha256,confirmed_by:"host",approved_unit_ids:ids,declined_units:[],deferred_findings:canonical.plan.source_dispositions.filter(entry=>entry.status==="deferred").map(entry=>({finding_id:entry.finding_id,reason:entry.reason}))},null,2)}\nA declined unit requires {id,reason}. Proposed finding deferrals require explicit operator confirmation in deferred_findings; an author or judge cannot silently opt out of approved work. For an empty plan, explicitly confirm its evidence-backed request disposition. A material plan revision requires a new decision.`, "blocked");
     }
   }

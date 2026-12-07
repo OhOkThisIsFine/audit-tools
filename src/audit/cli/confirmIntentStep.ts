@@ -123,6 +123,7 @@ export function renderConfirmIntentPrompt(
   const unresolvedClauses = opts.unresolvedConstraintClauses ?? [];
   const hasBlockingClauses = unresolvedClauses.length > 0;
   const degraded = opts.degradedLimitation !== undefined;
+  const deltaFallback = preDigest.delta_fallback;
   const proposedLenses = preDigest.lens_propositions
     .filter((p) => p.disposition === "recommend_include")
     .map((p) => p.lens);
@@ -133,6 +134,10 @@ export function renderConfirmIntentPrompt(
     "Ask once: stop with the prepared analyzer and graph evidence, or continue with the proposal below? A reply choosing to continue without changes confirms that proposal. Honor any choices already made and include any requested changes in the same confirmation.",
     "",
     `- **Scope:** ${preDigest.mode}${preDigest.since ? ` (since ${preDigest.since})` : ""}, ${preDigest.files_in_scope} file(s). See [included directories](#in-scope-top-level-directories) and [exclusions](#already-excluded-deterministic-disposition).`,
+    ...(deltaFallback ? [
+      `- **Changed-only fallback:** Requested ref ${JSON.stringify(deltaFallback.requested_ref)}. ${deltaFallback.reason.replace(/\s+/g, " ")}`,
+      "  Tell the operator why the proposal is full scope before asking them to continue.",
+    ] : []),
     `- **Lenses:** let the planner choose applicable lenses, unless the operator selects an exact set. See [lens recommendations](#lens-proposition)${proposedLenses.length ? `: ${proposedLenses.join(", ")} recommended` : ""}.`,
     "- **Review commitment:** investigate consequential behaviors in scope. Record an explicit request to inspect every admitted range, compare a design alternative, or independently review the plan and each primary report.",
     "",

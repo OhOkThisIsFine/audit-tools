@@ -1544,6 +1544,7 @@ export function blockResolvedItemsOnCombinedFailure(
 
 export interface E2eTestResult {
   ran: boolean;
+  exit_code?: number | null;
   passed: boolean;
   output: string;
 }
@@ -1586,6 +1587,7 @@ async function runE2eTests(
     return {
       ran: true,
       passed,
+      exit_code: admitted.exit_code,
       output: passed ? "" : admittedFailureOutput(admitted, "default e2e command", CLOSING_CHILD_DEADLINE_MS),
     };
   }
@@ -1601,7 +1603,7 @@ async function runE2eTests(
   const e2ePassed = trackedTestPassed(e2eResult);
   if (!e2ePassed) {
     const e2eOutput = combinedOutputTail(e2eResult);
-    return { ran: true, passed: false, output: e2eOutput };
+    return { ran: true, passed: false, exit_code: e2eResult.status, output: e2eOutput };
   }
   console.log("End-to-end tests passed.");
   return { ran: true, passed: true, output: "" };
@@ -1989,6 +1991,7 @@ async function cleanupArchivedCloseScratch(
   runLogger: RunLogger | undefined,
   landingGates: LandingGateVerifyOutcome,
   sourceOutcomes: RemediationOutcomesReport,
+  floorPassed = false,
 ): Promise<boolean> {
   // Only clean archived scratch on a fully-green close. When any test or
   // closing action failed, preserve the original evidence for diagnosis.
@@ -2013,7 +2016,9 @@ async function cleanupArchivedCloseScratch(
     const item = completeState.items?.[unit.id];
     return !item || !isSettledStatus(item.status);
   });
+  const verificationObserved = hasPassingCloseVerification(combinedTest, e2eResult, floorPassed);
   const fullyGreen =
+    verificationObserved &&
     combinedTest.passed &&
     e2eResult.passed &&
     landingGates.passed &&
@@ -2030,7 +2035,7 @@ async function cleanupArchivedCloseScratch(
       kind: "artifact_write",
       obligation: "closing",
       artifact: options.artifactsDir,
-      note: `Artifacts directory preserved for diagnosis (combinedTest.passed=${combinedTest.passed}, e2e.passed=${e2eResult.passed}, landingGates.passed=${landingGates.passed}, closing=${closingResult.status}, closingAction=${closingResult.action}, anyBlocked=${anyBlocked}, unresolvedSources=${unresolvedSources}, unresolvedRequest=${Boolean(unresolvedRequest)}, unresolvedUnits=${unresolvedUnits}, recoveryReadError=${sourceOutcomes.recovery.read_error ?? "none"})`,
+      note: `Artifacts directory preserved for diagnosis (verificationObserved=${verificationObserved}, combinedTest.passed=${combinedTest.passed}, e2e.passed=${e2eResult.passed}, landingGates.passed=${landingGates.passed}, closing=${closingResult.status}, closingAction=${closingResult.action}, anyBlocked=${anyBlocked}, unresolvedSources=${unresolvedSources}, unresolvedRequest=${Boolean(unresolvedRequest)}, unresolvedUnits=${unresolvedUnits}, recoveryReadError=${sourceOutcomes.recovery.read_error ?? "none"})`,
     });
     return true;
   }
@@ -2104,6 +2109,14 @@ async function cleanupArchivedCloseScratch(
   return true;
 }
 
+function hasPassingCloseVerification(
+  combinedTest: CombinedTestResult,
+  e2eResult: E2eTestResult | undefined,
+  floorPassed: boolean,
+): boolean {
+  return floorPassed || (combinedTest.ran && combinedTest.passed) || (e2eResult?.ran === true && e2eResult.passed);
+}
+
 /**
  * Project accepted unit evidence onto the reviewed requirements and commands.
  * Each source finding includes its linked unit traces and its own recorded disposition.
@@ -2116,6 +2129,7 @@ export function buildVerificationReport(
   createdAt = new Date().toISOString(),
   e2eResult?: E2eTestResult,
   testSubject?: CloseTestSubject,
+  floorPassed = false,
 ): VerificationReport {
   const units = (state.plan?.units ?? []).map(unit => {
     const item = state.items?.[unit.id];
@@ -2155,13 +2169,17 @@ export function buildVerificationReport(
       : UNFINISHED_OUTCOMES.has(outcome.outcome) ? "failed" : "passed",
   }));
   const requestUnfinished = outcomeReport.request_outcome && UNFINISHED_OUTCOMES.has(outcomeReport.request_outcome.status);
-  const overallPassed = !requestUnfinished && combinedTest.passed && e2eResult?.passed !== false && closingActionCompleted(closingResult) &&
+  const verificationObserved = hasPassingCloseVerification(combinedTest, e2eResult, floorPassed);
+  const overallPassed = verificationObserved && !requestUnfinished && combinedTest.passed &&
+    e2eResult?.passed !== false && closingActionCompleted(closingResult) &&
     units.every(unit => unit.overall_status !== "failed") && findings.every(finding => finding.overall_status !== "failed");
   return {
     contract_version: CONTRACT_PIPELINE_VERIFICATION_REPORT_VERSION,
     ...(state.plan?.goal_id ? {goal_id:state.plan.goal_id} : {}),
     findings, units,
-    ...(testSubject ? { test_subject: testSubject } : {}),
+    ...(testSubject && (verificationObserved ||
+      typeof combinedTest.exit_code === "number" || typeof e2eResult?.exit_code === "number")
+      ? { test_subject: testSubject } : {}),
     overall_status: overallPassed ? "passed" : "failed",
     created_at: createdAt,
   };
@@ -2531,6 +2549,8 @@ async function closeWithTestSubject(
   // A report-only close can disclose a red suite, but never use it to authorize
   // a closing command, even when no implementation item could be put in triage.
   const suitesPassed = combinedTest.passed && e2eResult.passed;
+  const floorPassed = acceptance.gate?.results.some(test => test.passed && test.ran !== false) ?? false;
+  const verificationObserved = hasPassingCloseVerification(combinedTest, e2eResult, floorPassed);
 
   // Verification may await arbitrary repository commands. Revalidate the same
   // current authority immediately before the consequential closing boundary.
@@ -2546,11 +2566,10 @@ async function closeWithTestSubject(
   const tagAbsent = action === "tag" && (await runTrackedCommand(
     options.root, "git", ["show-ref", "--verify", "--quiet", AUTO_REMEDIATION_TAG_REF],
   )).exit_code === 1;
-  const tagTarget = tagAbsent && suitesPassed &&
-      (combinedTest.ran || e2eResult.ran || acceptance.gate?.results.some(test => test.passed && test.ran !== false)) &&
+  const tagTarget = tagAbsent && suitesPassed && verificationObserved &&
       await matchesTagCandidate() ? tagCandidate : undefined;
-  if (action === "tag" && suitesPassed && !tagTarget) {
-    throw new RemediationPlanAuthorityError("Tag withheld: the verified commit changed, no verification ran, or the tag already exists. Reverify the intended candidate before tagging.");
+  if (action === "tag" && suitesPassed && verificationObserved && !tagTarget) {
+    throw new RemediationPlanAuthorityError("Tag withheld: the verified commit changed or the tag already exists. Reverify the intended candidate before tagging.");
   }
   const intent = {
     root: options.root,
@@ -2561,10 +2580,9 @@ async function closeWithTestSubject(
   };
   let context: CloseReportContext | undefined;
   let mismatchedCommit: ClosingResult | undefined;
+  const reportInputs = { combinedTest, e2eResult, floorPassed, landingGates, contractReviews, testSubject: tested };
   const recordOutcome = async (closingResult: ClosingResult) => {
-    const reportContext: CloseReportContext = {
-      combinedTest, e2eResult, landingGates, contractReviews, testSubject: tested, endedAt: new Date().toISOString(),
-    };
+    const reportContext: CloseReportContext = { ...reportInputs, endedAt: new Date().toISOString() };
     await options.assertOwnership!();
     await writePendingCloseReport(resultPath, closingResult, state, reportContext);
     return reportContext;
@@ -2592,7 +2610,7 @@ async function closeWithTestSubject(
         preparedCandidate = await readGitObjectId(options.root, "HEAD", closingRunner(options));
       }
       const inProgress = { ...intent, receipts, in_flight: inFlight,
-        verified_state: state, report_inputs: { combinedTest, e2eResult, landingGates, contractReviews, testSubject: tested },
+        verified_state: state, report_inputs: reportInputs,
         ...(tagTarget ? { tag_target: tagTarget } : {}),
         ...(preparation ? { preparation } : {}),
         ...(preparedCandidate ? { prepared_candidate: preparedCandidate } : {}),
@@ -2608,13 +2626,16 @@ async function closeWithTestSubject(
       }
     }
   };
-  const publishOutputs = action === "publish" && projection && suitesPassed
+  const publishOutputs = action === "publish" && projection && suitesPassed && verificationObserved
     ? await readGitPathList(projection.root, ["ls-files", "--others", "--exclude-standard", "-z"])
     : undefined;
   let closingResult: ClosingResult;
   if (action !== "none" && !suitesPassed) {
     closingResult = { contract_version: "remediate-code-closing-result/v1alpha1", action,
       status: "failed", commands: [], nondelivery_reason: "Closing action withheld: a required combined or end-to-end suite did not pass." };
+  } else if (action !== "none" && !verificationObserved) {
+    closingResult = { contract_version: "remediate-code-closing-result/v1alpha1", action,
+      status: "failed", commands: [], nondelivery_reason: "Closing action withheld: no applicable verification check ran and passed." };
   } else if (action === "publish" && !projection) {
     // Live verification can use an existing installation, but npm publication
     // must not pick up untracked contents of the operator's checkout.
@@ -2697,6 +2718,8 @@ interface CloseReportContext {
   endedAt: string;
   combinedTest: CombinedTestResult;
   e2eResult: E2eTestResult;
+  /** Observed green floor command; missing in older receipts. */
+  floorPassed?: boolean;
   landingGates: LandingGateVerifyOutcome;
   contractReviews: ContractReviewOutcome[];
 }
@@ -3189,10 +3212,19 @@ async function reconcileClosingTag(
     observed_git_ref: { ref: AUTO_REMEDIATION_TAG_REF, object_id: intent.tag_target },
   };
   const verified = intent.verified_state;
-  const context = { ...intent.report_inputs, endedAt: new Date().toISOString() };
+  const context = { ...restoreLegacyTagFloorProof(intent.report_inputs, intent.tag_target), endedAt: new Date().toISOString() };
   await options.assertOwnership?.();
   await writePendingCloseReport(path, result, verified, context);
   return reportRecordedClose(verified, options, result, context, runLogger, true);
+}
+
+function restoreLegacyTagFloorProof<T extends Omit<CloseReportContext, "endedAt">>(context: T, target: string | undefined): T {
+  // Before floorPassed was stored, a tool-owned exact tag target could only
+  // have been admitted after an observed check. If neither suite ran, that
+  // check was the floor. Do not infer evidence for other closing actions.
+  if (context.floorPassed !== undefined || !target || context.testSubject?.head !== target ||
+      context.combinedTest.ran || context.e2eResult.ran) return context;
+  return { ...context, floorPassed: true };
 }
 
 /** Recover only a recorded successful local commit. Approval for delivery is separate. */
@@ -3259,7 +3291,15 @@ export async function retryIncompleteCloseReport(
         stableStringify(verified.closing_plan?.closing_action_preview?.delivery) !== stableStringify(closingResult.delivery))) {
     throw new UnresolvedClosingActionError(join(options.artifactsDir, CLOSING_RESULT_FILENAME));
   }
-  return reportRecordedClose(verified, options, closingResult, retry.context, runLogger, true);
+  let tagTarget: string | undefined;
+  if (closingResult.action === "tag" && closingResult.status === "success") {
+    tagTarget = closingResult.observed_git_ref?.ref === AUTO_REMEDIATION_TAG_REF
+      ? closingResult.observed_git_ref.object_id
+      : closingResult.commands.find(({ command, exit_code }) => exit_code === 0 && command.length === 4 &&
+        command[0] === "git" && command[1] === "tag" && command[2] === AUTO_REMEDIATION_TAG)?.command[3];
+  }
+  return reportRecordedClose(verified, options, closingResult,
+    restoreLegacyTagFloorProof(retry.context, tagTarget), runLogger, true);
 }
 
 async function reportRecordedClose(
@@ -3284,7 +3324,7 @@ async function reportRecordedClose(
   }
   const archived = await cleanupArchivedCloseScratch(
     options, completed, context.combinedTest, context.e2eResult, closingResult,
-    runLogger, context.landingGates, outcomesReport,
+    runLogger, context.landingGates, outcomesReport, context.floorPassed,
   );
   if (archived && recovery.read_error === undefined) {
     await assertOwnership();
@@ -3297,7 +3337,7 @@ async function finishCloseReport(
   state: RemediationState,
   options: ClosingOptions,
   closingResult: ClosingResult,
-  { combinedTest, e2eResult, landingGates, contractReviews, testSubject, endedAt }: CloseReportContext,
+  { combinedTest, e2eResult, floorPassed, landingGates, contractReviews, testSubject, endedAt }: CloseReportContext,
   recovery: RunRecovery,
   runLogger?: RunLogger,
   reportingRetry = false,
@@ -3416,7 +3456,7 @@ async function finishCloseReport(
   const outputDir = outputDirFor(options.artifactsDir);
 
   // 6. Write verification_report.json for the contract pipeline closing phase.
-  const verificationReport = buildVerificationReport(state, options, closingResult, combinedTest, endedAt, e2eResult, testSubject);
+  const verificationReport = buildVerificationReport(state, options, closingResult, combinedTest, endedAt, e2eResult, testSubject, floorPassed);
   const verificationReportPath = join(outputDir, "verification_report.json");
   const completeState: RemediationState = { ...state, status: "complete" };
 

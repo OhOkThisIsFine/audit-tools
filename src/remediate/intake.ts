@@ -38,6 +38,7 @@ const IntakeSourceSchema = z
     type: z.enum(["document", "conversation", "structured_audit"]),
     path: z.string().min(1),
     label: z.string().optional(),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
   })
   .strict();
 export type IntakeSource = z.infer<typeof IntakeSourceSchema>;
@@ -413,14 +414,14 @@ export function sourceManifestsEquivalent(
   if (JSON.stringify(a.finding_selection) !== JSON.stringify(b.finding_selection)) return false;
   return a.sources.every((source, index) => {
     const other = b.sources[index];
-    return source.type === other.type && source.path === other.path;
+    return source.type === other.type && source.path === other.path && source.sha256 === other.sha256;
   });
 }
 
 export function resolveManifestSources(
   root: string,
   manifest: IntakeSourceManifest,
-  readPath?: string,
+  sourceReads?: ReadonlyMap<string, Buffer>,
 ): {
   resolved: IntakeSource[];
   missing: IntakeSource[];
@@ -434,7 +435,7 @@ export function resolveManifestSources(
       ? manifest.finding_selection.projected_path : source.path;
     const absolutePath = resolve(root, selectedPath);
     const normalized = { ...source, path: absolutePath };
-    if (absolutePath === readPath || existsSync(absolutePath)) {
+    if (sourceReads?.has(absolutePath) || existsSync(absolutePath)) {
       resolved.push(normalized);
     } else {
       missing.push(normalized);

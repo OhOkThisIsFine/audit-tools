@@ -10,9 +10,7 @@ import { existsSync, readdirSync, statSync, realpathSync } from "fs";
 import { spawnSync } from "child_process";
 
 // The installer (B2) is imported LAZILY inside main() only when an install verb
-// is invoked, so the thin wrapper still loads (and hits the dist-not-found guard)
-// on a published install where wrapper/ is present but for the normal run path we
-// never pay to resolve it — and unit tests that copy this file alone still load.
+// is invoked, so ordinary commands don't load the host installer or renderers.
 const INSTALLER_MODULE = "./wrapper/remediate-code-wrapper-install-hosts.mjs";
 // Same lazy treatment, same reason: the verb list and help bodies are shared
 // with audit-code so the two bins cannot document the same verb differently.
@@ -95,16 +93,18 @@ function runNpmBuild() {
  */
 export const BUILD_ATTEMPT_MARKER = "remediate-code: auto-building dist";
 
-export function ensureBuilt({
+export async function ensureBuilt({
   shouldBuild = shouldBuildDist,
   runBuild = runNpmBuild,
   applyExit = applyWrapperExitAction,
 } = {}) {
-  if (!shouldBuild()) return true;
-  // UNCONDITIONAL, and before the build: this marks the ATTEMPT, so it must not
-  // be conditional on the attempt's outcome.
-  process.stderr.write(`${BUILD_ATTEMPT_MARKER}\n`);
-  const result = runBuild();
+  const { coordinateDistBuild } = await import('./wrapper/audit-code-wrapper-build.mjs');
+  const result = await coordinateDistBuild(shouldBuild, () => {
+    // Only the process that actually builds emits the attempt marker.
+    process.stderr.write(`${BUILD_ATTEMPT_MARKER}\n`);
+    return runBuild();
+  });
+  if (!result) return true;
   if (result.stdout) process.stderr.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
   if (result.error) {
@@ -168,7 +168,7 @@ export async function main(argv = process.argv.slice(2)) {
       return;
     }
     // Installer rendering also consumes the built shared library.
-    if (!ensureBuilt()) return;
+    if (!(await ensureBuilt())) return;
     const installer = await import(INSTALLER_MODULE);
     if (verb === "install") await installer.installBootstrap(argv.slice(1));
     else if (verb === "ensure") await installer.ensureBootstrap(argv.slice(1));
@@ -181,7 +181,7 @@ export async function main(argv = process.argv.slice(2)) {
   // command against a stale/absent dist (CE-002). The exit action is already
   // in flight (synchronous exit for a nonzero status, pending fallback exit for
   // a re-raised signal).
-  if (!ensureBuilt()) return;
+  if (!(await ensureBuilt())) return;
   if (!existsSync(distEntry)) {
     console.error("remediate-code: dist/remediate/index.js not found. Run: npm run build");
     process.exit(1);

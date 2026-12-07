@@ -25,6 +25,7 @@ import {
   type DiscoveredInputBinding,
   type VerifiedDiscoveredInput,
   intakePaths,
+  manifestIsInputBound,
   type IntakePaths,
   intakeSummaryContentErrors,
   isIntakeReady,
@@ -81,7 +82,7 @@ function parseSuppliedInput(
 
 export type IntakeResult =
   | { kind: "step"; step: RemediationStep }
-  | { kind: "pipeline_ready"; discoveredInput?: VerifiedDiscoveredInput };
+  | { kind: "pipeline_ready"; sourceReads: ReadonlyMap<string, Buffer> };
 
 export type DiscoveryRead = { path: string; input: VerifiedDiscoveredInput | undefined };
 
@@ -150,7 +151,7 @@ export async function resolveIntakeStep(params: IntakeStepParams): Promise<Intak
   const source = await selectIntakeSource(params, paths, previousManifest, intake.conversationStart,
     requestedSelection, collectStartingPointStep);
   if (source.kind === "step") return source;
-  const { manifest, discoveredInput } = source;
+  const { manifest, discoveredInput, sourceReads } = source;
   const manifestRefreshed = !sourceManifestsEquivalent(previousManifest, manifest);
   if (manifest.finding_selection?.selected_count === 0) {
     return { kind: "step", step: await writeCurrentStep({
@@ -162,7 +163,7 @@ export async function resolveIntakeStep(params: IntakeStepParams): Promise<Intak
     }) };
   }
 
-  const sourceResolution = resolveManifestSources(root, manifest, discoveredInput?.path);
+  const sourceResolution = resolveManifestSources(root, manifest, sourceReads);
   if (sourceResolution.missing.length > 0) {
     return collectStartingPointStep(
       sourceResolution.missing.map((source) => source.path),
@@ -238,13 +239,19 @@ export async function resolveIntakeStep(params: IntakeStepParams): Promise<Intak
   // One builder for every synthesize_intake emit. `reason` is set when the
   // previous summary was refused; the step then comes back with the reason
   // appended, so the host rewrites the one file it owns.
-  const snapshotPath = discoveredInput && join(paths.discoveredInputSnapshots, discoveredInput.sha256, basename(discoveredInput.path));
   const synthesizeIntakeStep = async (reason?: string): Promise<IntakeResult> => {
-    // Read the same approved revision even if the original changes while the
-    // host is synthesizing. A projected finding subset already has its own file.
-    if (discoveredInput && snapshotPath && sourceResolution.resolved.some(source => source.path === discoveredInput.path)) {
-      await writeFileAtomic(snapshotPath, discoveredInput.bytes);
-    }
+    // Give the host the exact manifest revision, even if the original changes
+    // during synthesis. A projected finding subset already has its own file.
+    const synthesisSources = await Promise.all(sourceResolution.resolved.map(async source => {
+      const bytes = sourceReads.get(source.path);
+      if (!bytes) return source;
+      const snapshotDir = source.path === discoveredInput?.path
+        ? join(paths.discoveredInputSnapshots, discoveredInput.sha256)
+        : join(paths.dir, "input-snapshots", hashContent(source.path), source.sha256!);
+      const snapshot = join(snapshotDir, basename(source.path));
+      await writeFileAtomic(snapshot, bytes);
+      return { ...source, path: snapshot };
+    }));
     return {
       kind: "step",
       step: await writeCurrentStep({
@@ -254,8 +261,7 @@ export async function resolveIntakeStep(params: IntakeStepParams): Promise<Intak
         repoRoot: root,
         artifactsDir,
         prompt: `${params.synthesizeIntakePrompt(
-          sourceResolution.resolved.map(source => snapshotPath && source.path === discoveredInput?.path
-            ? { ...source, path: snapshotPath } : source),
+          synthesisSources,
           paths,
           Boolean(clarificationResolution),
         )}${renderFindingSelection(manifest.finding_selection)}${reason ? `\n**Rewrite required.** ${reason}\n` : ""}`,
@@ -317,7 +323,7 @@ export async function resolveIntakeStep(params: IntakeStepParams): Promise<Intak
 
   // Intake is ready. Both structured_audit and document/conversation sources
   // enter the contract pipeline. Signal the caller to route to the pipeline.
-  return { kind: "pipeline_ready", discoveredInput };
+  return { kind: "pipeline_ready", sourceReads };
 }
 
 export function sameDiscoveredInput(a: unknown, b: DiscoveredInputBinding): boolean {
@@ -472,13 +478,17 @@ async function selectIntakeSource(
   conversationStart: string | undefined,
   requestedSelection: ReturnType<typeof requestedFindingSelection>,
   collectStartingPointStep: CollectStartingPointStep,
-): Promise<IntakePause | { kind: "selected"; manifest: IntakeSourceManifest; discoveredInput?: VerifiedDiscoveredInput }> {
+): Promise<IntakePause | { kind: "selected"; manifest: IntakeSourceManifest; discoveredInput?: VerifiedDiscoveredInput; sourceReads: ReadonlyMap<string, Buffer> }> {
   // sites-pinned: none - Test-suite reduction removed the bound test.
   const { inputResolution } = params;
   let manifest = previousManifest;
   let discoveredInput: VerifiedDiscoveredInput | undefined;
   let classifiedAudit: { path: string; content: string; parsed: unknown } | undefined;
-  let selectedPaths = inputResolution.existing;
+  const sourceReads = new Map<string, Buffer>();
+  const explicitInput = inputResolution.supplied || (manifest !== undefined && manifestIsInputBound(manifest));
+  let selectedPaths = !inputResolution.supplied && explicitInput
+    ? manifest!.sources.filter(source => source.type !== "conversation").map(source => source.path)
+    : inputResolution.existing;
   if (!inputResolution.supplied && !conversationStart && (!manifest || manifest.created_from === "default_candidates")) {
     const selected = await selectDiscoveredInput(params, paths, manifest?.discovered_input, collectStartingPointStep);
     if ("kind" in selected) return selected;
@@ -498,7 +508,17 @@ async function selectIntakeSource(
     );
   }
 
-  if (selectedPaths.length > 0 && (inputResolution.supplied || discoveredInput)) {
+  if (selectedPaths.length > 0 && (explicitInput || discoveredInput)) {
+    for (const path of selectedPaths) {
+      const bytes = discoveredInput?.path === path ? discoveredInput.bytes : await readFile(path).catch(() => undefined);
+      if (!bytes) return collectStartingPointStep([path], "Stop after providing a readable remediation starting point.");
+      sourceReads.set(path, bytes);
+    }
+    const guidanceBytes = explicitInput ? await readFile(paths.conversationStart).catch(error => {
+      if (error?.code === "ENOENT") return undefined;
+      throw error;
+    }) : undefined;
+    const hasGuidance = guidanceBytes !== undefined && guidanceBytes.length > 0;
     const singleInput = selectedPaths[0];
     let nextManifest: IntakeSourceManifest | undefined;
     const shouldTryAuditFastPath =
@@ -508,7 +528,7 @@ async function selectIntakeSource(
     if (selectedPaths.length > 1) {
       const reports: string[] = [];
       for (const path of selectedPaths.filter(path => path.toLowerCase().endsWith(".json"))) {
-        const content = await readFile(path, "utf8");
+        const content = sourceReads.get(path)!.toString("utf8");
         const validation = parseSuppliedInput(path, content, true);
         if (!validation.ok) return collectStartingPointStep([path], validation.reason, validation.reason);
         if (claimsAuditFindingsContract(validation.parsed)) {
@@ -518,7 +538,7 @@ async function selectIntakeSource(
       }
       if (reports.length > 1) return collectStartingPointStep(reports, "Select one canonical audit report for remediation.");
       if (reports.length === 1) {
-        const from = inputResolution.supplied ? "input" : "default_candidates";
+        const from = explicitInput ? "input" : "default_candidates";
         const audit = buildStructuredAuditSourceManifest(reports[0]!, from);
         const guidance = buildDocumentSourceManifest(selectedPaths.filter(path => path !== reports[0]), from);
         nextManifest = { ...audit, sources: [...audit.sources, ...guidance.sources] };
@@ -526,10 +546,10 @@ async function selectIntakeSource(
     }
 
     if (shouldTryAuditFastPath) {
-      const content = discoveredInput?.bytes.toString("utf8") ?? await readFile(singleInput, "utf8");
+      const content = sourceReads.get(singleInput)!.toString("utf8");
       // Recognize an explicit audit even alongside guidance, while preserving
       // mixed document intake's existing fallback for non-audit JSON content.
-      const allowDocumentFallback = !inputResolution.supplied || (Boolean(conversationStart) && requestedSelection === undefined && previousManifest?.finding_selection === undefined);
+      const allowDocumentFallback = !explicitInput || (hasGuidance && requestedSelection === undefined && previousManifest?.finding_selection === undefined);
       const validation = parseSuppliedInput(singleInput, content, allowDocumentFallback);
       if (!validation.ok) {
         return collectStartingPointStep(
@@ -542,7 +562,7 @@ async function selectIntakeSource(
         classifiedAudit = { path: singleInput, content, parsed: validation.parsed };
         nextManifest = buildStructuredAuditSourceManifest(
           singleInput,
-          inputResolution.supplied ? "input" : "default_candidates",
+          explicitInput ? "input" : "default_candidates",
         );
       }
     }
@@ -550,20 +570,26 @@ async function selectIntakeSource(
     if (!nextManifest) {
       nextManifest = buildDocumentSourceManifest(
         selectedPaths,
-        inputResolution.supplied ? "input" : "default_candidates",
+        explicitInput ? "input" : "default_candidates",
       );
     }
 
     // If both --input and --guidance-file (conversationStart) are present,
     // merge them into a mixed manifest that includes both sources. This ensures
     // the operator's guidance is NOT evicted when they supply both inputs and guidance.
-    if (inputResolution.supplied && conversationStart) {
+    if (hasGuidance) {
+      sourceReads.set(paths.conversationStart, guidanceBytes);
       manifest = buildMixedSourceManifest(nextManifest, paths.conversationStart);
     } else {
       manifest = nextManifest;
       if (discoveredInput) {
         manifest.discovered_input = discoveryBinding(discoveredInput);
       }
+    }
+    if (explicitInput) {
+      manifest = { ...manifest, sources: manifest.sources.map(source => ({
+        ...source, sha256: hashContent(sourceReads.get(source.path)!),
+      })) };
     }
 
     // Persist after the optional selection has been validated below.
@@ -601,9 +627,9 @@ async function selectIntakeSource(
     } };
     await writeJsonFile(projectedPath, selected);
   }
-  if (previousManifest?.created_from === "default_candidates" && !sourceManifestsEquivalent(previousManifest, manifest)) {
+  if (previousManifest && !sourceManifestsEquivalent(previousManifest, manifest)) {
     await params.archivePriorSourceIntake?.();
   }
   await writeJsonFile(paths.sourceManifest, manifest);
-  return { kind: "selected", manifest, discoveredInput };
+  return { kind: "selected", manifest, discoveredInput, sourceReads };
 }

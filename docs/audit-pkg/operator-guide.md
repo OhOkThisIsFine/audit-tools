@@ -91,7 +91,10 @@ each accepted coverage round and keeps revisiting accessible gaps. A pause or
 a genuine limitation produces a resumable partial pair, not a completed run.
 Use `next-step --pause-audit` to record an explicit pause, then normal
 `next-step` to resume without losing the freeze or receipts. Once an evidence
-blocker is cleared, use the reported `--retry-coverage` command. To reopen a
+blocker is cleared, use the reported `--retry-coverage` command. The same
+command can request another mapping repair when the retained evidence points
+to an incorrect map. It keeps accepted findings and checked paths whose
+obligations have not changed. To reopen a
 named integration-only question, use the reported `--retry-synthesis` command;
 accepted reviews and independent checks are retained. Supported older checkpoints retain their evidence and scope; the normal entry point
 shows a partial checkpoint when an older binding cannot safely be resumed.

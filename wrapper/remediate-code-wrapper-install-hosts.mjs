@@ -1,6 +1,6 @@
 // sites-pinned: none - Test-suite reduction removed the bound test.
 import { mkdir, mkdtemp, readFile, rm, unlink } from 'node:fs/promises';
-import { assertDirectoryExists, collectVerifyCheck, ensureFile, ensureHostBootstrap, getFlag, normalizeNewlines, renderPromptFile, requireFlagValue, splitFrontmatter, toRepoRelativePath } from './shared-install-hosts.mjs';
+import { assertDirectoryExists, collectVerifyCheck, ensureFile, ensureHostBootstrap, getFlag, manifestMatchesRoot, normalizeNewlines, renderPromptFile, requireFlagValue, splitFrontmatter, toRepoRelativePath } from './shared-install-hosts.mjs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import {
@@ -787,12 +787,16 @@ export async function verifyInstalledBootstrap(argv) {
 
   await collectVerifyCheck(generalChecks, 'install_manifest', async () => {
     await ensureFile(installManifestPath, 'Install manifest');
-    installManifest = await readJson(installManifestPath, 'Install manifest');
-    if (installManifest?.contract_version !== 'remediate-code-install/v1alpha1') {
+    const manifest = await readJson(installManifestPath, 'Install manifest');
+    if (manifest?.contract_version !== 'remediate-code-install/v1alpha1') {
       throw new Error(
-        `Unexpected install manifest contract version: ${installManifest?.contract_version ?? 'missing'}.`,
+        `Unexpected install manifest contract version: ${manifest?.contract_version ?? 'missing'}.`,
       );
     }
+    if (!(await manifestMatchesRoot(manifest.repo_root, root))) {
+      throw new Error(`Install manifest belongs to a different checkout: ${manifest.repo_root ?? 'missing'} (expected ${root}).`);
+    }
+    installManifest = manifest;
     return {
       summary: 'Install manifest parsed successfully.',
       path: installManifestPath,
@@ -954,6 +958,9 @@ export async function detectBootstrapRefreshReason(root, host) {
 
   if (installManifest?.contract_version !== 'remediate-code-install/v1alpha1') {
     return 'stale_install_manifest_contract';
+  }
+  if (!(await manifestMatchesRoot(installManifest.repo_root, root))) {
+    return 'stale_install_manifest_root';
   }
 
   const assetPaths = installManifest.asset_paths ?? {};

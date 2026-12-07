@@ -1,9 +1,9 @@
 // sites-pinned: none - Test-suite reduction removed the bound test.
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, unlink } from 'node:fs/promises';
-import { assertDirectoryExists, collectVerifyCheck, ensureFile, ensureHostBootstrap, getFlag, hasFlag, normalizeNewlines, renderPromptFile, requireFlagValue, splitFrontmatter, toRepoRelativePath } from './shared-install-hosts.mjs';
+import { mkdir, mkdtemp, readFile, rm, unlink } from 'node:fs/promises';
+import { assertDirectoryExists, collectVerifyCheck, ensureFile, ensureHostBootstrap, getFlag, hasFlag, manifestMatchesRoot, normalizeNewlines, renderPromptFile, requireFlagValue, splitFrontmatter, toRepoRelativePath } from './shared-install-hosts.mjs';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import {
   fileExists,
   readJson,
@@ -38,20 +38,6 @@ const INSTALL_MARKER_END = '<!-- audit-code:end -->';
 const INSTALL_GUIDE_FILENAME = 'GETTING-STARTED.md';
 const INSTALL_MANIFEST_FILENAME = 'manifest.json';
 const DEFAULT_INSTALL_HOST = 'all';
-
-/** @param {unknown} manifestRoot @param {string} currentRoot */
-async function manifestMatchesRoot(manifestRoot, currentRoot) {
-  if (typeof manifestRoot !== 'string' || !isAbsolute(manifestRoot)) return false;
-  try {
-    const [recorded, current] = await Promise.all([realpath(manifestRoot), realpath(currentRoot)]);
-    return process.platform === 'win32'
-      ? recorded.toLowerCase() === current.toLowerCase()
-      : recorded === current;
-  } catch {
-    return false;
-  }
-}
-
 
 export function buildInstallDirective(relativePromptPath) {
   return [

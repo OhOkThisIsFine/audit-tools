@@ -141,7 +141,7 @@ import {
 import { compareCodeUnits } from "../../shared/compareCodeUnits.js";
 import {
   beginPendingReplan, clearPendingReplan, executionPlanPaths, executionPlanRevision, readCanonicalPlan,
-  readPendingReplan, readPlanSource, readReplanBase,
+  readPendingReplan, readPlanSource, readReplanBase, readReplanBaseOwnerDecision, type OwnerPlanDecision,
 } from "../contractPipeline/executionPlan.js";
 import { completeWaveSimplification, pendingWaveSimplification, waveResponsePath, waveWritablePaths } from "./waveSimplification.js";
 import type { ExecutionUnit } from "../../shared/types/executionPlan.js";
@@ -165,7 +165,6 @@ import {
   resolveManifestSources,
   writeRemediationBrief,
   type IntakeSourceManifest,
-  type VerifiedDiscoveredInput,
 } from "../intake.js";
 import {
   ensureIntakeRiskSignal,
@@ -671,18 +670,32 @@ async function saveStateForPlan(
   artifactsDir: string,
   existing: RemediationState,
   plan: RemediationPlan,
+  owner: OwnerPlanDecision | undefined,
+  priorOwner: OwnerPlanDecision | undefined,
   planCoverage?: CoverageLedger,
 ): Promise<RemediationState> {
   const { host_handoff: _staleHostHandoff, conformance_review: priorConformance, ...carryForwardState } = existing;
   const items: Record<string, RemediationItemState> = {};
-  const owner = await readOptionalJsonFile<{revision_sha256:string;declined_units:Array<{id:string;reason:string}>}>(executionPlanPaths(artifactsDir).ownerDecision);
+  const previousRevision = existing.plan?.review_revision_sha256;
+  const approvedIds = new Set(owner?.approved_unit_ids);
+  const declines = new Map(owner?.declined_units.map(entry => [entry.id, entry.reason]));
+  const legacyDeclines = new Map(priorOwner?.declined_units.map(entry => [entry.id, entry.reason]));
   for (const unit of plan.units) {
     const prior = existing.plan?.units.find(entry => entry.id === unit.id);
-    items[unit.id] = prior && stableStringify(prior) === stableStringify(unit) && existing.items?.[unit.id]
-      ? existing.items[unit.id]! : { unit_id: unit.id, status: "pending" };
-    const declined = owner?.revision_sha256 === plan.review_revision_sha256 ? owner.declined_units.find(entry => entry.id === unit.id) : undefined;
-    if (declined && !isVerifiedCompleteStatus(items[unit.id]!.status)) items[unit.id] = { unit_id: unit.id, status: "ignored", failure_reason: declined.reason, completed_at: new Date().toISOString() };
-
+    const unchanged = prior && stableStringify(prior) === stableStringify(unit);
+    const priorItem = unchanged ? existing.items?.[unit.id] : undefined;
+    const legacyReason = legacyDeclines.get(unit.id);
+    const wasOwnerDeclined = priorItem?.status === "ignored" &&
+      (priorItem.owner_declined_revision_sha256 !== undefined ||
+        (legacyReason !== undefined && priorItem.failure_reason === legacyReason && priorItem.completed_at !== undefined &&
+          Object.keys(priorItem).length === 4));
+    const reapproved = wasOwnerDeclined && previousRevision !== plan.review_revision_sha256 && approvedIds.has(unit.id);
+    const item: RemediationItemState = (!reapproved && priorItem) || { unit_id: unit.id, status: "pending" };
+    const declineReason = declines.get(unit.id);
+    items[unit.id] = declineReason !== undefined && (!isTerminalStatus(item.status) || wasOwnerDeclined)
+      ? { unit_id: unit.id, status: "ignored", failure_reason: declineReason, completed_at: new Date().toISOString(),
+          owner_declined_revision_sha256: owner!.revision_sha256 }
+      : item;
   }
   const state: RemediationState = {
     ...carryForwardState,
@@ -1171,7 +1184,10 @@ async function activateApprovedPlan(
     declinedByReview: decision?.declined ?? [], droppedPhantomPaths: new Map(filter?.droppedPhantomPaths ?? []),
     phantomPathsRemoved: new Map(filter?.phantomPathsRemoved ?? []), mergeMap: new Map(filter?.mergeMap ?? []), units: plan.units,
   });
-  const state = await saveStateForPlan(artifactsDir, existing, plan, coverage);
+  const replan = origin === "existing_run" ? await readPendingReplan(artifactsDir) : undefined;
+  const priorOwner = replan && replan.base_revision_sha256 === existing.plan?.review_revision_sha256
+    ? await readReplanBaseOwnerDecision(artifactsDir, replan, source) : undefined;
+  const state = await saveStateForPlan(artifactsDir, existing, plan, approved.ownerDecision, priorOwner, coverage);
   return { kind: "planned", state };
 }
 
@@ -1233,6 +1249,16 @@ async function archiveConsumedInputs(paths: readonly string[]): Promise<void> {
       await withFsRetry(() => rename(p, `${p}.consumed-${Date.now()}`));
     }
   }
+}
+
+function archivePriorSourceIntake(artifactsDir: string): Promise<void> {
+  const paths = intakePaths(artifactsDir);
+  return archiveConsumedInputs([
+    paths.summary, paths.clarificationResolution, paths.brief, paths.riskSignal,
+    paths.intentCheckpoint, intentInterpretationPath(artifactsDir),
+    reviewRequestPath(artifactsDir), reviewResolutionPath(artifactsDir),
+    reviewDecisionPath(artifactsDir), reviewFilterDispositionsPath(artifactsDir),
+  ]);
 }
 
 async function handleWaitingForReviewApproval(
@@ -1465,7 +1491,7 @@ async function handleReadyIntakeContractPipeline(
   artifactsDir: string,
   options: NextStepOptions,
   origin: "new_pre_edit_run",
-  discoveredInput?: VerifiedDiscoveredInput,
+  sourceReads: ReadonlyMap<string, Buffer> = new Map(),
 ): Promise<RemediationStep | RemediationState | null> {
   // Resume the tool-owned plan without reconstructing completed intake.
   const earlyExtractedPlan = await readApprovedExecutionPlan(artifactsDir);
@@ -1491,7 +1517,7 @@ async function handleReadyIntakeContractPipeline(
   // A persisted manifest names an input; it is not authority for its current
   // contents. Validate every structured source before using any of its findings.
   const manifestSources = intake.manifest
-    ? resolveManifestSources(root, intake.manifest, discoveredInput?.path).resolved
+    ? resolveManifestSources(root, intake.manifest, sourceReads).resolved
     : [];
   const auditSources = manifestSources.filter(source => source.type === "structured_audit");
   const auditSource = auditSources[0];
@@ -1499,13 +1525,12 @@ async function handleReadyIntakeContractPipeline(
     ? manifestSources.filter(source => source.type !== "structured_audit").map(source => source.path)
     : [];
   let auditFindings: QuestionAuditFindingsReport | undefined;
-  let auditSourceRead: { path: string; bytes: Buffer } | undefined;
+  const verifiedReads = new Map(sourceReads);
   for (const source of auditSources) {
     let bytes: Buffer | undefined;
     let raw: unknown;
     try {
-      bytes = source.path === discoveredInput?.path
-        ? discoveredInput.bytes : await readFile(source.path);
+      bytes = verifiedReads.get(source.path) ?? await readFile(source.path);
       raw = JSON.parse(bytes.toString("utf8"));
     } catch { raw = undefined; }
     const parsed = QuestionAuditFindingsReportSchema.safeParse(raw);
@@ -1519,7 +1544,7 @@ async function handleReadyIntakeContractPipeline(
       });
     }
     auditFindings ??= parsed.data;
-    if (bytes) auditSourceRead ??= { path: source.path, bytes };
+    if (bytes) verifiedReads.set(source.path, bytes);
   }
 
   // Slice 2 — compute & persist the shared intake risk/complexity signal the
@@ -1617,13 +1642,13 @@ async function handleReadyIntakeContractPipeline(
         seedSourcePath,
         approvedPayload,
         guidancePaths,
-        auditSourceRead,
+        verifiedReads,
       );
     }
   }
 
   if (auditSource && auditFindings && !await readPlanSource(artifactsDir)) {
-    await writePathASeedFromFindings(artifactsDir, auditSource.path, auditFindings, guidancePaths, auditSourceRead);
+    await writePathASeedFromFindings(artifactsDir, auditSource.path, auditFindings, guidancePaths, verifiedReads);
   }
 
   const paths = intakePaths(artifactsDir);
@@ -1652,7 +1677,7 @@ async function handleReadyIntakeContractPipeline(
     artifactsDir,
     runId: randomRunId("CONTRACT"),
     sourcePaths: [...sourcePaths],
-    sourceRead: discoveredInput,
+    sourceReads: verifiedReads,
   });
   if (step) {
     return step;
@@ -1684,7 +1709,6 @@ async function handlePendingIntake(
     );
   }
 
-  const paths = intakePaths(artifactsDir);
   const intakeResult = await resolveIntakeStep({
     root,
     artifactsDir,
@@ -1696,12 +1720,7 @@ async function handlePendingIntake(
     // sites-pinned: none - Test-suite reduction removed the bound test.
     // A newly accepted revision must not inherit the prior source's
     // synthesis, scope confirmation, or finding approval. Keep those records as history.
-    archivePriorSourceIntake: () => archiveConsumedInputs([
-      paths.summary, paths.clarificationResolution, paths.brief, paths.riskSignal,
-      paths.intentCheckpoint, intentInterpretationPath(artifactsDir),
-      reviewRequestPath(artifactsDir), reviewResolutionPath(artifactsDir),
-      reviewDecisionPath(artifactsDir), reviewFilterDispositionsPath(artifactsDir),
-    ]),
+    archivePriorSourceIntake: () => archivePriorSourceIntake(artifactsDir),
     collectStartingPointPrompt,
     synthesizeIntakePrompt,
     collectIntakeClarificationsPrompt,
@@ -1715,7 +1734,7 @@ async function handlePendingIntake(
     artifactsDir,
     options,
     origin,
-    intakeResult.discoveredInput,
+    intakeResult.sourceReads,
   );
 }
 
@@ -3078,6 +3097,7 @@ export interface PreIntakeSnapshot {
   suppliedInputUnchanged: boolean;
   /** Canonical source ownership starts before a runtime state exists. */
   sourceAlreadyBound?: boolean;
+  pendingExplicitIntake?: boolean;
   /** A displayed discovery is live intake even when the offered path disappeared. */
   pendingDiscoveredIntake?: boolean;
   /** Do not ask for approval of a synthesis derived from superseded bytes. */
@@ -3280,7 +3300,7 @@ export function buildPreIntakeObligations(
         ) {
           return "satisfied";
         }
-        const sidecar = readPersistedIntentInterpretationSync(interpretationPath);
+        const sidecar = readPersistedIntentInterpretationSync(interpretationPath, existingCheckpoint);
         if (sidecar === null) return "missing";
         return unresolvedFromClauses(sidecar.unencodable_clauses, existingCheckpoint)
           .length > 0
@@ -3374,6 +3394,7 @@ Then run:
           existsSync(ip.conversationStart) ||
           existsSync(executionPlanPaths(artifactsDir).canonical) ||
           sourceAlreadyBound ||
+          snapshot.pendingExplicitIntake ||
           snapshot.pendingDiscoveredIntake ||
           (existsSync(ip.summary) && existingCheckpoint?.confirmed_by === "host") ||
           isDefaultCandidateFresherThanReport(inputResolution.existing[0], reportPath);
@@ -3902,6 +3923,34 @@ async function advanceUnderPhaseLock(deps: {
   const guidanceSupplied = Boolean(options.guidanceFileSupplied || options.guidanceFile || options.guidanceText !== undefined);
   const inputResolution = await resolveInputPaths(root, options.input,
     !guidanceSupplied && !existsSync(ip.conversationStart));
+  const sourceManifest = await readSourceManifest(ip.sourceManifest);
+  const pendingExplicitIntake = state == null && !boundSource && sourceManifest !== undefined &&
+    manifestIsInputBound(sourceManifest);
+  const requestedSelection = requestedFindingSelection(options);
+  const recordedSelection = sourceManifest?.finding_selection;
+  const pendingDiscoveredIntake = state == null && !boundSource &&
+    (sourceManifest?.created_from === "default_candidates" || existsSync(ip.discoveredInputOffer));
+  const selectedSourceChanged = !pendingDiscoveredIntake && recordedSelection !== undefined && (!existsSync(recordedSelection.source_path) ||
+    hashContent(await readFile(recordedSelection.source_path, "utf8")) !== recordedSelection.source_hash);
+  const inputSelectionChanged = selectedSourceChanged ||
+    (requestedSelection !== undefined && JSON.stringify(requestedSelection) !== JSON.stringify(recordedSelection?.criteria));
+  // Intent runs before intake. Do not let it consume a scope derived from
+  // another revision of an explicit input (including a pre-hash manifest).
+  // The resolver checks again and carries the exact bytes into source capture.
+  if (pendingExplicitIntake && !(recordedSelection && inputSelectionChanged) &&
+      (existsSync(ip.summary) || existsSync(ip.intentCheckpoint))) {
+    const guidance = await readFile(ip.conversationStart).catch(error => {
+      if (error?.code === "ENOENT") return undefined;
+      throw error;
+    });
+    const hasGuidance = guidance !== undefined && guidance.length > 0;
+    const matches = (!inputResolution.supplied || suppliedInputMatchesRun(inputResolution, sourceManifest)) &&
+      hasGuidance === sourceManifest.sources.some(source => source.type === "conversation") &&
+      (await Promise.all(sourceManifest.sources.map(async source => source.sha256 !== undefined &&
+        source.sha256 === (source.type === "conversation" && guidance
+          ? hashContent(guidance) : await readFile(source.path).then(hashContent, () => undefined))))).every(Boolean);
+    if (!matches) await archivePriorSourceIntake(artifactsDir);
+  }
 
   // Pre-read the once-async signals the pre-intake derive()s consume
   // synchronously (no transition inside this advance call rewrites either file).
@@ -3941,11 +3990,6 @@ async function advanceUnderPhaseLock(deps: {
   // Whether a supplied `--input` matches the input the existing run was built
   // from — so re-passing the same `--input` (the loader does this each next-step)
   // resumes rather than tripping the input_conflict gate.
-  const sourceManifest = await readSourceManifest(ip.sourceManifest);
-  const requestedSelection = requestedFindingSelection(options);
-  const recordedSelection = sourceManifest?.finding_selection;
-  const pendingDiscoveredIntake = state == null && !boundSource &&
-    (sourceManifest?.created_from === "default_candidates" || existsSync(ip.discoveredInputOffer));
   const previousDiscovery = sourceManifest?.discovered_input;
   const explicitReplacement = inputResolution.supplied || existsSync(ip.conversationStart);
   // Intake rechecks this observation before accepting a confirmed discovery;
@@ -3956,10 +4000,6 @@ async function advanceUnderPhaseLock(deps: {
   const replacingDiscoveredIntake = pendingDiscoveredIntake && previousDiscovery !== undefined &&
     (explicitReplacement || (discoveryRead !== undefined &&
       (discoveryRead.input === undefined || !sameDiscoveredInput(previousDiscovery, discoveryRead.input))));
-  const selectedSourceChanged = !pendingDiscoveredIntake && recordedSelection !== undefined && (!existsSync(recordedSelection.source_path) ||
-    hashContent(await readFile(recordedSelection.source_path, "utf8")) !== recordedSelection.source_hash);
-  const inputSelectionChanged = selectedSourceChanged ||
-    (requestedSelection !== undefined && JSON.stringify(requestedSelection) !== JSON.stringify(recordedSelection?.criteria));
   const closingContinuation = finalizeCurrentClosing && !inputSelectionChanged &&
     (resumeAck === undefined || resumeAck.choice === "resume");
   const rePromptPreparedClosing = state?.status === "closing" && bareRequest && unchangedPlan &&
@@ -4073,6 +4113,7 @@ async function advanceUnderPhaseLock(deps: {
     entryState: state,
     suppliedInputUnchanged,
     sourceAlreadyBound: boundSource !== undefined,
+    pendingExplicitIntake,
     pendingDiscoveredIntake,
     replacingDiscoveredIntake,
     discoveryRead,

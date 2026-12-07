@@ -289,6 +289,34 @@
         "src/shared/submission/submissionLedger.ts": "dffdf1609a1107556f59af378aea7dc3a581f2cb"
       }
     },
+    "582f28b6bfc6824c": {
+      "reviewed_by": "independent Dot reviewers m38_cr_rules, m38_cr_diff, m38_cr_behavior",
+      "attester_class": "agent",
+      "checked": "Checked whether legacy tag receipts can assert a pass for a different commit; required exact matching validated receipt and observed tag target, with no replay of closing actions. Checked verifier pause does not promise write access and that accepted sibling coverage and terminal reports survive targeted retry.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "faf8a491d1748b1f4d1b103536c939e62366fb22",
+        "ran_at": "2026-12-07T03:13:26.857Z"
+      },
+      "attested_at": "2026-12-07T03:13:31.426Z",
+      "vouches": {
+        "src/audit/cli/confirmIntentStep.ts": "100c1f4b2e9a7c038f515a5ed5e695dfc676d3d5",
+        "src/audit/cli/nextStepCommand.ts": "6a83d23841ecc72b77773dbde1612736c66cf754",
+        "src/audit/cli/nextStepHelpers.ts": "1495a0621fb01e9751f04a6a79c739c55e329871",
+        "src/audit/cli/purposeAuditStep.ts": "82a3c7e9d203d7c45b8dcd3ea7b659f1c2ccaf2f",
+        "src/audit/io/rollover.ts": "bc972705d09772edeac6a5d2d31987a2aba4c29f",
+        "src/audit/io/runSnapshot.ts": "1ffe8f7fc00d96764b88d7f9885a12e9763b21d0",
+        "src/audit/orchestrator/intentCheckpointExecutor.ts": "a57fb5f8092d11d6b755edccf6a83648af4aa1b4",
+        "src/audit/orchestrator/purposeResidualCoverage.ts": "341b8bb37511e4bdfcbe87f1fed0422bc811987a",
+        "src/audit/orchestrator/scope.ts": "477161a1907aa2a552d14bdd8e1bd4250ce9ab1f",
+        "src/remediate/intent/intentPersistence.ts": "314a413ee6c00b54e04f6bce422ccb9f7e5822f6",
+        "src/remediate/steps/contractPipeline.ts": "cf27c15855e5f10ac357a127e9529c0c315c3e7f",
+        "src/remediate/steps/intakeResolver.ts": "b861cc2d269d8c048e7a8d278266609b4ac98b67",
+        "src/remediate/steps/nextStep.ts": "9cbe80c9b4681b2db76c3d384828ee62168016d8"
+      }
+    },
     "585db4eb811349ff": {
       "reviewed_by": "independent Audit Tools challenge reviewer",
       "attester_class": "agent",
@@ -677,7 +705,7 @@
       "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/confirmIntentStep.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "582f28b6bfc6824c"
     },
     "src/audit/cli/dispatch/hostHandoff.ts": {
       "review": "7e9b29f72a302bab"
@@ -701,16 +729,16 @@
       "review": "424116d43b8150b5"
     },
     "src/audit/cli/nextStepCommand.ts": {
-      "review": "1afe95f2f6418037"
+      "review": "582f28b6bfc6824c"
     },
     "src/audit/cli/nextStepHelpers.ts": {
-      "review": "1cf911e70252bf35"
+      "review": "582f28b6bfc6824c"
     },
     "src/audit/cli/prompts.ts": {
       "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/purposeAuditStep.ts": {
-      "review": "1afe95f2f6418037"
+      "review": "582f28b6bfc6824c"
     },
     "src/audit/cli/questionReviewCycle.ts": {
       "review": "7e9b29f72a302bab"
@@ -728,10 +756,10 @@
       "review": "424116d43b8150b5"
     },
     "src/audit/io/rollover.ts": {
-      "review": "1afe95f2f6418037"
+      "review": "582f28b6bfc6824c"
     },
     "src/audit/io/runSnapshot.ts": {
-      "review": "1cf911e70252bf35"
+      "review": "582f28b6bfc6824c"
     },
     "src/audit/orchestrator/acquisitionExecutor.ts": {
       "review": "7e9b29f72a302bab"
@@ -839,7 +867,7 @@
       "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/intentCheckpointExecutor.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "582f28b6bfc6824c"
     },
     "src/audit/orchestrator/intentCheckpointGate.ts": {
       "review": "7e9b29f72a302bab"
@@ -890,7 +918,7 @@
       "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/purposeResidualCoverage.ts": {
-      "review": "424116d43b8150b5"
+      "review": "582f28b6bfc6824c"
     },
     "src/audit/orchestrator/purposeRoleGuidance.ts": {
       "review": "7e9b29f72a302bab"
@@ -926,7 +954,7 @@
       "review": "a712756e4b77a26a"
     },
     "src/audit/orchestrator/scope.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "582f28b6bfc6824c"
     },
     "src/audit/orchestrator/scopeIndexBaseline.ts": {
       "review": "7e9b29f72a302bab"
@@ -980,7 +1008,7 @@
       "review": "7e9b29f72a302bab"
     },
     "src/remediate/intent/intentPersistence.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "582f28b6bfc6824c"
     },
     "src/remediate/review/filterDispositions.ts": {
       "review": "7e9b29f72a302bab"
@@ -1001,7 +1029,7 @@
       "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/contractPipeline.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "582f28b6bfc6824c"
     },
     "src/remediate/steps/contractPipelinePrompts.ts": {
       "review": "7e9b29f72a302bab"
@@ -1025,10 +1053,10 @@
       "review": "7e9b29f72a302bab"
     },
     "src/remediate/steps/intakeResolver.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "582f28b6bfc6824c"
     },
     "src/remediate/steps/nextStep.ts": {
-      "review": "1afe95f2f6418037"
+      "review": "582f28b6bfc6824c"
     },
     "src/remediate/steps/planningGraph.ts": {
       "review": "7e9b29f72a302bab"

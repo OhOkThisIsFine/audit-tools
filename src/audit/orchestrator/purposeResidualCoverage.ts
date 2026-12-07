@@ -17,10 +17,21 @@ export type ResidualAssignment =
 export interface ScopeCoverageBlock {
   assignment: ResidualAssignment;
   reason: PurposeCoverageBlocker;
+  stalled?: true;
 }
 
 const overlaps = (left: SourceRegion, right: SourceRegion) => left.path === right.path &&
   left.start_line <= right.end_line && right.start_line <= left.end_line;
+
+/** Count new inspection of the assigned obligation, not repeated or unrelated evidence. */
+export function addsResidualInspection(
+  assignment: ResidualAssignment, uncovered: readonly SourceRegion[], inspected: readonly SourceRegion[],
+): boolean {
+  return assignment.regions.some(region => uncovered.some(gap => overlaps(region, gap) &&
+    inspected.some(read => read.path === region.path &&
+      Math.max(read.start_line, gap.start_line, region.start_line) <=
+      Math.min(read.end_line, gap.end_line, region.end_line))));
+}
 
 export function residualPurposeCoverage(input: {
   sources: SourceInventory;
@@ -85,9 +96,10 @@ export function assignResidualPurposeCoverage(
     .slice(0, 8).map(item => item.task);
 }
 
-export const coverageBlockerText = ({ assignment, reason }: ScopeCoverageBlock): string =>
+export const coverageBlockerText = ({ assignment, reason, stalled }: ScopeCoverageBlock): string =>
   (assignment.kind === "behavior" ? assignment.task.id : assignment.regions.map(sourceRegionLabel).join(", ")) +
-  ": need " + reason.missing_observation + "; " + reason.prevented_by + "; no permitted alternative: " + reason.alternative_unavailable_because;
+  ": need " + reason.missing_observation + "; " + reason.prevented_by +
+  (stalled ? "; retry when ready: " : "; no permitted alternative: ") + reason.alternative_unavailable_because;
 
 export const sourceRegionLabel = (region: SourceRegion): string =>
   region.path + ":" + region.start_line + "-" + region.end_line;

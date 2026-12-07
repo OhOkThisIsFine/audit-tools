@@ -920,11 +920,22 @@ export async function resolveRunSince(root: string, artifactsDir: string, since:
 
 /** The `--since` resolution this run recorded, without resolving anything (no lock). */
 export async function lookupRunSince(artifactsDir: string, since?: string): Promise<string | undefined> {
+  return (await lookupRunDeltaRequest(artifactsDir, since))?.resolved;
+}
+
+/** Preserve the operator's ref alongside its frozen resolution for scope disclosure. */
+export async function lookupRunDeltaRequest(
+  artifactsDir: string,
+  since?: string,
+): Promise<{ requested: string; resolved: string } | undefined> {
   const saved = (await readRunSnapshot(artifactsDir))?.since ?? {};
-  if (since !== undefined) return saved[since] ?? since;
-  const candidates = [...new Set(Object.values(saved))];
-  if (candidates.length > 1) throw new Error("Audit snapshot has multiple delta bases; resume with the original --since value.");
-  return candidates[0];
+  if (since !== undefined) return { requested: since, resolved: saved[since] ?? since };
+  const candidates = Object.entries(saved);
+  if (new Set(candidates.map(([, resolved]) => resolved)).size > 1) {
+    throw new Error("Audit snapshot has multiple delta bases; resume with the original --since value.");
+  }
+  const first = candidates[0];
+  return first && { requested: first[0], resolved: first[1] };
 }
 
 /**

@@ -108,7 +108,8 @@ async function waitForPeerBuild() {
   }
 }
 
-async function acquireBuildLock() {
+/** @param {() => boolean | Promise<boolean>} shouldBuild */
+async function acquireBuildLock(shouldBuild) {
   while (true) {
     try {
       const handle = await open(buildLockPath, 'wx');
@@ -117,7 +118,7 @@ async function acquireBuildLock() {
       process.stderr.write(JSON.stringify({ event: "build_lock_acquired", pid: process.pid, lock: buildLockPath, acquired_at: acquiredAt }) + '\n');
       return handle;
     } catch (error) {
-    if (error && /** @type {any} */ (error).code === 'EEXIST') {
+      if (error && /** @type {any} */ (error).code === 'EEXIST') {
         try {
           const lockStats = await stat(buildLockPath);
           if (Date.now() - lockStats.mtimeMs > BUILD_LOCK_MAX_AGE_MS) {
@@ -129,7 +130,7 @@ async function acquireBuildLock() {
         }
 
         await waitForPeerBuild();
-        if (!(await shouldBuildDist())) {
+        if (!(await shouldBuild())) {
           return null;
         }
         continue;
@@ -162,20 +163,25 @@ export function assertWorkspaceInstalled({ checkoutRoot, sharedManifestPath }) {
   }
 }
 
-export async function ensureBuilt() {
-  if (!(await shouldBuildDist())) {
+// The audit and remediation entry points write the same dist. Recheck the
+// caller's own entry after a peer completes, not the peer's output.
+/** @template T @param {() => boolean | Promise<boolean>} shouldBuild @param {() => T | Promise<T>} build */
+export async function coordinateDistBuild(shouldBuild, build) {
+  if (!(await fileExists(buildLockPath)) && !(await shouldBuild())) {
     return;
   }
 
-  const lockHandle = await acquireBuildLock();
+  const lockHandle = await acquireBuildLock(shouldBuild);
   if (!lockHandle) {
     return;
   }
 
   // sites-pinned: none - Test-suite reduction removed the bound test.
   const errors = [];
+  /** @type {T | undefined} */
+  let result;
   try {
-    if (await shouldBuildDist()) await runBuild(npmExecutable(), ['run', 'build']);
+    if (await shouldBuild()) result = await build();
   } catch (error) {
     errors.push(error);
   }
@@ -192,4 +198,9 @@ export async function ensureBuilt() {
   }
   if (errors.length === 1) throw errors[0];
   if (errors.length > 1) throw new AggregateError(errors, errors.map(String).join('\n'));
+  return result;
+}
+
+export async function ensureBuilt() {
+  await coordinateDistBuild(shouldBuildDist, () => runBuild(npmExecutable(), ['run', 'build']));
 }

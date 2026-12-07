@@ -6,7 +6,7 @@ import { isArtifactTreeHoldEntry, withArtifactTreeHold } from "../../shared/io/a
 import { foldReceiptPath, hasPendingFoldReceipt } from "../io/foldReceiptPath.js";
 import { basename, dirname, join, parse, relative, sep } from "node:path";
 import { artifactTreeLockPath, auditArtifactsDir, auditToolsDir, hashContent, isFileMissingError, isJsonParseError, readJsonFile, readOptionalJsonFile, resolveWithinRoot, writeJsonFile } from "audit-tools/shared";
-import { ARTIFACT_DEFINITIONS, isWorkingDirFullyPromoted, retiredRunEvidenceIsArchived } from "../io/artifacts.js";
+import { ARTIFACT_DEFINITIONS, hasVerifiedPurposeCompletion, isWorkingDirFullyPromoted, purposeCompletionPath, retiredRunEvidenceIsArchived } from "../io/artifacts.js";
 import { assertCleanupSnapshotOwnership, removeRunSnapshot, runSnapshotPath } from "../io/runSnapshot.js";
 import { AuditTopLevelStatusSchema, type AuditState } from "../types/auditState.js";
 
@@ -17,7 +17,7 @@ const markerName = ARTIFACT_DEFINITIONS.audit_state.fileName;
 const sweepName = "cleanup-sweep.json";
 const terminalReceiptName = "cleanup-terminal-sweep.json";
 type PayloadIdentity = [string, number, number, number, number, number | null, number | null];
-type SweepReceipt = { state_sha256?: unknown; snapshot_record?: unknown; payload?: unknown };
+type SweepReceipt = { state_sha256?: unknown; snapshot_record?: unknown; payload?: unknown; native_complete?: unknown };
 
 function isDefaultSweepPayload(artifactsDir: string, entry: string): boolean {
   return entry !== markerName && entry !== sweepName && entry !== terminalReceiptName &&
@@ -45,7 +45,6 @@ function unexpectedSweepPayload(current: PayloadIdentity[], previous: unknown): 
 }
 
 async function isOriginalReceiptAtTail(artifactsDir: string, state: Record<string, unknown>): Promise<boolean> {
-  if (state.status !== "not_started" && state.status !== "complete") return false;
   const path = join(artifactsDir, sweepName);
   const info = await inspectEntry(path);
   if (!info?.isFile() || info.isSymbolicLink()) return false;
@@ -53,7 +52,8 @@ async function isOriginalReceiptAtTail(artifactsDir: string, state: Record<strin
     if (isJsonParseError(error) || isFileMissingError(error)) return undefined;
     throw error;
   });
-  if (receipt?.state_sha256 !== hashContent(JSON.stringify(state))) return false;
+  if (receipt?.state_sha256 !== hashContent(JSON.stringify(state)) ||
+      (state.status !== "not_started" && state.status !== "complete" && receipt.native_complete !== true)) return false;
   const remaining = await defaultSweepPayload(artifactsDir);
   // Do not enter the hold during the terminal probe for an ordinary partial
   // sweep. A drained or ambiguous receipt must be rechecked before rollover.
@@ -178,7 +178,7 @@ async function finishDefaultTail(
   terminal: unknown, dryRun: boolean, assertOwnership: () => Promise<void>,
   preparation?: { marker: Record<string, unknown>; transitionReceipt: boolean },
 ): Promise<CleanupResult> {
-  if ((status !== "complete" && status !== "not_started") || !terminal || typeof terminal !== "object" ||
+  if (!terminal || typeof terminal !== "object" ||
       !("version" in terminal) || terminal.version !== 1 ||
       !("state_sha256" in terminal) || terminal.state_sha256 !== stateDigest ||
       !("snapshot_record" in terminal) ||
@@ -186,6 +186,9 @@ async function finishDefaultTail(
         terminal.snapshot_record !== "run-snapshot-acquiring.json")) {
     throw new Error("Invalid terminal sweep identity");
   }
+  const nativeComplete = "native_complete" in terminal && terminal.native_complete === true;
+  if (nativeComplete) status = "complete";
+  if (status !== "complete" && status !== "not_started") throw new Error("Invalid terminal sweep status");
   await assertOwnership();
   const record = await optionalSnapshotRecord(root, artifactsDir, true);
   const allowedReceipt = preparation?.transitionReceipt ? sweepName : terminalReceiptName;
@@ -221,7 +224,8 @@ async function finishDefaultTail(
   }
   const receiptData = receipt && await readJsonFile<SweepReceipt | null>(receiptPath);
   if ((preparation && !receipt) ||
-      (receipt && (receiptData?.state_sha256 !== stateDigest || receiptData.snapshot_record !== terminal.snapshot_record))) {
+      (receipt && (receiptData?.state_sha256 !== stateDigest || receiptData.snapshot_record !== terminal.snapshot_record ||
+        (receiptData.native_complete === true) !== nativeComplete))) {
     throw new Error("Invalid terminal sweep receipt");
   }
   if (dryRun) return { action: "dry-run", status };
@@ -442,6 +446,7 @@ async function cleanupHeld(
     const terminal = hasEmbeddedIdentity ? embedded :
       await readJsonFile<SweepReceipt | null>(terminalReceiptPath).then(receipt => ({
         version: 1, state_sha256: receipt?.state_sha256, snapshot_record: receipt?.snapshot_record,
+        ...(receipt?.native_complete === true ? { native_complete: true } : {}),
       }));
     if (!dryRun && !lifecycle) return needsDestruction;
     return finishDefaultTail(
@@ -494,10 +499,22 @@ async function cleanupHeld(
       throw new Error(`Refusing cleanup: unsafe sweep receipt at ${sweepPath}.`);
     }
   }
-  const sweep = !force && stateDigest && (status === "not_started" || status === "complete")
+  const sweep = !force && stateDigest
     ? await readOptionalJsonFile<SweepReceipt>(sweepPath)
     : undefined;
-  const sweepReady = stateDigest !== undefined && sweep?.state_sha256 === stateDigest;
+  const sweepReady = stateDigest !== undefined && sweep?.state_sha256 === stateDigest &&
+    (status === "not_started" || status === "complete" || sweep?.native_complete === true);
+  // The purpose terminal path does not rewrite the legacy state. Persist
+  // that distinction in a verified sweep receipt so a retry need not reread
+  // completion artifacts it has already removed.
+  let nativeComplete = sweepReady && sweep?.native_complete === true;
+  if (!force && !sweepReady && !options.terminalOnly && await inspectEntry(purposeCompletionPath(artifactsDir))) {
+    if (!stateDigest || !await hasVerifiedPurposeCompletion(artifactsDir)) {
+      return { action: "skipped", status, reason: "The native purpose report is not verified; run next-step before cleanup." };
+    }
+    nativeComplete = true;
+  }
+  if (nativeComplete) status = "complete";
   if (options.terminalOnly && !sweepReady) return { action: "skipped", status: "unknown" };
   if (defaultSweep && sweepReady && !dryRun && !lifecycle) return needsDestruction;
   const remaining = defaultSweep ? await defaultSweepPayload(artifactsDir) : [];
@@ -587,8 +604,9 @@ async function cleanupHeld(
       // already removed. Bind the permission to this exact working run state.
       await assertOwnership();
       await writeJsonFile(sweepPath, defaultSweep
-        ? { state_sha256: stateDigest, snapshot_record: snapshotRecord, payload: sweep?.payload ?? remaining }
-        : { state_sha256: stateDigest });
+        ? { state_sha256: stateDigest, snapshot_record: snapshotRecord, payload: sweep?.payload ?? remaining,
+          ...(nativeComplete ? { native_complete: true } : {}) }
+        : { state_sha256: stateDigest, ...(nativeComplete ? { native_complete: true } : {}) });
     }
     const retainedEntry = retainedRecord === undefined ? undefined : basename(retainedRecord);
     if (!missingRequiredMarker) {
@@ -602,6 +620,7 @@ async function cleanupHeld(
         markTerminalTail();
         const terminal = {
           version: 1, state_sha256: stateDigest, snapshot_record: snapshotRecord,
+          ...(nativeComplete ? { native_complete: true } : {}),
         };
         // Verify strict inventory and retained ownership before publishing the
         // terminal authorization; the original receipt still protects a failed rewrite.
@@ -626,7 +645,8 @@ async function cleanupHeld(
 
   return withReportPublicationHold(artifactsDir, async assertDestination => {
     const assertCustody = async () => { await assertOwnership(); await assertDestination(); };
-    if (!await publicationUnchanged() || !await isWorkingDirFullyPromoted(artifactsDir)) {
+    if (!await publicationUnchanged() || !await isWorkingDirFullyPromoted(artifactsDir) ||
+        (nativeComplete && !await hasVerifiedPurposeCompletion(artifactsDir))) {
       return { action: "skipped", status, reason: "The final report publication changed while acquiring cleanup custody." };
     }
     return destroy(assertCustody);

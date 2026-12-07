@@ -176,7 +176,28 @@ const ApprovalEvidenceSchema = z.object({
   reviews: z.object({ critique: PlanReviewReceiptSchema, critic: PlanReviewReceiptSchema, judge: PlanReviewReceiptSchema }).strict(),
 }).strict();
 
-function verifiedReplanBase(raw: unknown, marker: PendingReplan, source: PlanSource): CanonicalPlan {
+const OwnerPlanDecisionSchema = z.object({
+  revision_sha256: z.string(),
+  confirmed_by: z.literal("host"),
+  approved_unit_ids: z.array(z.string()),
+  declined_units: z.array(z.object({ id: z.string(), reason: z.string().min(1) }).strict()),
+  deferred_findings: z.array(z.object({ finding_id: z.string(), reason: z.string().min(1) }).strict()).default([]),
+}).strict();
+export type OwnerPlanDecision = z.infer<typeof OwnerPlanDecisionSchema>;
+
+export function ownerDecisionForPlan(raw: unknown, canonical: CanonicalPlan): OwnerPlanDecision | undefined {
+  const parsed = OwnerPlanDecisionSchema.safeParse(raw);
+  if (!parsed.success || parsed.data.revision_sha256 !== canonical.revision_sha256) return undefined;
+  const decision = parsed.data;
+  const ids = new Set(canonical.plan.units.map(unit => unit.id));
+  const covered = [...decision.approved_unit_ids, ...decision.declined_units.map(unit => unit.id)];
+  if (covered.length !== ids.size || new Set(covered).size !== ids.size || covered.some(id => !ids.has(id)) ||
+      canonical.plan.source_dispositions.some(entry => entry.status === "deferred" &&
+        !decision.deferred_findings.some(chosen => chosen.finding_id === entry.finding_id))) return undefined;
+  return decision;
+}
+
+function verifiedReplanBase(raw: unknown, marker: PendingReplan, source: PlanSource) {
   const { canonical, approval, owner_decision, risk_decision, history, reviews } = ApprovalEvidenceSchema.parse(raw);
   const revision = marker.base_revision_sha256;
   if (canonical.plan.plan_id !== marker.plan_id || source.plan_id !== marker.plan_id ||
@@ -191,13 +212,19 @@ function verifiedReplanBase(raw: unknown, marker: PendingReplan, source: PlanSou
         reviews[role].provenance.reviewed_content_hash !== revision || approval.review_sha256[role] !== contentSha256(reviews[role]))) {
     throw new Error("The historical approval evidence does not match the pending replan's original revision.");
   }
-  return canonical;
+  return { canonical, ownerDecision: ownerDecisionForPlan(owner_decision.present ? owner_decision.value : undefined, canonical) };
 }
 
 /** Historical evidence is for authoring only, never a source of runtime approval. */
 export async function readReplanBase(artifactsDir: string, marker: PendingReplan, source: PlanSource): Promise<CanonicalPlan> {
   const raw = await readOptionalJsonFile<unknown>(executionPlanPaths(artifactsDir).approvalHistory(marker.base_revision_sha256));
-  return verifiedReplanBase(raw, marker, source);
+  return verifiedReplanBase(raw, marker, source).canonical;
+}
+
+/** Historical decline provenance can explain a legacy ignored item, not approve it. */
+export async function readReplanBaseOwnerDecision(artifactsDir: string, marker: PendingReplan, source: PlanSource): Promise<OwnerPlanDecision | undefined> {
+  const raw = await readOptionalJsonFile<unknown>(executionPlanPaths(artifactsDir).approvalHistory(marker.base_revision_sha256));
+  return verifiedReplanBase(raw, marker, source).ownerDecision;
 }
 
 /** Called only by next-step under the phase lock, before shared review slots can change. */
@@ -503,7 +530,7 @@ export async function readPlanReview(artifactsDir: string, role: PlanReviewRole,
   return receipt.revision_sha256 === revision && receipt.role === role ? receipt : undefined;
 }
 
-export async function readApprovedExecutionPlan(artifactsDir: string): Promise<{ canonical: CanonicalPlan; source: PlanSource; history: PlanReviewHistory } | undefined> {
+export async function readApprovedExecutionPlan(artifactsDir: string): Promise<{ canonical: CanonicalPlan; source: PlanSource; history: PlanReviewHistory; ownerDecision?: OwnerPlanDecision } | undefined> {
   const canonical = await readCanonicalPlan(artifactsDir);
   const source = await readPlanSource(artifactsDir);
   if (!canonical || !source || canonical.source_sha256 !== contentSha256(source)) return undefined;
@@ -545,5 +572,5 @@ export async function readApprovedExecutionPlan(artifactsDir: string): Promise<{
     if(!decision.success || decision.data.revision_sha256!==canonical.revision_sha256 || residuals.some(entry=>!decision.data.accepted_counterexample_ids.includes(entry.counterexample_id)))return undefined;
   }
   if (resolvePlanCounterexamples(canonical.plan, history.counterexamples).issues.length) return undefined;
-  return { canonical, source, history };
+  return { canonical, source, history, ownerDecision: ownerDecisionForPlan(owner, canonical) };
 }

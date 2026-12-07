@@ -230,19 +230,19 @@ export async function resolveAuditScope(
   if (!input.root) {
     return fullAuditScope(
       input.budget,
-      `--since '${since}' was ignored: no repository root was available, so a full audit ran.`,
+      `--since '${since}' was ignored: no repository root was available; falling back to full scope.`,
     );
   }
   if (!(await isGitRepo(input.root))) {
     return fullAuditScope(
       input.budget,
-      `--since '${since}' was ignored: '${input.root}' is not a git repository, so a full audit ran.`,
+      `--since '${since}' was ignored: '${input.root}' is not a git repository; falling back to full scope.`,
     );
   }
   if (!(await gitRefExists(input.root, since))) {
     return fullAuditScope(
       input.budget,
-      `--since '${since}' could not be resolved to a commit, so a full audit ran.`,
+      `--since '${since}' could not be resolved to a commit; falling back to full scope.`,
     );
   }
 

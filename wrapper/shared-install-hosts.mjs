@@ -1,6 +1,19 @@
 // sites-pinned: none - Test-suite reduction removed the bound test.
-import { readFile, stat } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { isAbsolute, join, relative } from 'node:path';
+
+/** @param {unknown} manifestRoot @param {string} currentRoot */
+export async function manifestMatchesRoot(manifestRoot, currentRoot) {
+  if (typeof manifestRoot !== 'string' || !isAbsolute(manifestRoot)) return false;
+  try {
+    const [recorded, current] = await Promise.all([realpath(manifestRoot), realpath(currentRoot)]);
+    return process.platform === 'win32'
+      ? recorded.toLowerCase() === current.toLowerCase()
+      : recorded === current;
+  } catch {
+    return false;
+  }
+}
 
 export function hasFlag(argv, name) {
   return argv.includes(name);

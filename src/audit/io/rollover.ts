@@ -54,7 +54,7 @@ import {
 } from "audit-tools/shared";
 import { withArtifactTreeHold } from "../../shared/io/artifactTreeHold.js";
 import type { RunLogger } from "../../shared/observability/runLog.js";
-import { ARTIFACT_DEFINITIONS, archiveRunDiagnostics, isRolloverArchiveVerified, refreshEndedQuestionReport } from "./artifacts.js";
+import { ARTIFACT_DEFINITIONS, archiveRunDiagnostics, hasVerifiedPurposeCompletion, isRolloverArchiveVerified, isWorkingDirFullyPromoted, purposeCompletionPath, refreshEndedQuestionReport } from "./artifacts.js";
 import { acquiringSnapshotPath, removeRunSnapshot, runSnapshotPath } from "./runSnapshot.js";
 import { CHARTER_PACKET_ARCHIVE_DIRNAME } from "../orchestrator/charterPacketArchive.js";
 import { SNAPSHOT_DIRNAME } from "../orchestrator/designReviewSnapshot.js";
@@ -124,13 +124,25 @@ function warn(message: string): void {
 export async function rollOverFinishedRun(artifactsDir: string, root?: string, runLogger?: RunLogger,
   recoverTerminal?: (assertOwnership: import("../../shared/io/fileLock.js").AssertLockOwnership) => Promise<boolean>,
 ): Promise<boolean> {
-  if (!existsSync(runEndedPath(artifactsDir))) return false;
+  if (!existsSync(runEndedPath(artifactsDir)) && !existsSync(purposeCompletionPath(artifactsDir))) return false;
   await assertOutsideAuthoritativeGuards(artifactsDir);
   return await withArtifactTreeHold(artifactsDir, runLogger, async (assertOwnership) => {
     const markerPath = runEndedPath(artifactsDir);
     if (await hasPendingFoldReceipt(artifactsDir)) return false;
-    const marker = await readOptionalJsonFile<{ sweep_ready?: boolean }>(markerPath);
-    if (marker === undefined) return false;
+    let marker = await readOptionalJsonFile<{ sweep_ready?: boolean }>(markerPath);
+    if (marker === undefined) {
+      // Recover an older terminal promotion interrupted before run-ended.json
+      // was written. A working completion alone is not publication custody.
+      const recovered = await withReportPublicationHold(artifactsDir, async assertDestination => {
+        if (!await hasVerifiedPurposeCompletion(artifactsDir) || !await isWorkingDirFullyPromoted(artifactsDir)) return false;
+        await assertOwnership();
+        await assertDestination();
+        await markRunEnded(artifactsDir);
+        return true;
+      });
+      if (!recovered) return false;
+      marker = {};
+    }
     if (!marker.sweep_ready && await recoverTerminal?.(assertOwnership)) return false;
     const digests = (paths: string[]) => Promise.all(paths.map(path =>
       readFile(path).then(bytes => hashContent(bytes)).catch(error => {

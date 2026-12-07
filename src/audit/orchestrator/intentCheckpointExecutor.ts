@@ -85,6 +85,7 @@ export interface LensProposition {
 export interface ScopePreDigest {
   mode: "full" | "delta";
   since: string | null;
+  delta_fallback?: { requested_ref: string; reason: string };
   files_in_scope: number;
   /** Top-level directories of in-scope files, with file counts (desc). */
   scope_dirs: Array<{ dir: string; files: number }>;
@@ -510,6 +511,7 @@ export async function computeScopePreDigest(
   bundle: ArtifactBundle,
   root: string,
   since?: string,
+  requestedSince = since,
 ): Promise<ScopePreDigest> {
   const scope = await resolveAuditScope({ root, since, bundle });
   const dispositionFiles = bundle.file_disposition?.files ?? [];
@@ -546,6 +548,9 @@ export async function computeScopePreDigest(
   return {
     mode: scope.mode,
     since: scope.since,
+    ...(scope.mode === "full" && scope.dropped_note && requestedSince !== undefined
+      ? { delta_fallback: { requested_ref: requestedSince, reason: scope.dropped_note } }
+      : {}),
     files_in_scope: inScopePaths.length,
     scope_dirs,
     excluded_summary,

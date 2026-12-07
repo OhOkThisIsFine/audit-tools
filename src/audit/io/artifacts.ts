@@ -1016,10 +1016,18 @@ export async function hasWorkingQuestionReportMarker(artifactsDir: string): Prom
   return z.object({ contract_version: z.literal(QUESTION_AUDIT_FINDINGS_CONTRACT_VERSION) }).safeParse(raw).success;
 }
 
+export const purposeCompletionPath = (artifactsDir: string): string => join(artifactsDir, "purpose-completion.json");
+
+export async function hasVerifiedPurposeCompletion(artifactsDir: string): Promise<boolean> {
+  return await readOptionalReportBytes(purposeCompletionPath(artifactsDir)) !== undefined &&
+    await expectedQuestionMarkdown(artifactsDir) != null &&
+    !!await readOwnedReportPublication(artifactsDir);
+}
+
 // null denotes a legacy run without any question markers; undefined means a v2 mismatch.
 export async function expectedQuestionMarkdown(artifactsDir: string): Promise<string | null | undefined> {
   const purpose = await readOptionalJsonFile<{ version: number; markdown_hash: string; findings_hash: string; snapshot: string }>(
-    join(artifactsDir, "purpose-completion.json"));
+    purposeCompletionPath(artifactsDir));
   if (purpose !== undefined) {
     const [markdown, findings] = await Promise.all([
       readOptionalTextFile(auditReportPath(artifactsDir)),
