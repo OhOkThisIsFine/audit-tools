@@ -294,7 +294,8 @@ async function verifyMapRetry(t, full=false) {
   assert.equal(archiveSummary.repeated_owner_bytes,extra);
   const machine=await readFile(findings,"utf8");
   const markdown=await readFile(report,"utf8");
-  assert.ok(markdown.includes("Reviewer overlap: "+extra+" additional normalized UTF-8 bytes"));
+  assert.ok(markdown.includes("Assignment overlap: "+extra+" additional normalized UTF-8 bytes"));
+  assert.match(archiveSummary.basis,/across review assignments/);
   const finding=JSON.parse(machine).findings.find(row=>row.summary==="A retained source finding.");
   assert.ok(finding);
   assert.ok(markdown.includes(finding.summary));

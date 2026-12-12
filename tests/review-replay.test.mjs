@@ -136,21 +136,20 @@ test("archive overlap counts each additional owner and retains disagreement on c
   assert.throws(() => summarizePurposeArchive(archive), /Inconsistent inspection/);
 });
 
-test("legacy synthesis overlap requires distinguishable reviewers", () => {
+test("legacy synthesis overlap requires distinguishable assignments", () => {
   const receipt = { answer: { inspected: [{ path: "a", start_line: 1, end_line: 1 }] } };
-  const archive = {
+  const withLens = { lead: 3, "synthesis-checks": 3 };
+  const summarize = (receipts, owner_bytes = { lead: 3 }) => summarizePurposeArchive({
     snapshot: "frozen", purpose_trace_coverage: [],
-    inspection: { owner_bytes: { lead: 3 } },
-    final_inspection: { total_bytes: 3, covered_bytes: 3, owner_bytes: { lead: 3, "synthesis-checks": 3 } },
-    synthesis: { receipts: [receipt] },
-  };
-  assert.equal(summarizePurposeArchive(archive).repeated_owner_bytes, 3);
-  archive.synthesis.receipts.push(receipt);
-  assert.equal(summarizePurposeArchive(archive).repeated_owner_bytes, null);
-  assert.match(summarizePurposeArchive(archive).accounting_warning, /combine independent/);
-  archive.synthesis.receipts.pop();
-  archive.inspection.owner_bytes = archive.final_inspection.owner_bytes;
-  assert.equal(summarizePurposeArchive(archive).repeated_owner_bytes, null);
-  archive.synthesis.receipts.pop();
-  assert.equal(summarizePurposeArchive(archive).repeated_owner_bytes, 3);
+    inspection: { owner_bytes },
+    final_inspection: { total_bytes: 3, covered_bytes: 3, owner_bytes: withLens },
+    synthesis: { receipts },
+  });
+  assert.equal(summarize([receipt]).repeated_owner_bytes, 3);
+  const combined = summarize([receipt, receipt]);
+  assert.equal(combined.repeated_owner_bytes, null);
+  assert.match(combined.accounting_warning, /combine independent/);
+  assert.equal(summarize([receipt], withLens).repeated_owner_bytes, null);
+  assert.equal(summarize([], withLens).repeated_owner_bytes, 3);
+  assert.equal(summarize(undefined).repeated_owner_bytes, null);
 });

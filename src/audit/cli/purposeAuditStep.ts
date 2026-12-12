@@ -549,13 +549,16 @@ export async function preparePurposeAuditStep(opts: {
   const challengeByLens = new Map(challenges.map((entry, i) => [entry.lens.id, { ...entry, result: challengesRead[i]! }] as const));
   const challengePolicy = { mode: challengeMode, plan: planChallenges,
     lenses: plan.lenses.map((lens, i) => ({ id: lens.id, ...lensDecisions[i]! })) };
+  const challengeClaims = challenges.map(({ lens }, i) => ({
+    owner: "challenge:" + lens.id, regions: challengesRead[i]!.inspected,
+  }));
   const claimed = [...plan.lenses.map((lens, i) => ({
     owner: lens.id, regions: acceptedLeads[i]!.inspected_sources.map(source => ({
       path: source.path, start_line: source.start_line!, end_line: source.end_line!,
     })),
   })), ...(acceptedBehavior ? [{ owner: "audit-wide-behavior", regions: acceptedBehavior.inspected_sources.map(source => ({
     path: source.path, start_line: source.start_line!, end_line: source.end_line!,
-  })) }] : []), ...challenges.map(({ lens }, i) => ({ owner: "challenge:" + lens.id, regions: challengesRead[i]!.inspected }))];
+  })) }] : []), ...challengeClaims];
   const preliminary = measurePurposeCoverage(sources, claimed);
   const leadTraces = plan.lenses.map((lens, i) => ({ reviewer: lens.id, traces: leadResults[i]!.purpose_traces ?? [] }));
   if (behaviorResult) leadTraces.push({ reviewer: "audit-wide-behavior", traces: behaviorResult.purpose_traces ?? [] });
@@ -1000,12 +1003,10 @@ export async function preparePurposeAuditStep(opts: {
   }
   if (unverified.length) return emit("verify discoveries from targeted follow-up", [...unverified, ...deferred]);
   if (deferred.length) return emit("resume required coverage with an available reviewer context", deferred);
-  const extraInspections = [...challengesRead, ...supportResults, ...supportVerification];
-  // The original claims already include each independent challenger. Keep
-  // owner identities stable when later synthesis checks extend the union.
-  const reviewClaims = [...claimed, ...supportResults.map((result, i) => ({
+  const followupClaims = [...supportResults.map((result, i) => ({
     owner: "followup:" + i, regions: result!.inspected,
   })), ...supportVerification.map((result, i) => ({ owner: "followup-verifier:" + i, regions: result!.inspected }))];
+  const reviewClaims = [...claimed, ...followupClaims];
   const inspected = measurePurposeCoverage(sources, reviewClaims);
   const acceptedTraces = supplementalInspections();
   const traceCoverage = purposeTraceCoverage(obligations.map(task => repaired.get(task.id) ?? task),
@@ -1089,11 +1090,9 @@ export async function preparePurposeAuditStep(opts: {
       followupHolds: followupHolds.flat(), receipts, sources,
       reopenedClaims });
     if (decision.checks.length) return;
-    const checked = receipts.flatMap(receipt => receipt.answer.inspected);
-    const inspection = receipts.length
-      ? measurePurposeCoverage(sources, [...reviewClaims, ...receipts.map(({ id, answer }) => ({
-        owner: "synthesis:" + id, regions: answer.inspected,
-      }))])
+    const checkClaims = receipts.map(({ id, answer }) => ({ owner: "synthesis:" + id, regions: answer.inspected }));
+    const inspection = checkClaims.length
+      ? measurePurposeCoverage(sources, [...reviewClaims, ...checkClaims])
       : inspected;
     const findings = buildPurposeReport({
       bindings: [...bindings, ...(behavior ? [behaviorBinding] : []), ...supportCandidates.map(item => item.binding)], submissions, ...projection,
@@ -1114,7 +1113,7 @@ export async function preparePurposeAuditStep(opts: {
       coverageGapPaths: inspection.uncovered.flatMap(region => !focusedPaths || focusedPaths.includes(region.path) ? [region.path] : []),
       ...(focusedPaths ? { coverageScopePaths: focusedPaths } : {}),
       requireSourceCoverage: comprehensive,
-      otherInspectionRegions: [...extraInspections.flatMap(result => result!.inspected), ...checked], acceptedAt,
+      otherInspectionRegions: [...challengeClaims, ...followupClaims, ...checkClaims].flatMap(claim => claim.regions), acceptedAt,
     });
     projected = { findings, inspection, projection };
   };
@@ -1245,8 +1244,8 @@ export async function preparePurposeAuditStep(opts: {
     ...(findings.question_review.material_gaps ?? []).map(gap => "- " + gap),
     (focused ? "Frozen evidence inventory: " : "Source coverage: ") + finalInspection.covered_lines + "/" + finalInspection.total_lines + " inspected lines (" +
       finalInspection.covered_bytes + "/" + finalInspection.total_bytes + " normalized UTF-8 bytes).", "",
-    "Reviewer overlap: " + repeatedOwnerBytes(finalInspection) +
-      " additional normalized UTF-8 bytes claimed across reviewers, including independent checks.", "",
+    "Assignment overlap: " + repeatedOwnerBytes(finalInspection) +
+      " additional normalized UTF-8 bytes claimed across assignments, including follow-ups and independent checks.", "",
     "Challenge policy: " + challengeMode + " (" + planChallenges.filter(item => item.selected).length +
       " plan review(s), " + challenges.length + "/" + plan.lenses.length + " lens reviews challenged).", "",
     ...traceLines("flow", "Critical flow coverage"),

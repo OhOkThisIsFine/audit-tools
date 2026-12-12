@@ -697,6 +697,22 @@
         "src/shared/submission/hostResultOutcomes.ts": "ce78d3d5cde17685c404516b3eca877b48381270",
         "src/shared/submission/ingestReport.ts": "f3c921e876dd9fe378784c62b3b24aeec4027059"
       }
+    },
+    "ffce3508c8c1c346": {
+      "reviewed_by": "Codex gate_review",
+      "attester_class": "agent",
+      "checked": "Reviewed assignment identity including original-owner continuations, source region order, single ownership of each challenger and synthesis receipt, unchanged report inputs and lazy legacy checks.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "177eea4c472f0377c0b9e7446e6007912669f14d",
+        "ran_at": "2026-12-12T20:14:55.231Z"
+      },
+      "attested_at": "2026-12-12T20:15:03.355Z",
+      "vouches": {
+        "src/audit/cli/purposeAuditStep.ts": "214efe9d4e92171534e63cbb8df0e6ab848fd687"
+      }
     }
   },
   "entries": {
@@ -755,7 +771,7 @@
       "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/purposeAuditStep.ts": {
-      "review": "661fc04f56439f4b"
+      "review": "ffce3508c8c1c346"
     },
     "src/audit/cli/questionReviewCycle.ts": {
       "review": "7e9b29f72a302bab"

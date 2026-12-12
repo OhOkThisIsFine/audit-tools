@@ -30,11 +30,12 @@ node scripts/review-replay.mjs path/to/review_plan.json path/to/repo_manifest.js
 ```
 
 For purpose reviews use the completion step's `purpose_archive` path. The summary
-counts extra normalized bytes claimed across owners, including deliberate independent
-reviews. It cannot see repeat reads by one owner. Check `unchecked` and `open_questions`
+counts extra normalized bytes claimed across review assignments. Independent
+checks and continuations by the original reviewer count as separate assignments.
+Repeated reads within one assignment are invisible. Check `unchecked` and `open_questions`
 together because reviewers can disagree about an otherwise checked flow.
 Older archives can count a challenger again as a numbered support reviewer
-or combine separate synthesis checks under one name. When reviewers cannot
+or combine separate synthesis checks under one name. When assignments cannot
 be distinguished, replay keeps the recorded owner counts and returns null
 for overlap with an accounting warning. Unique source coverage is unaffected.
 

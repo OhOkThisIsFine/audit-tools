@@ -128,10 +128,6 @@ export function replayReviewPlan(input, repo) {
 const bytes = z.number().int().nonnegative();
 const archiveSchema = z.object({
   snapshot: z.string().min(1),
-  inspection: z.object({ owner_bytes: z.record(z.string(), bytes) }).optional(),
-  synthesis: z.object({ receipts: z.array(z.object({
-    answer: z.object({ inspected: z.array(z.unknown()) }),
-  })) }).optional(),
   final_inspection: z.object({
     total_bytes: bytes, covered_bytes: bytes, owner_bytes: z.record(z.string(), bytes),
   }),
@@ -143,10 +139,25 @@ const archiveSchema = z.object({
   })),
 });
 
-// This is declared inspection across owners, including independent reviews.
-// Repeated reads by a single owner are invisible here.
+// Older archives gave all synthesis checks a single label that could also be a lens ID.
+const legacySynthesis = z.object({
+  inspection: z.object({ owner_bytes: z.object({ "synthesis-checks": bytes.optional() }) }).optional(),
+  synthesis: z.object({ receipts: z.array(z.object({
+    answer: z.object({ inspected: z.array(z.unknown()) }),
+  })) }),
+});
+
+function distinguishableSynthesis(input) {
+  const parsed = legacySynthesis.safeParse(input);
+  if (!parsed.success) return false;
+  const { inspection, synthesis } = parsed.data;
+  const checks = synthesis.receipts.filter(({ answer }) => answer.inspected.length).length;
+  return checks === 0 || (checks === 1 && inspection !== undefined && !inspection.owner_bytes["synthesis-checks"]);
+}
+
+// Repeated reads within a single assignment are invisible here.
 export function summarizePurposeArchive(input) {
-  const { snapshot, inspection: initial, final_inspection: inspection, synthesis, purpose_trace_coverage: traces } = archiveSchema.parse(input);
+  const { snapshot, final_inspection: inspection, purpose_trace_coverage: traces } = archiveSchema.parse(input);
   uniqueIndex(traces, "id");
   const repeated = repeatedOwnerBytes(inspection);
   // Earlier writers replayed challengers as numbered support owners alongside
@@ -156,16 +167,13 @@ export function summarizePurposeArchive(input) {
   if (owners.some(owner => owner.startsWith("challenge:")) && owners.some(owner => /^support:\d+$/.test(owner))) {
     warnings.push("Legacy support owners may duplicate challenger inspections.");
   }
-  // The old combined label was also a legal lens ID. New checks have a separate namespace.
-  if (inspection.owner_bytes["synthesis-checks"] && !owners.some(owner => owner.startsWith("synthesis:"))) {
-    const checks = synthesis?.receipts.filter(({ answer }) => answer.inspected.length).length;
-    if (checks === undefined || checks > 1 || (checks && (!initial || initial.owner_bytes["synthesis-checks"]))) {
-      warnings.push("Legacy synthesis counts may combine independent inspections.");
-    }
+  if (inspection.owner_bytes["synthesis-checks"] && !owners.some(owner => owner.startsWith("synthesis:")) &&
+      !distinguishableSynthesis(input)) {
+    warnings.push("Legacy synthesis counts may combine independent inspections.");
   }
   const covered = inspection.covered_bytes;
   return {
-    snapshot_id: snapshot, basis: "declared normalized UTF-8 inspection across owners",
+    snapshot_id: snapshot, basis: "declared normalized UTF-8 inspection across review assignments",
     covered_bytes: covered, uncovered_bytes: inspection.total_bytes - covered,
     owner_bytes: inspection.owner_bytes, repeated_owner_bytes: warnings.length ? null : repeated,
     ...(warnings.length ? { accounting_warning: warnings.join(" ") } : {}),

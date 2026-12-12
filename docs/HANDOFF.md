@@ -6,7 +6,7 @@
 ## Current state
 
 Purpose reports count each challenger and synthesis check separately and
-show declared overlap across reviewers. [Offline replay](../tests/README.md#offline-review-replay)
+show declared overlap across assignments. [Offline replay](../tests/README.md#offline-review-replay)
 flags older archives with ambiguous counts.
 
 The [host experiment](../tests/README.md#host-review-experiment) compares
