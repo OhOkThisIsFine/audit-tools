@@ -13,6 +13,8 @@ release use the same suite. `npm run test:built` reuses an existing build.
   operation and checks inspection overlap and unresolved traces.
 - [Host review experiment](review-experiment.test.mjs) exercises both packet
   layouts, independent acceptance, retry isolation and usage accounting.
+- [Independent scoring](score-experiment.test.mjs) checks that a claim earns
+  credit only for an explicitly matched target.
 
 This is a deliberately small smoke suite, not comprehensive regression coverage.
 Removed tests remain in Git history. Static checks and release gates are separate.
@@ -101,3 +103,40 @@ answers separately. Independently match findings to the hidden defects and
 inspect clean controls for false positives. A finding remains a lead until
 adjudicated. Record actual spend separately because input and output may be
 priced differently.
+
+## Independent scoring
+
+Before reviewing, define the expected defects and test gaps for each fixture.
+Keep this list hidden from the model doing the review. Use an empty list for
+a clean control. Preserve the list independently to detect changes after the run.
+
+1. Run `node scripts/score-experiment.mjs fixture.json attempts.json` once both
+   arms finish. Give a separate judge only the resulting sheet, fixture and
+   expected targets. The sheet omits arm names and usage, sorts by opaque ID
+   and presents identical findings for the same question only once. Free text
+   can still contain identifying information.
+2. Prepare a key with the sheet's case ID, the original targets and one
+   judgment per distinct claim. The example shows the shape for one match.
+
+```json
+{
+  "case_id": "<case digest>",
+  "targets": [{"id": "wrong-return", "lens": "behavior"}],
+  "judgments": [{
+    "claim_id": "<claim digest>",
+    "verdict": "matched",
+    "target_ids": ["wrong-return"],
+    "reason": "The example reproduces the wrong return value."
+  }]
+}
+```
+
+3. Use `matched` only for identified targets in the same lens (behavior or
+   tests). Use `additional` for another valid concern, `false_positive` for an
+   unsupported claim or `disputed` for an unsettled one. These three require
+   an empty target ID list. For a case without findings, supply no judgments.
+4. Run `node scripts/score-experiment.mjs fixture.json attempts.json key.json`.
+   The output credits each target once per arm and lists the missed targets.
+   Check the inconclusive questions and disputed claims before interpreting
+   misses. Null usage precludes a token comparison. The scorer checks
+   accounting, not the judgment itself or whether the target list was complete.
