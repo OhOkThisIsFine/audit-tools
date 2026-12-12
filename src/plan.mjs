@@ -2,7 +2,7 @@ import { discoverCommands } from './commands.mjs';
 
 // The same handler can implement several operations. Include each source line
 // once per packet, even when a handler is written inside its registration.
-function sourceBlocks(files, spans) {
+function sourceBlocks(files, spans, includeText) {
   const byPath = new Map();
   for (const { path, start, end } of spans) {
     if (!byPath.has(path)) byPath.set(path, []);
@@ -10,8 +10,9 @@ function sourceBlocks(files, spans) {
   }
 
   const blocks = [];
+  let evidenceBytes = 0;
   for (const [path, ranges] of byPath) {
-    const lines = files.get(path).replace(/\r\n?/g, '\n').split('\n');
+    const lines = files.get(path).split(/\r\n|[\r\n\u2028\u2029]/);
     const merged = [];
     for (const range of ranges.sort((a, b) => a.start - b.start)) {
       const last = merged.at(-1);
@@ -20,10 +21,11 @@ function sourceBlocks(files, spans) {
     }
     for (const { start, end } of merged) {
       const text = lines.slice(start - 1, end).join('\n');
-      blocks.push({ path, start, end, text });
+      evidenceBytes += Buffer.byteLength(text);
+      if (includeText) blocks.push({ path, start, end, text });
     }
   }
-  return blocks;
+  return { blocks, evidenceBytes };
 }
 
 /** Build review questions only from the repository, never from an answer key. */
@@ -47,11 +49,11 @@ export function planReview(snapshot, { entry = undefined, evidence = false } = {
   if (!result.commands.length && !result.gaps.length) {
     gaps.push({ path: entry ?? '.', line: 1, reason: 'No supported command registry found' });
   }
-  const blocks = sourceBlocks(files, spans);
+  const { blocks, evidenceBytes } = sourceBlocks(files, spans, evidence);
   return {
     commit,
     inventory: { tracked, sources: files.size, excluded, registrations: result.commands.length,
-      assigned: operations.length, evidenceBytes: blocks.reduce((n, b) => n + Buffer.byteLength(b.text), 0) },
+      assigned: operations.length, evidenceBytes },
     operations, gaps,
     ...(evidence ? { evidence: blocks } : {}),
   };
@@ -62,7 +64,11 @@ const identity = (entry, name) => JSON.stringify([entry, name]);
 /** An explicitly scoped key can cover one dispatcher or several. */
 export function compareInventory(plan, expected) {
   if (!Array.isArray(expected) || !expected.length) throw new Error('Expected a nonempty array of commands');
-  const actual = new Map(plan.operations.map(op => [identity(op.declaration.path, op.name), op]));
+  const actual = new Map();
+  for (const { name, declaration, handler } of plan.operations) {
+    const entry = declaration.path;
+    actual.set(identity(entry, name), { entry, name, handler: handler.path });
+  }
   const seen = new Set();
   const missing = [];
   const mismatched = [];
@@ -76,11 +82,9 @@ export function compareInventory(plan, expected) {
     seen.add(key);
     const op = actual.get(key);
     if (!op) missing.push({ entry, name, handler });
-    else if (op.handler.path !== handler) mismatched.push({ entry, name, handler, actual: op.handler.path });
+    else if (op.handler !== handler) mismatched.push({ entry, name, handler, actual: op.handler });
+    actual.delete(key);
   }
-  const additional = plan.operations
-    .filter(op => !seen.has(identity(op.declaration.path, op.name)))
-    .map(op => ({ entry: op.declaration.path, name: op.name, handler: op.handler.path }));
   return { expected: seen.size, matched: seen.size - missing.length - mismatched.length,
-    missing, mismatched, additional };
+    missing, mismatched, additional: [...actual.values()] };
 }

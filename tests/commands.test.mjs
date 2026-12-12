@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { discoverCommands } from '../src/commands.mjs';
 
+test('every documented registry spelling reaches the parser', () => {
+  for (const name of ['commands', 'routes', 'verbs', 'commandTable', 'commandRoutes', 'COMMAND_TABLE', 'COMMAND_ROUTES']) {
+    const files = new Map([['cli.js', 'const ' + name + ' = { run() {} };']]);
+    assert.equal(discoverCommands(files).commands[0]?.name, 'run', name);
+  }
+});
+
 test('tuple rows preserve declaration and local or imported handler spans', () => {
   const path = 'src/cli.ts';
   const files = new Map([
@@ -109,4 +116,29 @@ test('parser recovery cannot award credit to a broken registry', () => {
   ]));
   assert.deepEqual(commands, []);
   assert.ok(gaps.some(g => g.path === 'broken.ts' && g.line === 1));
+});
+
+test('explicit JavaScript imports cite the committed runtime file beside TS sources and declarations', () => {
+  for (const [runtime, other] of [['run.js', 'run.d.ts'], ['run.js', 'run.ts'], ['run.mjs', 'run.mts']]) {
+    const files = new Map([
+      ['src/bin/cli.mjs', "import { run } from '../" + runtime + "';\nconst commands = { run };"],
+      ['src/' + runtime, 'export function run() { return 1; }'],
+      ['src/' + other, 'export function run() { return 2; }'],
+    ]);
+    const { commands, gaps } = discoverCommands(files);
+    assert.deepEqual(gaps, []);
+    assert.equal(commands[0].handler.path, 'src/' + runtime);
+  }
+});
+
+test('reassigned local and exported functions cannot supply stale handler evidence', () => {
+  const files = new Map([
+    ['cli.js', "import { other } from './workers.js';\nlet go = () => 1;\ngo = () => 2;\nconst commands = { go, other, ok() {} };"],
+    ['workers.js', 'export function other() {}\nif (enabled) other = replacement;'],
+  ]);
+  const { commands, gaps } = discoverCommands(files);
+  assert.deepEqual(commands.map(c => [c.name, c.handler?.path]), [
+    ['go', undefined], ['other', undefined], ['ok', 'cli.js'],
+  ]);
+  assert.deepEqual(gaps.map(g => g.reason), ['Unresolved handler for "go"', 'Unresolved handler for "other"']);
 });

@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { readSnapshot } from './snapshot.mjs';
-import { planReview, compareInventory } from './plan.mjs';
 
 async function main() {
   const { positionals, values } = parseArgs({
@@ -24,6 +23,7 @@ Read a committed JS/TS snapshot. Print JSON review questions and coverage gaps.
   }
   if (positionals.length > 1) throw new Error('Provide a single Git repository');
   const snapshot = await readSnapshot(positionals[0] ?? '.', values.ref);
+  const { planReview, compareInventory } = await import('./plan.mjs');
   const plan = planReview(snapshot, { entry: values.entry, evidence: values.evidence });
   const comparison = values.expect === undefined ? undefined :
     compareInventory(plan, JSON.parse(await readFile(values.expect, 'utf8')));

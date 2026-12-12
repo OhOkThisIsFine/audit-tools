@@ -47,8 +47,11 @@ check, 1 means gaps or mismatches, and 2 means input or execution failed.
 The detector looks for top-level literal tuple lists or object maps named
 `commands`, `routes`, `verbs`, `commandTable` or `commandRoutes`, including common
 case and underscore variants. It supports inline functions, local declarations
-and named relative imports. Computed registrations, duplicate command names
-within a file and unresolved handlers can leave gaps.
+and named relative imports. JavaScript imports prefer an exact committed file.
+Other imports use TypeScript resolution against the snapshot. Direct assignments
+to a handler name make its initializer unreliable, so the tool reports a gap even
+if the write might refer to a shadowed variable. Computed registrations, duplicate
+names within a file and unresolved handlers can also leave gaps.
 
 The tool does not infer every entry point or validate the behavior of a handler.
 Other conventions, runtime registration and other languages may be absent from

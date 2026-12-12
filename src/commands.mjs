@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import ts from 'typescript';
 
 const registryName = /^(?:verbs|commands|routes|command_?(?:table|routes))$/i;
@@ -16,6 +17,20 @@ function span(node) {
   return { path: source.fileName, start: line(node.getStart()), end: line(node.end - 1) };
 }
 
+// A write makes the initializer unreliable. Prefer a gap to choosing which
+// branch ran. This conservative check can also flag a shadowed name.
+function invalidateWrites(source, locals) {
+  function visit(node) {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+      const target = unwrap(node.left);
+      if (ts.isIdentifier(target) && locals.has(target.text)) locals.set(target.text, null);
+    }
+    ts.forEachChild(node, visit);
+  }
+  if (locals.size) visit(source);
+}
+
 /**
  * Discover direct, top-level tables and named relative imports. Runtime builders,
  * computed keys and re-export chains cannot be resolved from these declarations.
@@ -27,6 +42,7 @@ export function discoverCommands(files, entry) {
   const gaps = [];
   const modules = new Map();
   const host = { fileExists: path => files.has(path), readFile: path => files.get(path) };
+  const inScope = path => entry === undefined || path === entry;
 
   function gap(node, reason) {
     const { path, start: line } = span(node);
@@ -36,7 +52,7 @@ export function discoverCommands(files, entry) {
   function readModule(path) {
     if (modules.has(path)) return modules.get(path);
     const source = ts.createSourceFile(path, files.get(path), ts.ScriptTarget.Latest, true);
-    const info = { tables: [], locals: new Map(), imports: new Map(), exports: new Map() };
+    const info = { tables: [], locals: new Map(), imports: new Map(), exports: new Map(), targets: new Map() };
     modules.set(path, info);
     if (source.isDeclarationFile) return info;
     // TypeScript 5.9 populates this field but omits it from the public SourceFile
@@ -61,7 +77,7 @@ export function discoverCommands(files, entry) {
       const exported = modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)
         && !modifiers.some(m => m.kind === ts.SyntaxKind.DefaultKeyword);
       function define(name, node) {
-        info.locals.set(name, info.locals.has(name) ? null : node);
+        info.locals.set(name, info.locals.has(name) ? null : span(node));
         if (exported) info.exports.set(name, name);
       }
       if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
@@ -71,7 +87,7 @@ export function discoverCommands(files, entry) {
           if (!ts.isIdentifier(declaration.name)) continue;
           const name = declaration.name.text;
           const value = unwrap(declaration.initializer);
-          if (registryName.test(name)) info.tables.push(declaration);
+          if (inScope(path) && registryName.test(name)) info.tables.push(declaration);
           if (value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value))) {
             define(name, declaration);
           }
@@ -93,26 +109,37 @@ export function discoverCommands(files, entry) {
         }
       }
     }
+    invalidateWrites(source, info.locals);
     return info;
+  }
+
+  function importedPath(path, specifier) {
+    // TypeScript substitutes .ts and .d.ts for .js. A committed JS entry
+    // importing a real JS file must cite that file, even beside TS sources.
+    const exact = posix.join(posix.dirname(path), specifier);
+    if (/\.[cm]?jsx?$/i.test(path) && files.has(exact)) return exact;
+    const options = { allowJs: true, moduleResolution: ts.ModuleResolutionKind.Node10 };
+    return ts.resolveModuleName(specifier, path, options, host).resolvedModule?.resolvedFileName;
   }
 
   function resolve(info, path, value) {
     if (!value) return null;
     if (ts.isArrowFunction(value) || ts.isFunctionExpression(value) || ts.isMethodDeclaration(value)) {
-      return value;
+      return span(value);
     }
     if (!ts.isIdentifier(value)) return null;
     const binding = info.imports.get(value.text);
     if (!binding) return info.locals.get(value.text);
-    const options = { allowJs: true, moduleResolution: ts.ModuleResolutionKind.Node10 };
-    const target = ts.resolveModuleName(binding.specifier, path, options, host).resolvedModule;
-    if (!target || !files.has(target.resolvedFileName)) return null;
-    const imported = readModule(target.resolvedFileName);
+    const { specifier } = binding;
+    if (!info.targets.has(specifier)) info.targets.set(specifier, importedPath(path, specifier));
+    const target = info.targets.get(specifier);
+    if (!target || !files.has(target)) return null;
+    const imported = readModule(target);
     return imported.locals.get(imported.exports.get(binding.name));
   }
 
   for (const [path, text] of files) {
-    if (typeof entry === 'string' && path !== entry) continue;
+    if (!inScope(path)) continue;
     if (!/command|verbs|routes/i.test(text)) continue;
     const info = readModule(path);
     const registrations = [];
@@ -146,10 +173,12 @@ export function discoverCommands(files, entry) {
           continue;
         }
         const target = resolve(info, path, unwrap(handler));
-        registrations.push({ name, declaration: span(row), handler: target ? span(target) : null });
+        registrations.push({ name, declaration: span(row), handler: target ?? null });
         counts.set(name, (counts.get(name) ?? 0) + 1);
       }
     }
+    // Future imports need only the exported spans, never this syntax tree.
+    info.tables.length = 0;
     for (const command of registrations) {
       const { name, declaration: { start: line } } = command;
       if (counts.get(name) > 1) {

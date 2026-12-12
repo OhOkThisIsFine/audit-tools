@@ -46,6 +46,14 @@ test('an inline implementation has one source span and one assigned question', (
   assert.equal(plan.operations.length, 1);
 });
 
+test('evidence follows the same Unicode line boundaries as the parser', () => {
+  const files = new Map([['cli.js', '// header\u2028function run() {}\u2029const commands = { run };']]);
+  const plan = planReview({ ...snapshot, files }, { evidence: true });
+  assert.deepEqual(plan.evidence, [
+    { path: 'cli.js', start: 2, end: 3, text: 'function run() {}\nconst commands = { run };' },
+  ]);
+});
+
 test('missing registrations and implementations stay visible', () => {
   const none = planReview(snapshot, { entry: 'worker.ts' });
   assert.equal(none.inventory.assigned, 0);
