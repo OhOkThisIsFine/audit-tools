@@ -10,10 +10,11 @@
 
 **Evaluate shared operation reviews.** Use [independent scoring](../../tests/README.md#independent-scoring)
 on repeated held-out cases with representative source sizes and stable host
-settings. Account for retries, cache reads and independent challenges. Test
-planner omissions separately because these fixtures assign the operation
-up front. Keep separate dispatch until pairing reduces measured spend without
-losing detections or obligations.
+settings. Account for retries, cache reads and independent challenges.
+Measure discovery separately against the [CLI route inventory](../reviews/cli-discovery-2026-12-12.md).
+Compare explicit outcomes per command with broad questions on the same
+snapshot. Keep separate dispatch until pairing reduces measured spend
+without losing detections or obligations.
 
 ---
 

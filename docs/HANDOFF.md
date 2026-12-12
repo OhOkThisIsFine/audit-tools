@@ -11,8 +11,8 @@ flags older archives with ambiguous counts.
 
 The [host experiment](../tests/README.md#host-review-experiment) compares
 separate and paired packets with [independent scoring](../tests/README.md#independent-scoring).
-Next, test generalization beyond assigned operations before changing dispatch
-(see [forward tracks](backlog/forward-tracks.md)).
+Next, compare assigned outcomes with the [CLI routes](reviews/cli-discovery-2026-12-12.md)
+and repeat the [held-out cases](backlog/forward-tracks.md) before changing dispatch.
 
 The follow-up to the twelve-part simplification adds retryable Git and remediation recovery,
 corrects graph extraction on deep chains and paths containing spaces, and retires the access-memory
