@@ -1,0 +1,4 @@
+[
+  { "entry": "examples/commands.ts", "name": "show", "handler": "examples/format.ts" },
+  { "entry": "examples/commands.ts", "name": "preview", "handler": "examples/format.ts" }
+]

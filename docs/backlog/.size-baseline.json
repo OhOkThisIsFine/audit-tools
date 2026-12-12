@@ -1,8 +1,0 @@
-{
-  "file_ceilings": {},
-  "entries_over_budget": [],
-  "entries_prescribing_mechanism": [
-    "durable-traps.md::A global junction to a LIVE working tree silently shadows a registry install. ",
-    "durable-traps.md::After a \"string to replace not found\" on text you JUST wrote, grep for the anc"
-  ]
-}

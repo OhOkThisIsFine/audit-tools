@@ -1,0 +1,39 @@
+import { readFile } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
+import { readSnapshot } from './snapshot.mjs';
+import { planReview, compareInventory } from './plan.mjs';
+
+async function main() {
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: {
+      ref: { type: 'string', default: 'HEAD' },
+      entry: { type: 'string' },
+      expect: { type: 'string' },
+      evidence: { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help) {
+    console.log(`Usage: node src/cli.mjs [repository] [--ref revision] [--entry path] [--expect file] [--evidence]
+Read a committed JS/TS snapshot. Print JSON review questions and coverage gaps.
+--entry     Limit registration discovery to this repository-relative path
+--expect    Compare with a JSON list of {entry, name, handler} after discovery
+--evidence  Include the cited registration and handler lines once each`);
+    return;
+  }
+  if (positionals.length > 1) throw new Error('Provide a single Git repository');
+  const snapshot = await readSnapshot(positionals[0] ?? '.', values.ref);
+  const plan = planReview(snapshot, { entry: values.entry, evidence: values.evidence });
+  const comparison = values.expect === undefined ? undefined :
+    compareInventory(plan, JSON.parse(await readFile(values.expect, 'utf8')));
+  console.log(JSON.stringify({ ...plan, comparison }, null, 2));
+  if (plan.gaps.length || (comparison && (comparison.missing.length || comparison.mismatched.length))) {
+    process.exitCode = 1;
+  }
+}
+
+main().catch(error => {
+  console.error(error.message);
+  process.exitCode = 2;
+});

@@ -1,1 +1,0 @@
-export const FAILURE_OUTPUT_TAIL_CHARS = 3_000;
