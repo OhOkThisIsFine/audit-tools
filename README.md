@@ -8,7 +8,18 @@ results for specific inputs.
 
 ## Try it
 
-Use Git and Node.js 22.14 or newer. From the project root, run
+Operation Auditor is a local CLI distributed as source through
+[GitHub Releases](https://github.com/OhOkThisIsFine/audit-tools/releases).
+The npm package is private. Use Git and Node.js 22.14 or newer. Clone the
+release so the example has a commit to read. A downloaded source archive
+lacks the Git history needed to audit itself.
+
+```sh
+git clone --branch operation-auditor-v0.1.0 https://github.com/OhOkThisIsFine/audit-tools.git
+cd audit-tools
+```
+
+From the project root, run
 
 ```sh
 npm ci
@@ -21,9 +32,11 @@ matched outcomes. In `comparison.outcomes.matched`, `show` formats both `0`
 and `42`, `preview` formats `-2.5`, and `status` returns `"ready"`. The report
 cites one copy of the formatter's source for all three formatting cases.
 
-To examine a different repository, run `node src/cli.mjs /path/to/repo`. By default
-it reads all supported files at HEAD. Uncommitted changes are excluded.
-The target's code is never run. Use `--help` for the complete command line.
+To examine a different Git repository, run `node src/cli.mjs /path/to/repo`.
+The auditor reads committed files at HEAD by default and never runs the
+target's code. It reads the `--expect` file from disk relative to the current
+working directory, even when `--ref` selects an earlier commit. Use `--help`
+for the complete command line.
 
 | Option | Effect |
 | --- | --- |
@@ -39,9 +52,11 @@ one-based line numbers. The question asks what outcome the contract requires.
 The inventory reports files read, declared commands, assigned questions and the
 UTF-8 size of the deduplicated excerpts using LF separators. No model is called.
 
-`comparison.matched` counts commands found under the expected entry and name
-with the expected handler path. Additional commands are informational because
-the key may cover only part of the repository. Every question still needs review.
+With `--expect`, `comparison.matched` counts commands found under the expected
+entry and name with the expected handler path. A handler can match even when
+its result is wrong. Look in `comparison.outcomes` for the individual return
+checks. Additional commands are informational because the inventory may cover
+only part of the repository. Every question still needs review.
 
 ### Check results for specific inputs
 
@@ -102,11 +117,25 @@ The detector looks for top-level literal tuple lists or object maps named
 `commands`, `routes`, `verbs`, `commandTable` or `commandRoutes`, including common
 case and underscore variants. It supports inline functions, local declarations
 and named relative imports. JavaScript imports prefer an exact committed file.
-Other imports use TypeScript resolution against the snapshot. Writes to a handler
-name, including destructuring assignments, make its initializer unreliable.
-The tool reports a gap even if the write might refer to a shadowed variable.
-It does not track later mutations of a registry. Computed registrations, duplicate
-names within a file and unresolved handlers can also leave gaps.
+Other imports use TypeScript resolution against the snapshot.
+
+A write to a handler binding can invalidate its original return. For example,
+in the following registry the loop replaces `go`. The auditor reports an
+unresolved handler and marks any requested return unknown.
+
+```js
+var go = () => 'ready';
+for (var go of [() => 'busy']) {}
+const commands = { go };
+```
+
+The same rule covers initialized `var` redeclarations and destructuring.
+A bare `var go;` does not replace a value. Loop declarations with `let` or
+`const` create separate bindings. Ordinary assignments are conservative and
+can still cause gaps when the name is shadowed.
+
+The detector does not track later mutations of a registry. Computed registrations,
+duplicate names within a file and unresolved handlers can also leave gaps.
 
 Return checks cover synchronous, non-generator handlers with a direct arrow
 expression or a single return statement. Supported results are a literal, a

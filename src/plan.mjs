@@ -89,23 +89,18 @@ function returnChecks(row, key) {
   return row.cases;
 }
 
-function compareReturn(outcomes, row, operation, { args, returns: expected }) {
-  const { entry, name } = row;
+function compareReturn(outcomes, { entry, name }, evidence, { args, returns: expected }) {
   if (!isComparableValue(expected)) {
     throw new Error('Invalid returns for ' + identity(entry, name) +
       '. Use a string, boolean, null, safe integer or finite fraction.');
   }
   const check = { entry, name, ...(args ? { args } : {}), expected };
-  if (!operation || operation.handler.path !== row.handler) {
-    outcomes.unknown.push({ ...check, reason: operation ? 'Wrong handler path' : 'Missing operation' });
+  if (evidence.reason) {
+    outcomes.unknown.push({ ...check, ...evidence });
     return;
   }
-  const { value, source, reason, argumentIndex, conversion } = operation.returnEvidence;
-  if (reason) {
-    outcomes.unknown.push({ ...check, reason, source: source ?? operation.handler });
-    return;
-  }
-  let actual = value;
+  const { source, argumentIndex, conversion } = evidence;
+  let actual = evidence.value;
   if (argumentIndex !== undefined) {
     if (!args || argumentIndex >= args.length) {
       outcomes.unknown.push({ ...check, source, reason: 'Missing argument at index ' + argumentIndex });
@@ -138,12 +133,21 @@ export function compareInventory(plan, expected) {
     if (seen.has(key)) throw new Error('Duplicate reference command: ' + key);
     seen.add(key);
     const op = actual.get(key);
-    if (!op) missing.push({ entry, name, handler });
-    else if (op.handler.path !== handler) mismatched.push({ entry, name, handler, actual: op.handler.path });
-    for (const check of returnChecks(row, key)) compareReturn(outcomes, row, op, check);
+    let evidence;
+    if (!op) {
+      missing.push({ entry, name, handler });
+      evidence = { reason: 'Missing operation' };
+    } else if (op.handler.path !== handler) {
+      mismatched.push({ entry, name, handler, actual: op.handler.path });
+      evidence = { reason: 'Wrong handler path' };
+    } else {
+      const { reason, source } = op.returnEvidence;
+      evidence = reason ? { reason, source: source ?? op.handler } : op.returnEvidence;
+    }
+    for (const check of returnChecks(row, key)) compareReturn(outcomes, row, evidence, check);
     actual.delete(key);
   }
-  const additional = [...actual.values()].map(op => ({
+  const additional = Array.from(actual.values(), op => ({
     entry: op.declaration.path, name: op.name, handler: op.handler.path,
   }));
   return { expected: seen.size, matched: seen.size - missing.length - mismatched.length,

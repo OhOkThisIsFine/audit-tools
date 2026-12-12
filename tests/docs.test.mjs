@@ -20,10 +20,13 @@ test('the example checks all three commands and cites the shared formatter once'
   assert.equal(plan.evidence.filter(row => row.path === 'examples/format.ts').length, 1);
 });
 
-test('new agent instructions and quick start resolve in the checkout', () => {
+test('project instructions and quick start agree with the checkout', () => {
   assert.match(read('AGENTS.md'), /Operation Auditor/);
   assert.match(read('CLAUDE.md'), /Operation Auditor/);
+  const { name, version } = JSON.parse(read('package.json'));
+  const readme = read('README.md');
+  assert.ok(readme.includes(`git clone --branch ${name}-v${version} `));
   const command = 'node src/cli.mjs . --entry examples/commands.ts --expect examples/expected.json --evidence';
-  assert.ok(read('README.md').includes(command));
+  assert.ok(readme.includes(command));
   assert.match(read('src/cli.mjs'), /--entry/);
 });

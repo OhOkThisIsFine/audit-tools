@@ -23,24 +23,15 @@ export function isComparableValue(value) {
     (Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value)));
 }
 
-// Check the whole module, including later declarations and non-relative imports.
-// An unrelated use can obscure a conversion. Cache the scan without retaining trees.
-const stringConflicts = new WeakMap();
-function mayRedefineString(source) {
-  function visit(node) {
-    if (ts.isIdentifier(node) && node.text === 'String') {
-      return ts.isCallExpression(node.parent) && node.parent.expression === node ? undefined : true;
-    }
-    // A quoted key can also replace the global, e.g. Reflect.set(globalThis, 'String', f).
-    if (ts.isStringLiteralLike(node) && node.text === 'String') return true;
-    return ts.forEachChild(node, visit);
-  }
-  if (!stringConflicts.has(source)) stringConflicts.set(source, Boolean(visit(source)));
-  return stringConflicts.get(source);
+// A quoted key can also replace the global, e.g. Reflect.set(globalThis, 'String', f).
+function mayRedefineString(node) {
+  if (node.text !== 'String') return false;
+  return ts.isStringLiteralLike(node) || (ts.isIdentifier(node) &&
+    !(ts.isCallExpression(node.parent) && node.parent.expression === node));
 }
 
 // Keep the relationship to an argument, never an input or expected result.
-function parameterReturn(fn, node) {
+function parameterReturn(fn, node, stringConflict) {
   const stringify = ts.isCallExpression(node) && !node.questionDotToken &&
     ts.isIdentifier(node.expression) && node.expression.text === 'String' && node.arguments.length === 1;
   const input = stringify ? unwrap(node.arguments[0]) : node;
@@ -50,7 +41,7 @@ function parameterReturn(fn, node) {
   if (argumentIndex < 0 || names.lastIndexOf(input.text) !== argumentIndex ||
     names.includes('this') || fn.parameters[argumentIndex].dotDotDotToken) return;
   const source = span(node);
-  if (stringify && mayRedefineString(fn.getSourceFile())) {
+  if (stringify && stringConflict) {
     return { source, reason: 'String may be shadowed or reassigned in this module' };
   }
   return { source, argumentIndex, ...(stringify ? { conversion: 'String' } : {}) };
@@ -58,7 +49,7 @@ function parameterReturn(fn, node) {
 
 // Only read syntax. Even a single return inside a branch or nested function
 // doesn't establish what the registered handler returns.
-function directReturn(fn) {
+function directReturn(fn, stringConflict) {
   if (fn.asteriskToken || fn.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword)) {
     return { reason: 'Async or generator handler' };
   }
@@ -85,30 +76,49 @@ function directReturn(fn) {
     if (ts.isNumericLiteral(operand)) value = -Number(operand.text);
   }
   if (isComparableValue(value)) return { value, source: span(node) };
-  return parameterReturn(fn, node) ?? { source: span(node), reason: 'Unsupported return expression' };
+  return parameterReturn(fn, node, stringConflict) ?? { source: span(node), reason: 'Unsupported return expression' };
 }
 
-function describeHandler(declaration, fn = declaration) {
-  return { handler: span(declaration), returnEvidence: directReturn(fn) };
+function describeHandler(declaration, stringConflict) {
+  const fn = ts.isVariableDeclaration(declaration) ? unwrap(declaration.initializer) : declaration;
+  return { handler: span(declaration), returnEvidence: directReturn(fn, stringConflict) };
+}
+
+// A var inside a loop or block can write the same binding as a module-level
+// handler. Functions, static blocks and TS namespaces have their own var scope.
+function isModuleVar(list) {
+  return !(list.flags & ts.NodeFlags.BlockScoped) && !ts.findAncestor(list, node =>
+    ts.isFunctionLike(node) || ts.isClassStaticBlockDeclaration(node) || ts.isModuleBlock(node));
 }
 
 // A write makes the initializer unreliable. Prefer a gap to choosing which
 // branch ran. This conservative check can also flag a shadowed name.
-function invalidateWrites(source, locals) {
+function checkBindings(source, info) {
+  const { locals } = info;
   function invalidate(node) {
     const target = unwrap(node);
     if (ts.isIdentifier(target) && locals.has(target.text)) locals.set(target.text, null);
-    else if (ts.isArrayLiteralExpression(target)) target.elements.forEach(invalidate);
+    else if (ts.isArrayLiteralExpression(target) || ts.isArrayBindingPattern(target) ||
+      ts.isObjectBindingPattern(target)) target.elements.forEach(invalidate);
     else if (ts.isObjectLiteralExpression(target)) target.properties.forEach(invalidate);
     else if (ts.isPropertyAssignment(target)) invalidate(target.initializer);
-    else if (ts.isShorthandPropertyAssignment(target)) invalidate(target.name);
+    else if (ts.isShorthandPropertyAssignment(target) || ts.isBindingElement(target)) invalidate(target.name);
     else if (ts.isSpreadElement(target) || ts.isSpreadAssignment(target) ||
       ts.isNonNullExpression(target)) invalidate(target.expression);
   }
   function visit(node) {
+    info.stringConflict ||= mayRedefineString(node);
     if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
       node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
       invalidate(node.left);
+    } else if (ts.isVariableDeclarationList(node) && isModuleVar(node)) {
+      const loop = ts.isForOfStatement(node.parent) || ts.isForInStatement(node.parent);
+      for (const declaration of node.declarations) {
+        if (!loop && !declaration.initializer) continue;
+        const { name } = declaration;
+        if (ts.isIdentifier(name) && locals.get(name.text) === declaration) continue;
+        invalidate(name);
+      }
     } else if (ts.isForOfStatement(node) || ts.isForInStatement(node)) {
       invalidate(node.initializer);
     } else if ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
@@ -117,7 +127,7 @@ function invalidateWrites(source, locals) {
     }
     ts.forEachChild(node, visit);
   }
-  if (locals.size) visit(source);
+  if (locals.size || info.tables.length) visit(source);
 }
 
 /**
@@ -141,7 +151,8 @@ export function discoverCommands(files, entry) {
   function readModule(path) {
     if (modules.has(path)) return modules.get(path);
     const source = ts.createSourceFile(path, files.get(path), ts.ScriptTarget.Latest, true);
-    const info = { tables: [], locals: new Map(), imports: new Map(), exports: new Map(), targets: new Map() };
+    const info = { tables: [], locals: new Map(), imports: new Map(), exports: new Map(),
+      targets: new Map(), stringConflict: false };
     modules.set(path, info);
     if (source.isDeclarationFile) return info;
     // TypeScript 5.9 populates this field but omits it from the public SourceFile
@@ -165,12 +176,12 @@ export function discoverCommands(files, entry) {
       if (modifiers?.some(m => m.kind === ts.SyntaxKind.DeclareKeyword)) continue;
       const exported = modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)
         && !modifiers.some(m => m.kind === ts.SyntaxKind.DefaultKeyword);
-      function define(name, handler) {
-        info.locals.set(name, info.locals.has(name) ? null : handler);
+      function define(name, declaration) {
+        info.locals.set(name, info.locals.has(name) ? null : declaration);
         if (exported) info.exports.set(name, name);
       }
       if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
-        define(statement.name.text, describeHandler(statement));
+        define(statement.name.text, statement);
       } else if (ts.isVariableStatement(statement)) {
         for (const declaration of statement.declarationList.declarations) {
           if (!ts.isIdentifier(declaration.name)) continue;
@@ -178,7 +189,7 @@ export function discoverCommands(files, entry) {
           const value = unwrap(declaration.initializer);
           if (inScope(path) && registryName.test(name)) info.tables.push(declaration);
           if (value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value))) {
-            define(name, describeHandler(declaration, value));
+            define(name, declaration);
           }
         }
       } else if (ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly &&
@@ -198,7 +209,17 @@ export function discoverCommands(files, entry) {
         }
       }
     }
-    invalidateWrites(source, info.locals);
+    // Without a dispatcher only named exports can become handlers, including aliases.
+    if (!info.tables.length) {
+      const exported = new Set(info.exports.values());
+      for (const name of info.locals.keys()) if (!exported.has(name)) info.locals.delete(name);
+    }
+    checkBindings(source, info);
+    // Declaration identity matters until writes have been checked. Only keep
+    // the source facts once the module is available to importing dispatchers.
+    for (const [name, declaration] of info.locals) {
+      if (declaration) info.locals.set(name, describeHandler(declaration, info.stringConflict));
+    }
     return info;
   }
 
@@ -214,7 +235,7 @@ export function discoverCommands(files, entry) {
   function resolve(info, path, value) {
     if (!value) return null;
     if (ts.isArrowFunction(value) || ts.isFunctionExpression(value) || ts.isMethodDeclaration(value)) {
-      return describeHandler(value);
+      return describeHandler(value, info.stringConflict);
     }
     if (!ts.isIdentifier(value)) return null;
     const binding = info.imports.get(value.text);

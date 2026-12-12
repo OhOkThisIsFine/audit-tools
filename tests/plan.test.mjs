@@ -125,6 +125,20 @@ const commands = { show, preview: show, echo: (first, second) => second };`]]);
   assert.deepEqual(plan, planReview(input, { evidence: true }));
 });
 
+test('a var loop can replace a handler before registration and invalidate all its return cases', () => {
+  const row = { entry: 'cli.js', handler: 'cli.js', name: 'show' };
+  const files = new Map([[row.entry, `var show = value => String(value);
+for (var show of [() => 'busy']) {}
+const commands = { show };`]]);
+  const plan = planReview({ ...snapshot, files });
+  const result = compareInventory(plan, [{ ...row, cases: [{ args: [42], returns: '42' }] }]);
+  assert.deepEqual(result.outcomes.matched, []);
+  assert.deepEqual(result.outcomes.mismatched, []);
+  assert.equal(result.outcomes.unknown.length, 1);
+  assert.equal(result.matched, 0);
+  assert.match(plan.gaps[0].reason, /Unresolved handler/);
+});
+
 test('absent inputs and unresolved or incorrect handlers leave each requested case unknown', () => {
   const files = new Map([['cli.js', 'const commands = { show: x => String(x), echo: x => x };']]);
   const plan = planReview({ ...snapshot, files });

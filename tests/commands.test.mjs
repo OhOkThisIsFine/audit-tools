@@ -238,3 +238,31 @@ const commands = { status, other, loop, keep };`]]);
   assert.deepEqual(commands.map(c => c.returnEvidence?.value), [undefined, undefined, undefined, 3]);
   assert.equal(gaps.length, 3);
 });
+
+test('var writes reuse the module binding, including within blocks and binding patterns', () => {
+  for (const write of [
+    'for (var go in values) {}',
+    'for (var { task: [go] } of values) {}',
+    'var go = replacement;',
+    'if (enabled) { var { task: go } = value; }',
+    'for (var [, go] = values; enabled;) {}',
+  ]) {
+    const files = new Map([['cli.js', "var go = () => 'ready'; " + write + ' const commands = { go };']]);
+    const { commands, gaps } = discoverCommands(files);
+    assert.equal(commands[0].handler, null, write);
+    assert.match(gaps[0].reason, /Unresolved handler/);
+  }
+});
+
+test('a bare var declaration and separate scopes preserve the original handler', () => {
+  const files = new Map([['cli.js', `var go = () => 'ready';
+var go;
+for (let go of values) {}
+for (const { go } of values) {}
+function local() { var go = replacement; }
+class Example { static { var go = replacement; } }
+const commands = { go };`]]);
+  const { commands, gaps } = discoverCommands(files);
+  assert.deepEqual(gaps, []);
+  assert.equal(commands[0].returnEvidence.value, 'ready');
+});

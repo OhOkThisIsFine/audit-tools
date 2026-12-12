@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Trace supported commands in a Git snapshot and expose gaps in review coverage.",
+  "description": "Trace commands in a Git snapshot and check handler paths and return values against independent examples.",
   "license": "ISC",
   "engines": {
     "node": ">=22.14.0"

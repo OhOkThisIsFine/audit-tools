@@ -60,14 +60,9 @@ test('the same command and handler fail then satisfy one independent return expe
     "import { status } from './worker.js';\nexport const commands = { status };", 'status()')
   const broken = revision("'busy'")
   const fixed = revision("'ready'")
-  for (const { outcomes, actual, verdict } of [
-    { outcomes: audit(broken, 1), actual: 'busy', verdict: 'mismatched' },
-    { outcomes: audit(fixed, 0), actual: 'ready', verdict: 'matched' }
-  ]) {
-    assert.deepEqual(outcomes[verdict], [{
-      entry, name, expected: 'ready', actual, source: { path: handler, start: 2, end: 2 }
-    }])
-  }
+  const check = { entry, name, expected: 'ready', source: { path: handler, start: 2, end: 2 } }
+  assert.deepEqual(audit(broken, 1).mismatched, [{ ...check, actual: 'busy' }])
+  assert.deepEqual(audit(fixed, 0).matched, [{ ...check, actual: 'ready' }])
   const outcomes = audit(revision("String('ready')"), 1)
   assert.equal(outcomes.unknown.length, 1)
   assert.deepEqual(outcomes.matched, [])
