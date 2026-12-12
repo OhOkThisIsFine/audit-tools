@@ -1,9 +1,8 @@
 // sites-pinned: tests/review-replay.test.mjs, tests/purpose-handoff-entry.test.mjs
 // Offline experiment. Never consumes submissions or changes dispatch state.
-import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { z } from "zod";
-import { compareCodeUnits, hashContent, ReviewPlanSchema, stableStringify } from "audit-tools/shared";
+import { compareCodeUnits, contentSha256, readJsonFile, ReviewPlanSchema, stableStringify } from "audit-tools/shared";
 import { RepoManifestSchema } from "../dist/audit/types.js";
 
 function uniqueIndex(rows, field) {
@@ -25,7 +24,7 @@ function frozenFiles(manifest, snapshot) {
     if (!Number.isSafeInteger(size_bytes) || size_bytes < 0) throw new Error(`Invalid size: ${path}`);
     return [path, hash ?? null, size_bytes];
   });
-  if (hashContent(stableStringify({ source, index: manifest.scope_index_key ?? null })) !== snapshot) {
+  if (contentSha256({ source, index: manifest.scope_index_key ?? null }) !== snapshot) {
     throw new Error("Review plan and repository manifest have different snapshots");
   }
   return files;
@@ -72,12 +71,20 @@ function pairedGroups(rows, inventory, signals) {
   return groups;
 }
 
+export function questionSummary(question) {
+  return {
+    question_id: question.question_id, revision_id: question.revision_id, lens: question.lens,
+    part_ids: question.requested_parts.map(part => part.part_id),
+  };
+}
+
 function measure(batches, files) {
   const seen = new Set();
   let total = 0;
   let repeated = 0;
   const groups = batches.map(batch => {
-    const paths = new Set(batch.flatMap(row => [...row.paths]));
+    // Each batch is a singleton or a pair with identical source dependencies.
+    const paths = batch[0].paths;
     let bytes = 0;
     for (const path of paths) {
       const size = files.get(path).size_bytes;
@@ -87,10 +94,7 @@ function measure(batches, files) {
     }
     total += bytes;
     if (!Number.isSafeInteger(total)) throw new Error("Source byte total exceeds safe integer range");
-    const questions = batch.map(({ question: q }) => ({
-      question_id: q.question_id, revision_id: q.revision_id, lens: q.lens,
-      part_ids: q.requested_parts.map(part => part.part_id),
-    }));
+    const questions = batch.map(row => questionSummary(row.question));
     return { questions, source_bytes: bytes };
   });
   return { groups, source_bytes: total, repeated_source_bytes: repeated };
@@ -157,8 +161,7 @@ export function summarizePurposeArchive(input) {
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const args = process.argv.slice(2);
   if (args.length !== 2) throw new Error("Usage: node scripts/review-replay.mjs review_plan.json repo_manifest.json | --purpose archive.json");
-  const read = async path => JSON.parse(await readFile(path, "utf8"));
-  const summary = args[0] === "--purpose" ? summarizePurposeArchive(await read(args[1]))
-    : replayReviewPlan(await read(args[0]), await read(args[1]));
+  const summary = args[0] === "--purpose" ? summarizePurposeArchive(await readJsonFile(args[1]))
+    : replayReviewPlan(...await Promise.all([readJsonFile(args[0]), readJsonFile(args[1])]));
   console.log(JSON.stringify(summary, null, 2));
 }

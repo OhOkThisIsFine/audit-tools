@@ -1,19 +1,17 @@
 // sites-pinned: tests/review-experiment.test.mjs
 // Developer-only, source-only trial. No live assignment or ledger writes.
-import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { z } from "zod";
 import {
-  compareCodeUnits, hashContent, ReviewOutcomeSchema, ReviewSourceRefSchema,
+  compareCodeUnits, contentSha256 as digest, hashContent, readJsonFile, ReviewOutcomeSchema, ReviewSourceRefSchema,
   ReviewSubmissionSchema, stableStringify,
 } from "audit-tools/shared";
 import { buildQuestionPlanArtifacts } from "../dist/audit/orchestrator/questionPlanExecutor.js";
 import { fullAuditScope } from "../dist/audit/orchestrator/scope.js";
 import { questionWorkloadBindings } from "../dist/audit/cli/questionWorkloadBindings.js";
 import { acceptQuestionReview } from "../dist/audit/cli/dispatch/questionReviewAcceptance.js";
-import { replayReviewPlan } from "./review-replay.mjs";
+import { questionSummary, replayReviewPlan } from "./review-replay.mjs";
 
-const digest = value => hashContent(stableStringify(value));
 const text = z.string().trim().min(1);
 const fixtureSchema = z.strictObject({
   operation: text, contract: text, entry: text, sources: z.record(z.string(), z.string()),
@@ -61,13 +59,20 @@ async function prepare(fixture) {
   const pairs = replay.shared.groups.filter(group => group.questions.length === 2);
   if (pairs.length !== 1) throw new Error("Expected one eligible operation pair");
   const selected = new Set(pairs[0].questions.map(q => q.question_id));
-  const bindings = (await questionWorkloadBindings({ ...bundle, ...updated }, ".", [], verified))
-    .filter(binding => selected.has(binding.question.question_id));
+  const questions = plan.questions.filter(q => selected.has(q.question_id));
+  const bindings = await questionWorkloadBindings(updated, ".", [], verified, [], { ...plan, questions });
   if (bindings.length !== 2 || bindings.some(b => b.evidence.length) ||
       digest(bindings[0].assignment.authorized_scope) !== digest(bindings[1].assignment.authorized_scope)) {
     throw new Error("Pair requires identical source-only access");
   }
-  return { bindings, outside_pair: plan.questions.filter(q => !selected.has(q.question_id)).map(q => q.question_id) };
+  const byId = new Map(bindings.map(b => [b.question.question_id, b]));
+  const groups = layout => layout.groups
+    .filter(group => group.questions.every(q => selected.has(q.question_id)))
+    .map(group => group.questions.map(q => byId.get(q.question_id)));
+  return {
+    baseline: groups(replay.baseline), shared: groups(replay.shared),
+    outside_pair: plan.questions.filter(q => !selected.has(q.question_id)).map(q => q.question_id),
+  };
 }
 
 const instructions = [
@@ -88,9 +93,7 @@ function packet(fixture, group, previous) {
   return {
     packet_id: digest({ prompt, previous }), prompt,
     assignments: group.map(({ assignment, question }) => ({
-      assignment_id: assignment.assignment_id, question_id: question.question_id,
-      revision_id: question.revision_id, lens: question.lens,
-      part_ids: question.requested_parts.map(p => p.part_id),
+      assignment_id: assignment.assignment_id, ...questionSummary(question),
     })),
   };
 }
@@ -136,21 +139,25 @@ function validate(binding, response, packetId) {
   return { question_id, revision_id, lens: q.lens, outcome, parts };
 }
 
-function arm(name, bindings, fixture) {
+function arm(name, groups, fixture) {
   const pending = new Map();
   const accepted = [];
   const errors = [];
   /** @type {{input_tokens:number, output_tokens:number} | null} */
   let usage = { input_tokens: 0, output_tokens: 0 };
-  function issue(group, previous) {
+  function issue(bindings, previous) {
+    // Fresh IDs keep answers bound to their arm and retry, even when the
+    // host mistakenly relabels an old response with the new packet ID.
+    const group = bindings.map(binding => {
+      const { assignment } = binding;
+      const assignment_id = previous === null
+        ? digest([name, fixture, assignment]) : digest([previous, assignment.assignment_id]);
+      return { ...binding, assignment: { ...assignment, assignment_id } };
+    });
     const request = packet(fixture, group, previous);
     pending.set(request.packet_id, { request, group });
   }
-  const assigned = bindings.map(binding => ({
-    ...binding, assignment: { ...binding.assignment, assignment_id: digest([name, fixture, binding.assignment]) },
-  }));
-  if (name === "shared") issue(assigned, null);
-  else for (const binding of assigned) issue([binding], null);
+  for (const group of groups) issue(group, null);
 
   function apply(attempt) {
     const { packet_id, answers } = attempt;
@@ -181,14 +188,7 @@ function arm(name, bindings, fixture) {
         retry.push(binding);
       }
     }
-    // A retry is a new assignment for the same question. Even if the host
-    // relabels an old response with the new packet ID it cannot count twice.
-    if (retry.length) issue(retry.map(binding => ({
-      ...binding,
-      assignment: {
-        ...binding.assignment, assignment_id: digest([packet_id, binding.assignment.assignment_id]),
-      },
-    })), packet_id);
+    if (retry.length) issue(retry, packet_id);
     return true;
   }
   return { apply, report: () => ({
@@ -198,18 +198,18 @@ function arm(name, bindings, fixture) {
 
 export async function runExperiment(input, log = []) {
   const fixture = fixtureSchema.parse(input);
-  const { bindings, outside_pair } = await prepare(fixture);
-  const baseline = arm("baseline", bindings, fixture);
-  const shared = arm("shared", bindings, fixture);
+  const layout = await prepare(fixture);
+  const baseline = arm("baseline", layout.baseline, fixture);
+  const shared = arm("shared", layout.shared, fixture);
   for (const attempt of attemptsSchema.parse(log)) {
     if (!baseline.apply(attempt) && !shared.apply(attempt)) throw new Error("Unknown, stale or duplicate packet");
   }
-  return { outside_pair, baseline: baseline.report(), shared: shared.report() };
+  return { outside_pair: layout.outside_pair, baseline: baseline.report(), shared: shared.report() };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const args = process.argv.slice(2);
   if (!args.length || args.length > 2) throw new Error("Usage: node scripts/review-experiment.mjs fixture.json [attempts.json]");
-  const read = async path => JSON.parse(await readFile(path, "utf8"));
-  console.log(JSON.stringify(await runExperiment(await read(args[0]), args[1] ? await read(args[1]) : []), null, 2));
+  const [fixture, attempts] = await Promise.all([readJsonFile(args[0]), args[1] ? readJsonFile(args[1]) : []]);
+  console.log(JSON.stringify(await runExperiment(fixture, attempts), null, 2));
 }
