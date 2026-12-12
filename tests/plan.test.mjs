@@ -104,6 +104,61 @@ test('rounding two different integers to one JavaScript number cannot earn a mat
   assert.equal(compareInventory(plan, [{ ...row, returns: 1 }]).outcomes.unknown.length, 1);
 });
 
+test('cases preserve primitive types and keep shared handlers independent of their inputs', () => {
+  const files = new Map([['cli.js', `const show = x => String(x);
+const commands = { show, preview: show, echo: (first, second) => second };`]]);
+  const input = { ...snapshot, files };
+  const plan = planReview(input, { evidence: true });
+  const row = { entry: 'cli.js', handler: 'cli.js' };
+  const result = compareInventory(plan, [
+    { ...row, name: 'show', cases: [{ args: [null], returns: 'null' }, { args: [false], returns: 'false' }] },
+    { ...row, name: 'preview', cases: [{ args: [false], returns: false }] },
+    { ...row, name: 'echo', cases: [{ args: [1, ''], returns: '' }, { args: [2, null], returns: null }] },
+  ]);
+  assert.equal(result.matched, 3);
+  assert.deepEqual(result.outcomes.matched.map(c => c.actual), ['null', 'false', '', null]);
+  assert.deepEqual(result.outcomes.mismatched, [{
+    entry: row.entry, name: 'preview', args: [false], expected: false, actual: 'false',
+    source: { path: row.entry, start: 1, end: 1 },
+  }]);
+  assert.deepEqual(result.outcomes.unknown, []);
+  assert.deepEqual(plan, planReview(input, { evidence: true }));
+});
+
+test('absent inputs and unresolved or incorrect handlers leave each requested case unknown', () => {
+  const files = new Map([['cli.js', 'const commands = { show: x => String(x), echo: x => x };']]);
+  const plan = planReview({ ...snapshot, files });
+  const row = { entry: 'cli.js', handler: 'cli.js', name: 'show' };
+  const cases = [{ args: [], returns: 'undefined' }, { args: ['x'], returns: 'x' }];
+  const { outcomes } = compareInventory(plan, [
+    { ...row, cases }, { ...row, name: 'missing', cases },
+    { ...row, name: 'echo', handler: 'elsewhere.js', cases },
+  ]);
+  assert.deepEqual(outcomes.matched.map(c => c.args), [['x']]);
+  assert.deepEqual(outcomes.mismatched, []);
+  assert.deepEqual(outcomes.unknown.map(c => [c.name, c.args]), [
+    ['show', []], ['missing', []], ['missing', ['x']], ['echo', []], ['echo', ['x']],
+  ]);
+  const withoutInputs = compareInventory(plan, [{ ...row, returns: 'undefined' }]);
+  assert.match(withoutInputs.outcomes.unknown[0].reason, /argument/);
+});
+
+test('invalid or conflicting cases cannot silently become successful wiring checks', () => {
+  const plan = planReview(snapshot);
+  const row = { entry: 'cli.ts', name: 'show', handler: 'worker.ts' };
+  const example = { args: [1], returns: '1' };
+  for (const cases of [null, [], {}, [null], [{}], [{ args: [] }], [example, { ...example, returns: 1 }]]) {
+    assert.throws(() => compareInventory(plan, [{ ...row, cases }]), /cases|case|returns/);
+  }
+  for (const bad of [null, 1, [{}], [[]], [Number.MAX_SAFE_INTEGER + 1], [Infinity]]) {
+    assert.throws(() => compareInventory(plan, [{ ...row, cases: [{ args: bad, returns: 0 }] }]), /args/);
+  }
+  assert.throws(() => compareInventory(plan, [{ ...row, returns: '1', cases: [example] }]), /returns or cases/);
+  assert.throws(() => compareInventory(plan, [{ ...row, ...example }]), /args/);
+  assert.throws(() => compareInventory(plan, [{ ...row, case: [example] }]), /Unexpected.*case/);
+  assert.throws(() => compareInventory(plan, [{ ...row, cases: [{ ...example, return: 1 }] }]), /Unexpected.*return/);
+});
+
 test('evidence follows the same Unicode line boundaries as the parser', () => {
   const files = new Map([['cli.js', '// header\u2028function run() {}\u2029const commands = { run };']]);
   const plan = planReview({ ...snapshot, files }, { evidence: true });

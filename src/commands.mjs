@@ -18,9 +18,42 @@ function span(node) {
 }
 
 // JSON parsing can round distinct integers to the same Number.
-export function isComparableReturn(value) {
+export function isComparableValue(value) {
   return value === null || typeof value === 'string' || typeof value === 'boolean' ||
     (Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value)));
+}
+
+// Check the whole module, including later declarations and non-relative imports.
+// An unrelated use can obscure a conversion. Cache the scan without retaining trees.
+const stringConflicts = new WeakMap();
+function mayRedefineString(source) {
+  function visit(node) {
+    if (ts.isIdentifier(node) && node.text === 'String') {
+      return ts.isCallExpression(node.parent) && node.parent.expression === node ? undefined : true;
+    }
+    // A quoted key can also replace the global, e.g. Reflect.set(globalThis, 'String', f).
+    if (ts.isStringLiteralLike(node) && node.text === 'String') return true;
+    return ts.forEachChild(node, visit);
+  }
+  if (!stringConflicts.has(source)) stringConflicts.set(source, Boolean(visit(source)));
+  return stringConflicts.get(source);
+}
+
+// Keep the relationship to an argument, never an input or expected result.
+function parameterReturn(fn, node) {
+  const stringify = ts.isCallExpression(node) && !node.questionDotToken &&
+    ts.isIdentifier(node.expression) && node.expression.text === 'String' && node.arguments.length === 1;
+  const input = stringify ? unwrap(node.arguments[0]) : node;
+  if (!ts.isIdentifier(input)) return;
+  const names = fn.parameters.map(p => p.name.text);
+  const argumentIndex = names.indexOf(input.text);
+  if (argumentIndex < 0 || names.lastIndexOf(input.text) !== argumentIndex ||
+    names.includes('this') || fn.parameters[argumentIndex].dotDotDotToken) return;
+  const source = span(node);
+  if (stringify && mayRedefineString(fn.getSourceFile())) {
+    return { source, reason: 'String may be shadowed or reassigned in this module' };
+  }
+  return { source, argumentIndex, ...(stringify ? { conversion: 'String' } : {}) };
 }
 
 // Only read syntax. Even a single return inside a branch or nested function
@@ -51,10 +84,8 @@ function directReturn(fn) {
     const operand = unwrap(node.operand);
     if (ts.isNumericLiteral(operand)) value = -Number(operand.text);
   }
-  if (!isComparableReturn(value)) {
-    return { reason: 'Return expression is not a supported literal' };
-  }
-  return { value, source: span(node) };
+  if (isComparableValue(value)) return { value, source: span(node) };
+  return parameterReturn(fn, node) ?? { source: span(node), reason: 'Unsupported return expression' };
 }
 
 function describeHandler(declaration, fn = declaration) {

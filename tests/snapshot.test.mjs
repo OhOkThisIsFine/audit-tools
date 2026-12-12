@@ -20,24 +20,21 @@ function repository(t) {
   return { root, git }
 }
 
-test('the same command and handler fail then satisfy one independent return expectation', t => {
+function commandHistory(t, reference, registration, signature) {
   const { root, git } = repository(t)
-  const entry = 'cli.ts'
-  const handler = 'worker.ts'
-  const name = 'status'
+  const { entry, handler } = reference
   const key = join(root, 'expected.json')
-  writeFileSync(key, JSON.stringify([{ entry, name, handler, returns: 'ready' }]))
-  writeFileSync(join(root, entry), "import { status } from './worker.js';\nexport const commands = { status };")
+  writeFileSync(key, JSON.stringify([reference]))
+  writeFileSync(join(root, entry), registration)
   function revision(expression) {
-    writeFileSync(join(root, handler), `export function status() {\n  return ${expression};\n}`)
+    const text = `export function ${signature} {\n  return ${expression};\n}`
+    writeFileSync(join(root, handler), text)
     git(['add', entry, handler])
     git(['commit', '-qm', expression])
-    return git(['rev-parse', 'HEAD'])
+    return { commit: git(['rev-parse', 'HEAD']), text }
   }
-  const broken = revision("'busy'")
-  const fixed = revision("'ready'")
   const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url))
-  function audit(commit, exit) {
+  function audit({ commit, text }, exit) {
     const run = spawnSync(process.execPath, [
       cli, root, '--ref', commit, '--entry', entry, '--expect', key, '--evidence'
     ], { encoding: 'utf8', windowsHide: true })
@@ -47,22 +44,61 @@ test('the same command and handler fail then satisfy one independent return expe
     assert.deepEqual(report.gaps, [])
     assert.equal(report.comparison.matched, 1)
     assert.deepEqual(report.operations[0].handler, { path: handler, start: 1, end: 3 })
-    return report
+    assert.deepEqual(report.evidence.filter(block => block.path === handler), [
+      { path: handler, start: 1, end: 3, text }
+    ])
+    return report.comparison.outcomes
   }
-  for (const { report, actual, verdict } of [
-    { report: audit(broken, 1), actual: 'busy', verdict: 'mismatched' },
-    { report: audit(fixed, 0), actual: 'ready', verdict: 'matched' }
+  return { revision, audit }
+}
+
+test('the same command and handler fail then satisfy one independent return expectation', t => {
+  const entry = 'cli.ts'
+  const handler = 'worker.ts'
+  const name = 'status'
+  const { revision, audit } = commandHistory(t, { entry, name, handler, returns: 'ready' },
+    "import { status } from './worker.js';\nexport const commands = { status };", 'status()')
+  const broken = revision("'busy'")
+  const fixed = revision("'ready'")
+  for (const { outcomes, actual, verdict } of [
+    { outcomes: audit(broken, 1), actual: 'busy', verdict: 'mismatched' },
+    { outcomes: audit(fixed, 0), actual: 'ready', verdict: 'matched' }
   ]) {
-    assert.deepEqual(report.comparison.outcomes[verdict], [{
+    assert.deepEqual(outcomes[verdict], [{
       entry, name, expected: 'ready', actual, source: { path: handler, start: 2, end: 2 }
     }])
-    assert.equal(report.evidence.find(block => block.path === handler).text,
-      `export function status() {\n  return '${actual}';\n}`)
   }
-  const { outcomes } = audit(revision("String('ready')"), 1).comparison
+  const outcomes = audit(revision("String('ready')"), 1)
   assert.equal(outcomes.unknown.length, 1)
   assert.deepEqual(outcomes.matched, [])
   assert.deepEqual(outcomes.mismatched, [])
+})
+
+test('independent input cases expose a formatter that always returns zero', t => {
+  const entry = 'cli.ts'
+  const handler = 'format.ts'
+  const name = 'show'
+  const cases = [{ args: [0], returns: '0' }, { args: [42], returns: '42' }]
+  const { revision, audit } = commandHistory(t, { entry, name, handler, cases },
+    "import { format } from './format.js';\nexport const commands = { show: format };",
+    'format(value: number): string')
+  const broken = revision("'0'")
+  const fixed = revision('String(value)')
+  const indirect = revision('helper(value)')
+  const source = { path: handler, start: 2, end: 2 }
+  const zero = { entry, name, args: [0], expected: '0', actual: '0', source }
+  const answer = { entry, name, args: [42], expected: '42', actual: '42', source }
+  assert.deepEqual(audit(broken, 1), {
+    matched: [zero], mismatched: [{ ...answer, actual: '0' }], unknown: []
+  })
+  assert.deepEqual(audit(fixed, 0), { matched: [zero, answer], mismatched: [], unknown: [] })
+  const outcomes = audit(indirect, 1)
+  assert.deepEqual(outcomes.matched, [])
+  assert.deepEqual(outcomes.mismatched, [])
+  assert.deepEqual(outcomes.unknown.map(({ args, expected, reason }) => {
+    assert.ok(reason)
+    return { args, returns: expected }
+  }), cases)
 })
 
 test('resolves the revision once and reads only the committed source tree', async t => {

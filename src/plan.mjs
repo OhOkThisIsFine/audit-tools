@@ -1,4 +1,4 @@
-import { discoverCommands, isComparableReturn } from './commands.mjs';
+import { discoverCommands, isComparableValue } from './commands.mjs';
 
 // The same handler can implement several operations. Include each source line
 // once per packet, even when a handler is written inside its registration.
@@ -61,23 +61,59 @@ export function planReview(snapshot, { entry = undefined, evidence = false } = {
 
 const identity = (entry, name) => JSON.stringify([entry, name]);
 
-function compareReturn(outcomes, row, operation) {
-  const { entry, name, returns: expected } = row;
-  if (!isComparableReturn(expected)) {
+// A misspelled expectation would otherwise silently become a wiring-only check.
+function checkFields(object, allowed, key) {
+  for (const field of Object.keys(object)) {
+    if (!allowed.includes(field)) throw new Error('Unexpected field ' + JSON.stringify(field) + ' for ' + key);
+  }
+}
+
+function returnChecks(row, key) {
+  checkFields(row, ['entry', 'name', 'handler', 'returns', 'cases'], key);
+  const constant = Object.hasOwn(row, 'returns');
+  if (!Object.hasOwn(row, 'cases')) return constant ? [row] : [];
+  if (constant) throw new Error('Choose returns or cases for ' + key);
+  if (!Array.isArray(row.cases) || !row.cases.length) {
+    throw new Error('Expected a nonempty cases array for ' + key);
+  }
+  const seen = new Set();
+  for (const example of row.cases) {
+    if (!Array.isArray(example?.args) || !example.args.every(isComparableValue)) {
+      throw new Error('Each case needs an args array of supported primitive values for ' + key);
+    }
+    checkFields(example, ['args', 'returns'], key);
+    const args = JSON.stringify(example.args);
+    if (seen.has(args)) throw new Error('Duplicate case args ' + args + ' for ' + key);
+    seen.add(args);
+  }
+  return row.cases;
+}
+
+function compareReturn(outcomes, row, operation, { args, returns: expected }) {
+  const { entry, name } = row;
+  if (!isComparableValue(expected)) {
     throw new Error('Invalid returns for ' + identity(entry, name) +
       '. Use a string, boolean, null, safe integer or finite fraction.');
   }
-  const check = { entry, name, expected };
+  const check = { entry, name, ...(args ? { args } : {}), expected };
   if (!operation || operation.handler.path !== row.handler) {
     outcomes.unknown.push({ ...check, reason: operation ? 'Wrong handler path' : 'Missing operation' });
     return;
   }
-  const evidence = operation.returnEvidence;
-  if (evidence.reason) {
-    outcomes.unknown.push({ ...check, reason: evidence.reason });
+  const { value, source, reason, argumentIndex, conversion } = operation.returnEvidence;
+  if (reason) {
+    outcomes.unknown.push({ ...check, reason, source: source ?? operation.handler });
     return;
   }
-  const { value: actual, source } = evidence;
+  let actual = value;
+  if (argumentIndex !== undefined) {
+    if (!args || argumentIndex >= args.length) {
+      outcomes.unknown.push({ ...check, source, reason: 'Missing argument at index ' + argumentIndex });
+      return;
+    }
+    const input = args[argumentIndex];
+    actual = conversion === 'String' ? String(input) : input;
+  }
   const verdict = actual === expected ? 'matched' : 'mismatched';
   outcomes[verdict].push({ ...check, actual, source });
 }
@@ -104,7 +140,7 @@ export function compareInventory(plan, expected) {
     const op = actual.get(key);
     if (!op) missing.push({ entry, name, handler });
     else if (op.handler.path !== handler) mismatched.push({ entry, name, handler, actual: op.handler.path });
-    if (Object.hasOwn(row, 'returns')) compareReturn(outcomes, row, op);
+    for (const check of returnChecks(row, key)) compareReturn(outcomes, row, op, check);
     actual.delete(key);
   }
   const additional = [...actual.values()].map(op => ({

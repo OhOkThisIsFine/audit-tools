@@ -4,7 +4,7 @@ Which commands did the review plan miss? Can the right handler return the wrong
 value? The auditor reads a frozen Git tree, finds static command registries,
 traces handlers and produces one review question per resolved command. An
 independent inventory can expose missing commands, wrong handlers and incorrect
-literal returns.
+results for specific inputs.
 
 ## Try it
 
@@ -16,10 +16,10 @@ npm run verify
 node src/cli.mjs . --entry examples/commands.ts --expect examples/expected.json --evidence
 ```
 
-The JSON contains three questions and three matched registrations. The `show`
-and `preview` commands share one copy of the formatter's source. Only `status`
-has a return expectation. Look for `"ready"` and the line that supplies it in
-`comparison.outcomes.matched`.
+The JSON contains three questions, three matched registrations and four
+matched outcomes. In `comparison.outcomes.matched`, `show` formats both `0`
+and `42`, `preview` formats `-2.5`, and `status` returns `"ready"`. The report
+cites one copy of the formatter's source for all three formatting cases.
 
 To examine a different repository, run `node src/cli.mjs /path/to/repo`. By default
 it reads all supported files at HEAD. Uncommitted changes are excluded.
@@ -29,7 +29,7 @@ The target's code is never run. Use `--help` for the complete command line.
 | --- | --- |
 | `--ref revision` | Resolve a commit, branch or tag once before reading files. |
 | `--entry path` | Look for registrations in one repository-relative file. Imports can still resolve elsewhere in the same commit. |
-| `--expect file` | Read an independent JSON array after discovery. Each row needs `entry`, `name` and `handler` strings, with an optional `returns` value. Paths in the rows are relative to the Git root. |
+| `--expect file` | Read an independent JSON array after discovery. Each row needs `entry`, `name` and `handler` strings. Optionally add `returns` or `cases`. Paths in the rows are relative to the Git root. |
 | `--evidence` | Include cited source lines. Overlapping ranges in the same file appear once. |
 
 ## Read the results
@@ -43,28 +43,48 @@ UTF-8 size of the deduplicated excerpts using LF separators. No model is called.
 with the expected handler path. Additional commands are informational because
 the key may cover only part of the repository. Every question still needs review.
 
-### Check a return value
+### Check results for specific inputs
 
-For example, the last row of [the inventory](examples/expected.json) requires
-the `status` command to return `"ready"`.
+The first row of [the inventory](examples/expected.json) supplies two examples
+for the same command. A formatter hardcoded to return `"0"` passes the first
+case and fails the second, even though the handler path is correct in both.
+
+```json
+{
+  "entry": "examples/commands.ts", "name": "show", "handler": "examples/format.ts",
+  "cases": [{ "args": [0], "returns": "0" }, { "args": [42], "returns": "42" }]
+}
+```
+
+Use one inventory row per entry and command name. Each case supplies an array
+of positional arguments and an expected return. The list of cases must be
+nonempty and each argument list unique within the row. The report keeps the
+arguments with each result, so a command can have both matches and mismatches.
+Unknown fields in a row or case are input errors. This catches misspellings
+that would otherwise skip a requested check.
+
+For an input-independent result, use `returns` alone.
 
 ```json
 { "entry": "examples/commands.ts", "name": "status", "handler": "examples/commands.ts", "returns": "ready" }
 ```
 
-Each operation's `returnEvidence` gives a value and its source lines or a reason
-the value is unknown. Only rows with `returns` enter `comparison.outcomes`.
-Omit the field for a wiring check alone. Use `null` to require a literal `null`.
-Strings, booleans and finite JavaScript numbers are also supported. Integers must
-be in the JavaScript safe integer range because JSON parsing can round larger
-values. Fractions use JavaScript floating-point precision. Values are compared
-without type conversion.
+Each operation's `returnEvidence` records a literal value, a zero-based
+`argumentIndex` with any conversion, or a reason the result is unknown.
+Discovery reads only the snapshot. Comparison applies the supplied arguments
+afterward. Omit both `returns` and `cases` for a wiring check alone.
+
+Arguments and expected returns can be `null`, strings, booleans or finite
+JavaScript numbers. Integers must be in the safe integer range because JSON
+parsing can round larger values. Fractions use JavaScript floating-point
+precision. The comparison preserves types, so the string `"42"` differs from
+the number `42`.
 
 | Outcome | Meaning |
 | --- | --- |
-| `matched` | The expected handler directly returns the expected literal. |
-| `mismatched` | It returns a different literal. The report includes both values and the source location. |
-| `unknown` | The command is missing, the handler path differs, or the return cannot be established. Each row explains why. |
+| `matched` | The handler path and the result both match the expectation. |
+| `mismatched` | The handler returns a different value. The report includes both values and the source location. |
+| `unknown` | The command is missing, the handler path differs, an argument is missing, or the expression is unsupported. Each row explains why. |
 
 The [CLI regression test](tests/snapshot.test.mjs) holds the inventory fixed
 across commits. Changing just `return 'busy'` to `return 'ready'` moves the
@@ -89,10 +109,15 @@ It does not track later mutations of a registry. Computed registrations, duplica
 names within a file and unresolved handlers can also leave gaps.
 
 Return checks cover synchronous, non-generator handlers with a direct arrow
-expression or a single return statement. Calls such as `String(value)`, branches,
-default or destructured parameters and other unsupported expressions stay
-unknown. A literal match leaves runtime dispatch, state changes and side effects
-unverified.
+expression or a single return statement. Supported results are a literal, a
+plain parameter, or `String(parameter)`. The latter assumes standard JavaScript
+conversion. A reference to `String` outside a direct call or a quoted
+`"String"` in the handler file could indicate a replacement. Either leaves
+the conversion unknown, even for unrelated uses. The tool cannot rule out
+changes to globals by other modules or dynamic code.
+Branches, arbitrary calls and default or destructured parameters stay unknown.
+Matching the supplied examples leaves other inputs, runtime dispatch, state
+changes and side effects unverified.
 
 The tool does not infer every entry point.
 Other conventions, runtime registration and other languages may be absent from

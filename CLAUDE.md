@@ -7,19 +7,17 @@ show what we know, cite the source, and say which questions remain unanswered.
 ## Current slice
 
 - `src/snapshot.mjs` reads a Git commit without executing the target.
-- `src/commands.mjs` detects static JavaScript and TypeScript command registries
-  and records direct literal returns or a reason the result is unknown.
+- `src/commands.mjs` detects static JavaScript and TypeScript command registries.
+  It records literals, positional parameters and direct `String(parameter)`
+  conversions, or explains why a return is unknown.
 - `src/plan.mjs` produces review questions, deduplicates source lines, and compares
   results with an optional independent inventory. `src/cli.mjs` exposes the command line.
 
 A planned question is still unreviewed. A handler match establishes only which
-implementation was found. Compare optional `returns` expectations separately,
-after discovery. Keep unknowns distinct from mismatches. Do not count source
-bytes as model tokens.
+implementation was found. Compare `returns` or input `cases` after discovery.
+Count registrations separately from cases and keep unknowns distinct from
+mismatches. Do not count source bytes as model tokens.
 
-## Next
-
-The shared formatter in the example still has an input-dependent return.
 When extending outcome checks, start with a failing example and hold the
 independent expectation fixed across revisions, as in `tests/snapshot.test.mjs`.
 

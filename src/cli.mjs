@@ -17,8 +17,9 @@ async function main() {
     console.log(`Usage: node src/cli.mjs [repository] [--ref revision] [--entry path] [--expect file] [--evidence]
 Read a committed JS/TS snapshot. Print JSON review questions and coverage gaps.
 --entry     Limit registration discovery to this repository-relative path
---expect    Compare with a JSON list of {entry, name, handler, returns?} after discovery
-            Use returns for a string, boolean, null, safe integer or finite fraction.
+--expect    Compare a JSON list of {entry, name, handler} after discovery.
+            Add returns for a constant or cases for inputs, e.g. [{"args":[42],"returns":"42"}].
+            Use strings, booleans, null, safe integers or finite fractions.
             Mismatched or unknown requested returns exit 1.
 --evidence  Include the cited registration and handler lines once each`);
     return;

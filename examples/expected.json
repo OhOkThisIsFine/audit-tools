@@ -1,5 +1,11 @@
 [
-  { "entry": "examples/commands.ts", "name": "show", "handler": "examples/format.ts" },
-  { "entry": "examples/commands.ts", "name": "preview", "handler": "examples/format.ts" },
+  {
+    "entry": "examples/commands.ts", "name": "show", "handler": "examples/format.ts",
+    "cases": [{ "args": [0], "returns": "0" }, { "args": [42], "returns": "42" }]
+  },
+  {
+    "entry": "examples/commands.ts", "name": "preview", "handler": "examples/format.ts",
+    "cases": [{ "args": [-2.5], "returns": "-2.5" }]
+  },
   { "entry": "examples/commands.ts", "name": "status", "handler": "examples/commands.ts", "returns": "ready" }
 ]

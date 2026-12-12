@@ -72,6 +72,56 @@ test('an indirect, conditional or deferred result leaves a reason instead of a v
   }
 });
 
+test('parameter evidence records the position and conversion before any inventory is read', () => {
+  const path = 'cli.ts';
+  const files = new Map([[path, `const commands = {
+    echo: (unused, value) => (value as string),
+    show(value) {
+      return String(
+        value
+      );
+    },
+    preview: x => String(x),
+  };`]]);
+  const { commands, gaps } = discoverCommands(files);
+  assert.deepEqual(gaps, []);
+  assert.deepEqual(commands.map(c => c.returnEvidence), [
+    { argumentIndex: 1, source: { path, start: 2, end: 2 } },
+    { argumentIndex: 0, conversion: 'String', source: { path, start: 4, end: 6 } },
+    { argumentIndex: 0, conversion: 'String', source: { path, start: 8, end: 8 } },
+  ]);
+});
+
+test('a shadowed or reassigned String cannot supply a standard conversion', () => {
+  for (const binding of [
+    'const String = custom;', 'function String(value) { return false; }',
+    "import { convert as String } from 'custom';", 'const { String } = custom;',
+    'String = custom;', "globalThis['String'] = custom;",
+    "Reflect.set(globalThis, 'String', custom);",
+    "Object.defineProperty(globalThis, 'String', { value: custom });",
+    "Object.assign(globalThis, { 'String': custom });",
+  ]) {
+    const files = new Map([['cli.js', 'const commands = { show: x => String(x) };\n' + binding]]);
+    const { commands, gaps } = discoverCommands(files);
+    assert.deepEqual(gaps, []);
+    assert.match(commands[0].returnEvidence.reason, /String/, binding);
+  }
+});
+
+test('only a single direct argument with a known position can supply a conversion', () => {
+  // Keep shadows isolated so they cannot mask another unsupported expression.
+  for (const handler of [
+    '(...x) => String(x)', '(x, x) => x', 'function (this: object, x: number) { return String(x); }',
+    '(String, x) => String(x)', 'x => String(y)', 'x => custom(x)', 'x => String(x + 1)',
+    'x => String(x, 1)', 'x => String?.(x)',
+  ]) {
+    const files = new Map([['cli.ts', 'const commands = { show: ' + handler + ' };']]);
+    const { commands, gaps } = discoverCommands(files);
+    assert.deepEqual(gaps, []);
+    assert.ok(commands[0].returnEvidence.reason, handler);
+  }
+});
+
 test('static object keys, shorthand, methods and inline arrows resolve without evaluating code', () => {
   const files = new Map([['main.js', `function start() {}
 const commandTable = {
