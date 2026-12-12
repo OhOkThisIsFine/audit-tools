@@ -8,12 +8,12 @@
 
 ## Open tracks
 
-**Evaluate shared operation reviews.** Use [offline replay](../../tests/README.md#offline-review-replay)
-to select matched cases. Compare separate and paired behavior/test reviews on
-the same frozen revisions with independent verdicts, retries and challenge policy.
-Record actual host usage and confirmed misses at planning, investigation and
-verification. Preserve existing path receipts. Keep the separate route until
-paired review reduces measured spend without losing detections or obligations.
+**Evaluate shared operation reviews.** Expand the [host experiment](../../tests/README.md#host-review-experiment)
+to held-out cross-file defects, clean controls and repeated trials. Record
+actual host usage, independent adjudication and misses. Evaluate planner
+omissions separately because these fixtures assign the operation up front.
+Preserve independent challenges and path receipts. Keep separate dispatch
+until pairing reduces measured spend without losing detections or obligations.
 
 ---
 

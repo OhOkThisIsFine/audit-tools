@@ -5,9 +5,9 @@
 
 ## Current state
 
-[Offline replay](../tests/README.md#offline-review-replay) compares pending operation
-questions and summarizes purpose archives. Next, measure actual host usage and
-defect detection on paired cases before changing dispatch (see [forward tracks](backlog/forward-tracks.md)).
+The [host experiment](../tests/README.md#host-review-experiment) generates
+separate and paired review packets and validates host answers offline. Next,
+expand the hidden case set before changing dispatch (see [forward tracks](backlog/forward-tracks.md)).
 
 The follow-up to the twelve-part simplification adds retryable Git and remediation recovery,
 corrects graph extraction on deep chains and paths containing spaces, and retires the access-memory
