@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { z } from "zod";
 import { compareCodeUnits, contentSha256, readJsonFile } from "audit-tools/shared";
 import { runExperiment } from "./review-experiment.mjs";
+import { uniqueIndex } from "./review-replay.mjs";
 
 const id = z.string().trim().min(1);
 const keySchema = z.strictObject({
@@ -16,17 +17,11 @@ const keySchema = z.strictObject({
   })),
 });
 
-function unique(rows, field) {
-  const index = new Map(rows.map(row => [row[field], row]));
-  if (index.size !== rows.length) throw new Error("Duplicate " + field);
-  return index;
-}
-
 function validateKey(input, caseId, claims) {
   const key = keySchema.parse(input);
   if (key.case_id !== caseId) throw new Error("Answer key belongs to another case");
-  const targets = unique(key.targets, "id");
-  const judgments = unique(key.judgments, "claim_id");
+  const targets = uniqueIndex(key.targets, "id");
+  const judgments = uniqueIndex(key.judgments, "claim_id");
   if (judgments.size !== claims.size) throw new Error("Judge every distinct claim exactly once");
   for (const [claimId, { target_ids, verdict }] of judgments) {
     const claim = claims.get(claimId);
@@ -49,8 +44,8 @@ export async function scoreExperiment(fixture, attempts, key) {
   function indexArm(arm) {
     const claimIds = [];
     const inconclusive = [];
-    for (const { lens, question_id, revision_id, parts } of arm.accepted) {
-      if (parts.some(p => p.outcome === "inconclusive")) inconclusive.push(question_id);
+    for (const { lens, question_id, revision_id, outcome, parts } of arm.accepted) {
+      if (outcome === "inconclusive") inconclusive.push(question_id);
       for (const part of parts) {
         if (part.outcome !== "findings") continue;
         const claim_id = contentSha256({ case_id, lens, question_id, revision_id, part });
@@ -63,10 +58,11 @@ export async function scoreExperiment(fixture, attempts, key) {
   const separate = indexArm(baseline);
   const paired = indexArm(shared);
   if (key === undefined) {
-    return { case_id, claims: [...claims.keys()].sort(compareCodeUnits).map(k => claims.get(k)) };
+    return { case_id, claims: [...claims.values()].sort((a, b) => compareCodeUnits(a.claim_id, b.claim_id)) };
   }
 
   const { targets, judgments } = validateKey(key, case_id, claims);
+  const targetIds = [...targets.keys()].sort(compareCodeUnits);
   function score({ claimIds, inconclusive, usage }) {
     const matched = new Set();
     const other = { additional: [], false_positive: [], disputed: [] };
@@ -79,8 +75,8 @@ export async function scoreExperiment(fixture, attempts, key) {
       }
     }
     return {
-      matched: [...matched].sort(compareCodeUnits),
-      missed: [...targets.keys()].filter(k => !matched.has(k)).sort(compareCodeUnits),
+      matched: targetIds.filter(k => matched.has(k)),
+      missed: targetIds.filter(k => !matched.has(k)),
       ...other, inconclusive, usage,
     };
   }

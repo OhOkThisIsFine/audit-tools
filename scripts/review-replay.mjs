@@ -5,7 +5,7 @@ import { z } from "zod";
 import { compareCodeUnits, contentSha256, readJsonFile, ReviewPlanSchema, stableStringify } from "audit-tools/shared";
 import { RepoManifestSchema } from "../dist/audit/types.js";
 
-function uniqueIndex(rows, field) {
+export function uniqueIndex(rows, field) {
   const index = new Map();
   for (const row of rows) {
     const key = row[field];
