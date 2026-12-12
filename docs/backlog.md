@@ -24,7 +24,7 @@
 > Titles are each entry's own bold lead-in, verbatim, so this index restates nothing and cannot
 > drift. **Line numbers move under every edit** — regenerate rather than hand-patching them:
 > `node scripts/shared/generate-backlog-index.mjs` (`--check` gates it in `verify:checks`
-> and at commit). 99 entr(y/ies) indexed.
+> and at commit). 100 entr(y/ies) indexed.
 
 ### [`open-bugs.md`](backlog/open-bugs.md)
 
@@ -42,11 +42,12 @@
 
 ### [`forward-tracks.md — Open tracks`](backlog/forward-tracks.md)
 
-- `forward-tracks.md:11` — Track 2.5 — keep production-orphan detection beside knip.
+- `forward-tracks.md:11` — Evaluate shared operation reviews.
+- `forward-tracks.md:20` — Track 2.5 — keep production-orphan detection beside knip.
 
 ### [`forward-tracks.md — Forward tracks`](backlog/forward-tracks.md)
 
-- `forward-tracks.md:24` — Deterministic analyzers: own-vs-acquire engine.
+- `forward-tracks.md:33` — Deterministic analyzers: own-vs-acquire engine.
 
 ### [`deferred.md`](backlog/deferred.md)
 

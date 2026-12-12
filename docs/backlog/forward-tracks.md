@@ -8,6 +8,15 @@
 
 ## Open tracks
 
+**Evaluate shared operation reviews.** Use [offline replay](../../tests/README.md#offline-review-replay)
+to select matched cases. Compare separate and paired behavior/test reviews on
+the same frozen revisions with independent verdicts, retries and challenge policy.
+Record actual host usage and confirmed misses at planning, investigation and
+verification. Preserve existing path receipts. Keep the separate route until
+paired review reduces measured spend without losing detections or obligations.
+
+---
+
 **Track 2.5 — keep production-orphan detection beside knip.** The dated
 [`slimdown-review-2026-07-28.md`](../reviews/slimdown-review-2026-07-28.md) is a historical lead set,
 not a current deletion list; the provider and dispatch subgraphs it identified have since been retired.

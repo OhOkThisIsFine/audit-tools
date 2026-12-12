@@ -250,6 +250,10 @@ async function verifyMapRetry(t) {
   }
   assert.equal(closed.status,"complete");
   const {findings,report}=closed.artifact_paths;
+  const {stdout}=await promisify(execFile)(process.execPath,
+    ["scripts/review-replay.mjs","--purpose",closed.artifact_paths.purpose_archive]);
+  const archiveSummary=JSON.parse(stdout);
+  assert.ok(archiveSummary.covered_bytes>0 && archiveSummary.total_traces>0);
   const machine=await readFile(findings,"utf8");
   const markdown=await readFile(report,"utf8");
   const finding=JSON.parse(machine).findings.find(row=>row.summary==="A retained source finding.");
