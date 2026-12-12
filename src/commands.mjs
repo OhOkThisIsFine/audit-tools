@@ -17,14 +17,72 @@ function span(node) {
   return { path: source.fileName, start: line(node.getStart()), end: line(node.end - 1) };
 }
 
+// JSON parsing can round distinct integers to the same Number.
+export function isComparableReturn(value) {
+  return value === null || typeof value === 'string' || typeof value === 'boolean' ||
+    (Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value)));
+}
+
+// Only read syntax. Even a single return inside a branch or nested function
+// doesn't establish what the registered handler returns.
+function directReturn(fn) {
+  if (fn.asteriskToken || fn.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword)) {
+    return { reason: 'Async or generator handler' };
+  }
+  if (fn.parameters.some(p => p.initializer || !ts.isIdentifier(p.name))) {
+    return { reason: 'Default or destructured parameter' };
+  }
+  let expression = fn.body;
+  if (ts.isBlock(expression)) {
+    const { statements } = expression;
+    if (statements.length !== 1 || !ts.isReturnStatement(statements[0]) || !statements[0].expression) {
+      return { reason: 'Expected a single return statement with a value' };
+    }
+    expression = statements[0].expression;
+  }
+  const node = unwrap(expression);
+  let value;
+  if (ts.isStringLiteralLike(node)) value = node.text;
+  else if (node.kind === ts.SyntaxKind.TrueKeyword) value = true;
+  else if (node.kind === ts.SyntaxKind.FalseKeyword) value = false;
+  else if (node.kind === ts.SyntaxKind.NullKeyword) value = null;
+  else if (ts.isNumericLiteral(node)) value = Number(node.text);
+  else if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.MinusToken) {
+    const operand = unwrap(node.operand);
+    if (ts.isNumericLiteral(operand)) value = -Number(operand.text);
+  }
+  if (!isComparableReturn(value)) {
+    return { reason: 'Return expression is not a supported literal' };
+  }
+  return { value, source: span(node) };
+}
+
+function describeHandler(declaration, fn = declaration) {
+  return { handler: span(declaration), returnEvidence: directReturn(fn) };
+}
+
 // A write makes the initializer unreliable. Prefer a gap to choosing which
 // branch ran. This conservative check can also flag a shadowed name.
 function invalidateWrites(source, locals) {
+  function invalidate(node) {
+    const target = unwrap(node);
+    if (ts.isIdentifier(target) && locals.has(target.text)) locals.set(target.text, null);
+    else if (ts.isArrayLiteralExpression(target)) target.elements.forEach(invalidate);
+    else if (ts.isObjectLiteralExpression(target)) target.properties.forEach(invalidate);
+    else if (ts.isPropertyAssignment(target)) invalidate(target.initializer);
+    else if (ts.isShorthandPropertyAssignment(target)) invalidate(target.name);
+    else if (ts.isSpreadElement(target) || ts.isSpreadAssignment(target) ||
+      ts.isNonNullExpression(target)) invalidate(target.expression);
+  }
   function visit(node) {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
       node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
-      const target = unwrap(node.left);
-      if (ts.isIdentifier(target) && locals.has(target.text)) locals.set(target.text, null);
+      invalidate(node.left);
+    } else if (ts.isForOfStatement(node) || ts.isForInStatement(node)) {
+      invalidate(node.initializer);
+    } else if ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+      (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)) {
+      invalidate(node.operand);
     }
     ts.forEachChild(node, visit);
   }
@@ -76,12 +134,12 @@ export function discoverCommands(files, entry) {
       if (modifiers?.some(m => m.kind === ts.SyntaxKind.DeclareKeyword)) continue;
       const exported = modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)
         && !modifiers.some(m => m.kind === ts.SyntaxKind.DefaultKeyword);
-      function define(name, node) {
-        info.locals.set(name, info.locals.has(name) ? null : span(node));
+      function define(name, handler) {
+        info.locals.set(name, info.locals.has(name) ? null : handler);
         if (exported) info.exports.set(name, name);
       }
       if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
-        define(statement.name.text, statement);
+        define(statement.name.text, describeHandler(statement));
       } else if (ts.isVariableStatement(statement)) {
         for (const declaration of statement.declarationList.declarations) {
           if (!ts.isIdentifier(declaration.name)) continue;
@@ -89,7 +147,7 @@ export function discoverCommands(files, entry) {
           const value = unwrap(declaration.initializer);
           if (inScope(path) && registryName.test(name)) info.tables.push(declaration);
           if (value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value))) {
-            define(name, declaration);
+            define(name, describeHandler(declaration, value));
           }
         }
       } else if (ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly &&
@@ -125,7 +183,7 @@ export function discoverCommands(files, entry) {
   function resolve(info, path, value) {
     if (!value) return null;
     if (ts.isArrowFunction(value) || ts.isFunctionExpression(value) || ts.isMethodDeclaration(value)) {
-      return span(value);
+      return describeHandler(value);
     }
     if (!ts.isIdentifier(value)) return null;
     const binding = info.imports.get(value.text);
@@ -173,21 +231,23 @@ export function discoverCommands(files, entry) {
           continue;
         }
         const target = resolve(info, path, unwrap(handler));
-        registrations.push({ name, declaration: span(row), handler: target ?? null });
+        registrations.push({ name, declaration: span(row), target });
         counts.set(name, (counts.get(name) ?? 0) + 1);
       }
     }
-    // Future imports need only the exported spans, never this syntax tree.
+    // Future imports need only the exported facts, never this syntax tree.
     info.tables.length = 0;
-    for (const command of registrations) {
-      const { name, declaration: { start: line } } = command;
+    for (const { name, declaration, target } of registrations) {
+      const line = declaration.start;
       if (counts.get(name) > 1) {
-        command.handler = null;
         gaps.push({ path, line, reason: `Duplicate command "${name}"` });
-      } else if (!command.handler) {
+      } else if (!target) {
         gaps.push({ path, line, reason: `Unresolved handler for "${name}"` });
+      } else {
+        commands.push({ name, declaration, ...target });
+        continue;
       }
-      commands.push(command);
+      commands.push({ name, declaration, handler: null });
     }
   }
   return { commands, gaps };

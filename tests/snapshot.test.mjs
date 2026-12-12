@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { readSnapshot } from '../src/snapshot.mjs'
 
 function repository(t) {
@@ -18,6 +19,51 @@ function repository(t) {
   git(['init', '--quiet'])
   return { root, git }
 }
+
+test('the same command and handler fail then satisfy one independent return expectation', t => {
+  const { root, git } = repository(t)
+  const entry = 'cli.ts'
+  const handler = 'worker.ts'
+  const name = 'status'
+  const key = join(root, 'expected.json')
+  writeFileSync(key, JSON.stringify([{ entry, name, handler, returns: 'ready' }]))
+  writeFileSync(join(root, entry), "import { status } from './worker.js';\nexport const commands = { status };")
+  function revision(expression) {
+    writeFileSync(join(root, handler), `export function status() {\n  return ${expression};\n}`)
+    git(['add', entry, handler])
+    git(['commit', '-qm', expression])
+    return git(['rev-parse', 'HEAD'])
+  }
+  const broken = revision("'busy'")
+  const fixed = revision("'ready'")
+  const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url))
+  function audit(commit, exit) {
+    const run = spawnSync(process.execPath, [
+      cli, root, '--ref', commit, '--entry', entry, '--expect', key, '--evidence'
+    ], { encoding: 'utf8', windowsHide: true })
+    assert.equal(run.status, exit, run.stderr || run.stdout)
+    const report = JSON.parse(run.stdout)
+    assert.equal(report.commit, commit)
+    assert.deepEqual(report.gaps, [])
+    assert.equal(report.comparison.matched, 1)
+    assert.deepEqual(report.operations[0].handler, { path: handler, start: 1, end: 3 })
+    return report
+  }
+  for (const { report, actual, verdict } of [
+    { report: audit(broken, 1), actual: 'busy', verdict: 'mismatched' },
+    { report: audit(fixed, 0), actual: 'ready', verdict: 'matched' }
+  ]) {
+    assert.deepEqual(report.comparison.outcomes[verdict], [{
+      entry, name, expected: 'ready', actual, source: { path: handler, start: 2, end: 2 }
+    }])
+    assert.equal(report.evidence.find(block => block.path === handler).text,
+      `export function status() {\n  return '${actual}';\n}`)
+  }
+  const { outcomes } = audit(revision("String('ready')"), 1).comparison
+  assert.equal(outcomes.unknown.length, 1)
+  assert.deepEqual(outcomes.matched, [])
+  assert.deepEqual(outcomes.mismatched, [])
+})
 
 test('resolves the revision once and reads only the committed source tree', async t => {
   const { root, git } = repository(t)

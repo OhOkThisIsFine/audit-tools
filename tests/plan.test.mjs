@@ -46,6 +46,64 @@ test('an inline implementation has one source span and one assigned question', (
   assert.equal(plan.operations.length, 1);
 });
 
+test('shared source can meet one expectation and contradict another without changing the plan', () => {
+  const plan = planReview(snapshot);
+  const row = { entry: 'cli.ts', handler: 'worker.ts' };
+  const source = { path: 'worker.ts', start: 1, end: 1 };
+  const comparison = compareInventory(plan, [
+    { ...row, name: 'show', returns: 'résumé' },
+    { ...row, name: 'preview', returns: 'summary' },
+  ]);
+  assert.equal(comparison.matched, 2);
+  assert.deepEqual(comparison.outcomes, {
+    matched: [{ entry: 'cli.ts', name: 'show', expected: 'résumé', actual: 'résumé', source }],
+    mismatched: [{ entry: 'cli.ts', name: 'preview', expected: 'summary', actual: 'résumé', source }],
+    unknown: [],
+  });
+  assert.deepEqual(plan, planReview(snapshot));
+});
+
+test('a requested outcome needs the right handler and a supported return', () => {
+  const files = new Map([['cli.js', 'const commands = { wrong: () => true, dynamic: () => compute(), legacy: () => true };']]);
+  const plan = planReview({ ...snapshot, files });
+  const row = { entry: 'cli.js', handler: 'cli.js', returns: true };
+  const result = compareInventory(plan, [
+    { ...row, name: 'missing' }, { ...row, name: 'wrong', handler: 'other.js' },
+    { ...row, name: 'dynamic' }, { entry: 'cli.js', name: 'legacy', handler: 'cli.js' },
+  ]);
+  assert.equal(result.matched, 2);
+  assert.equal(result.missing.length, 1);
+  assert.equal(result.mismatched.length, 1);
+  assert.deepEqual(result.outcomes.matched, []);
+  assert.deepEqual(result.outcomes.mismatched, []);
+  assert.deepEqual(result.outcomes.unknown.map(row => row.name), ['missing', 'wrong', 'dynamic']);
+  assert.ok(result.outcomes.unknown.every(row => row.expected === true && row.reason));
+});
+
+test('returns distinguishes omitted values, null and falsy primitives without coercion', () => {
+  const files = new Map([['cli.js', "const commands = { a: () => false, b: () => 0, c: () => '', d: () => null };"]]);
+  const plan = planReview({ ...snapshot, files });
+  const row = { entry: 'cli.js', handler: 'cli.js', name: 'a' };
+  const { outcomes } = compareInventory(plan, [
+    { ...row, returns: 0 }, { ...row, name: 'b', returns: '0' },
+    { ...row, name: 'c', returns: '' }, { ...row, name: 'd', returns: null },
+  ]);
+  assert.deepEqual(outcomes.matched.map(check => check.actual), ['', null]);
+  assert.deepEqual(outcomes.mismatched.map(check => check.actual), [false, 0]);
+  for (const returns of [{}, [], undefined, Infinity]) {
+    assert.throws(() => compareInventory(plan, [{ ...row, returns }]), /returns/);
+  }
+});
+
+test('rounding two different integers to one JavaScript number cannot earn a match', () => {
+  const files = new Map([['cli.js', 'const commands = { count: () => 9007199254740992 };']]);
+  const plan = planReview({ ...snapshot, files });
+  const row = { entry: 'cli.js', handler: 'cli.js', name: 'count' };
+  const returns = JSON.parse('9007199254740993');
+  assert.throws(() => compareInventory(plan, [{ ...row, returns }]), /safe integer/);
+  assert.equal(compareInventory(plan, [{ ...row, returns: 1 }]).outcomes.unknown.length, 1);
+});
+
 test('evidence follows the same Unicode line boundaries as the parser', () => {
   const files = new Map([['cli.js', '// header\u2028function run() {}\u2029const commands = { run };']]);
   const plan = planReview({ ...snapshot, files }, { evidence: true });

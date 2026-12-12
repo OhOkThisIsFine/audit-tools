@@ -1,4 +1,4 @@
-import { discoverCommands } from './commands.mjs';
+import { discoverCommands, isComparableReturn } from './commands.mjs';
 
 // The same handler can implement several operations. Include each source line
 // once per packet, even when a handler is written inside its registration.
@@ -38,11 +38,11 @@ export function planReview(snapshot, { entry = undefined, evidence = false } = {
   const gaps = [...snapshot.gaps, ...result.gaps];
   const operations = [];
   const spans = [];
-  for (const { name, declaration, handler } of result.commands) {
+  for (const { name, declaration, handler, returnEvidence } of result.commands) {
     if (!handler) continue;
     spans.push(declaration, handler);
     operations.push({
-      name, declaration, handler,
+      name, declaration, handler, returnEvidence,
       question: `When ${JSON.stringify(name)} runs through ${declaration.path}, what outcome and state changes does its contract require? Check the implementation and tests, and identify any missing evidence.`,
     });
   }
@@ -61,17 +61,38 @@ export function planReview(snapshot, { entry = undefined, evidence = false } = {
 
 const identity = (entry, name) => JSON.stringify([entry, name]);
 
+function compareReturn(outcomes, row, operation) {
+  const { entry, name, returns: expected } = row;
+  if (!isComparableReturn(expected)) {
+    throw new Error('Invalid returns for ' + identity(entry, name) +
+      '. Use a string, boolean, null, safe integer or finite fraction.');
+  }
+  const check = { entry, name, expected };
+  if (!operation || operation.handler.path !== row.handler) {
+    outcomes.unknown.push({ ...check, reason: operation ? 'Wrong handler path' : 'Missing operation' });
+    return;
+  }
+  const evidence = operation.returnEvidence;
+  if (evidence.reason) {
+    outcomes.unknown.push({ ...check, reason: evidence.reason });
+    return;
+  }
+  const { value: actual, source } = evidence;
+  const verdict = actual === expected ? 'matched' : 'mismatched';
+  outcomes[verdict].push({ ...check, actual, source });
+}
+
 /** An explicitly scoped key can cover one dispatcher or several. */
 export function compareInventory(plan, expected) {
   if (!Array.isArray(expected) || !expected.length) throw new Error('Expected a nonempty array of commands');
   const actual = new Map();
-  for (const { name, declaration, handler } of plan.operations) {
-    const entry = declaration.path;
-    actual.set(identity(entry, name), { entry, name, handler: handler.path });
+  for (const op of plan.operations) {
+    actual.set(identity(op.declaration.path, op.name), op);
   }
   const seen = new Set();
   const missing = [];
   const mismatched = [];
+  const outcomes = { matched: [], mismatched: [], unknown: [] };
   for (const row of expected) {
     if (!row || ![row.entry, row.name, row.handler].every(value => typeof value === 'string' && value.trim())) {
       throw new Error('Every reference command needs an entry, name and handler path');
@@ -82,9 +103,13 @@ export function compareInventory(plan, expected) {
     seen.add(key);
     const op = actual.get(key);
     if (!op) missing.push({ entry, name, handler });
-    else if (op.handler !== handler) mismatched.push({ entry, name, handler, actual: op.handler });
+    else if (op.handler.path !== handler) mismatched.push({ entry, name, handler, actual: op.handler.path });
+    if (Object.hasOwn(row, 'returns')) compareReturn(outcomes, row, op);
     actual.delete(key);
   }
+  const additional = [...actual.values()].map(op => ({
+    entry: op.declaration.path, name: op.name, handler: op.handler.path,
+  }));
   return { expected: seen.size, matched: seen.size - missing.length - mismatched.length,
-    missing, mismatched, additional: [...actual.values()] };
+    missing, mismatched, additional, outcomes };
 }

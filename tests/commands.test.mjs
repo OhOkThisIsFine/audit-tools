@@ -30,13 +30,46 @@ export { run as action };`],
   ]);
   assert.deepEqual(discoverCommands(files), {
     commands: [
-      { name: 'any-name', declaration: { path, start: 7, end: 7 }, handler: { path, start: 2, end: 4 } },
+      { name: 'any-name', declaration: { path, start: 7, end: 7 }, handler: { path, start: 2, end: 4 },
+        returnEvidence: { value: 42, source: { path, start: 3, end: 3 } } },
       { name: 'elsewhere', declaration: { path, start: 8, end: 9 },
-        handler: { path: 'src/handlers.ts', start: 1, end: 3 } },
-      { name: 'more', declaration: { path, start: 10, end: 10 }, handler: { path, start: 5, end: 5 } },
+        handler: { path: 'src/handlers.ts', start: 1, end: 3 },
+        returnEvidence: { value: 'done', source: { path: 'src/handlers.ts', start: 2, end: 2 } } },
+      { name: 'more', declaration: { path, start: 10, end: 10 }, handler: { path, start: 5, end: 5 },
+        returnEvidence: { value: true, source: { path, start: 5, end: 5 } } },
     ],
     gaps: [],
   });
+});
+
+test('direct returns use the registered function even when several share a line', () => {
+  const files = new Map([['cli.ts', `const commands = {
+    a() { return false; }, b: () => (0 as const), c: function () { return null; },
+    d: () => '', e: () => (-1_200 satisfies number), f: () => \`ok\`,
+  };`]]);
+  const { commands, gaps } = discoverCommands(files);
+  assert.deepEqual(gaps, []);
+  assert.deepEqual(commands.map(c => c.returnEvidence.value), [false, 0, null, '', -1200, 'ok']);
+});
+
+test('an indirect, conditional or deferred result leaves a reason instead of a value', () => {
+  const files = new Map([['cli.js', `const commands = {
+    async later() { return true; }, *stream() { return true; },
+    branch(flag) { if (flag) return true; return false; },
+    nested() { function inner() { return true; } },
+    newline() { return
+      true; },
+    factory: () => make(true), conditional: x => x ? true : false,
+    fallback: (x = make()) => true, destructure: ({ x }) => true,
+    overflow: () => 1e999, bigint: () => 1n,
+  };`]]);
+  const { commands, gaps } = discoverCommands(files);
+  assert.deepEqual(gaps, []);
+  assert.equal(commands.length, 11);
+  for (const { name, returnEvidence } of commands) {
+    assert.ok(returnEvidence.reason, name);
+    assert.equal('value' in returnEvidence, false, name);
+  }
 });
 
 test('static object keys, shorthand, methods and inline arrows resolve without evaluating code', () => {
@@ -61,6 +94,7 @@ test('ambiguous names lose handler credit across tables in one dispatcher', () =
     ['one.js', "const verbs = [['same', () => 1]];\nconst routes = { same: () => 2 };"],
   ]));
   assert.deepEqual(commands.map(c => [c.name, c.handler]), [['same', null], ['same', null]]);
+  assert.ok(commands.every(c => !c.returnEvidence));
   assert.deepEqual(gaps.map(g => g.line), [1, 2]);
   for (const gap of gaps) assert.match(gap.reason, /duplicate.*same/i);
 });
@@ -141,4 +175,16 @@ test('reassigned local and exported functions cannot supply stale handler eviden
     ['go', undefined], ['other', undefined], ['ok', 'cli.js'],
   ]);
   assert.deepEqual(gaps.map(g => g.reason), ['Unresolved handler for "go"', 'Unresolved handler for "other"']);
+});
+
+test('writes through destructuring and loop targets invalidate only the assigned bindings', () => {
+  const files = new Map([['cli.js', `let status = () => true, other = () => 1, loop = () => 2;
+const keep = () => 3;
+({ status } = { status: () => false });
+[{ keep: other }] = replacements;
+for (loop of handlers) {}
+const commands = { status, other, loop, keep };`]]);
+  const { commands, gaps } = discoverCommands(files);
+  assert.deepEqual(commands.map(c => c.returnEvidence?.value), [undefined, undefined, undefined, 3]);
+  assert.equal(gaps.length, 3);
 });

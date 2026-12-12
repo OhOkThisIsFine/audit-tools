@@ -17,7 +17,9 @@ async function main() {
     console.log(`Usage: node src/cli.mjs [repository] [--ref revision] [--entry path] [--expect file] [--evidence]
 Read a committed JS/TS snapshot. Print JSON review questions and coverage gaps.
 --entry     Limit registration discovery to this repository-relative path
---expect    Compare with a JSON list of {entry, name, handler} after discovery
+--expect    Compare with a JSON list of {entry, name, handler, returns?} after discovery
+            Use returns for a string, boolean, null, safe integer or finite fraction.
+            Mismatched or unknown requested returns exit 1.
 --evidence  Include the cited registration and handler lines once each`);
     return;
   }
@@ -28,7 +30,8 @@ Read a committed JS/TS snapshot. Print JSON review questions and coverage gaps.
   const comparison = values.expect === undefined ? undefined :
     compareInventory(plan, JSON.parse(await readFile(values.expect, 'utf8')));
   console.log(JSON.stringify({ ...plan, comparison }, null, 2));
-  if (plan.gaps.length || (comparison && (comparison.missing.length || comparison.mismatched.length))) {
+  if (plan.gaps.length || (comparison && (comparison.missing.length || comparison.mismatched.length ||
+    comparison.outcomes.mismatched.length || comparison.outcomes.unknown.length))) {
     process.exitCode = 1;
   }
 }

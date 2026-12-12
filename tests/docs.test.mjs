@@ -5,12 +5,15 @@ import { planReview, compareInventory } from '../src/plan.mjs';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 
-test('the documented example binds every expected command and shares its implementation', () => {
+test('the example checks one return and cites the other two commands’ shared handler once', () => {
   const files = new Map(['examples/commands.ts', 'examples/format.ts'].map(path => [path, read(path)]));
   const plan = planReview({ files, tracked: files.size, excluded: 0, commit: 'example', gaps: [] }, { evidence: true });
   assert.deepEqual(plan.gaps, []);
   const result = compareInventory(plan, JSON.parse(read('examples/expected.json')));
-  assert.equal(result.matched, 2);
+  assert.equal(result.matched, 3);
+  assert.deepEqual(result.outcomes.matched.map(check => [check.name, check.actual]), [['status', 'ready']]);
+  assert.deepEqual(result.outcomes.mismatched, []);
+  assert.deepEqual(result.outcomes.unknown, []);
   assert.equal(result.additional.length, 0);
   assert.equal(plan.evidence.filter(row => row.path === 'examples/format.ts').length, 1);
 });
