@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { z } from "zod";
 import { compareCodeUnits, contentSha256, readJsonFile, ReviewPlanSchema, stableStringify } from "audit-tools/shared";
 import { RepoManifestSchema } from "../dist/audit/types.js";
+import { repeatedOwnerBytes } from "../dist/audit/orchestrator/purposeCoverage.js";
 
 export function uniqueIndex(rows, field) {
   const index = new Map();
@@ -127,6 +128,10 @@ export function replayReviewPlan(input, repo) {
 const bytes = z.number().int().nonnegative();
 const archiveSchema = z.object({
   snapshot: z.string().min(1),
+  inspection: z.object({ owner_bytes: z.record(z.string(), bytes) }).optional(),
+  synthesis: z.object({ receipts: z.array(z.object({
+    answer: z.object({ inspected: z.array(z.unknown()) }),
+  })) }).optional(),
   final_inspection: z.object({
     total_bytes: bytes, covered_bytes: bytes, owner_bytes: z.record(z.string(), bytes),
   }),
@@ -141,17 +146,29 @@ const archiveSchema = z.object({
 // This is declared inspection across owners, including independent reviews.
 // Repeated reads by a single owner are invisible here.
 export function summarizePurposeArchive(input) {
-  const { snapshot, final_inspection: inspection, purpose_trace_coverage: traces } = archiveSchema.parse(input);
+  const { snapshot, inspection: initial, final_inspection: inspection, synthesis, purpose_trace_coverage: traces } = archiveSchema.parse(input);
   uniqueIndex(traces, "id");
-  const owners = Object.values(inspection.owner_bytes);
-  const claimed = owners.reduce((sum, size) => sum + size, 0);
+  const repeated = repeatedOwnerBytes(inspection);
+  // Earlier writers replayed challengers as numbered support owners alongside
+  // genuine follow-ups. Without a trustworthy mapping, do not guess a total.
+  const owners = Object.keys(inspection.owner_bytes);
+  const warnings = [];
+  if (owners.some(owner => owner.startsWith("challenge:")) && owners.some(owner => /^support:\d+$/.test(owner))) {
+    warnings.push("Legacy support owners may duplicate challenger inspections.");
+  }
+  // The old combined label was also a legal lens ID. New checks have a separate namespace.
+  if (inspection.owner_bytes["synthesis-checks"] && !owners.some(owner => owner.startsWith("synthesis:"))) {
+    const checks = synthesis?.receipts.filter(({ answer }) => answer.inspected.length).length;
+    if (checks === undefined || checks > 1 || (checks && (!initial || initial.owner_bytes["synthesis-checks"]))) {
+      warnings.push("Legacy synthesis counts may combine independent inspections.");
+    }
+  }
   const covered = inspection.covered_bytes;
-  if (!Number.isSafeInteger(claimed) || claimed < covered || covered > inspection.total_bytes ||
-      owners.some(size => size > covered)) throw new Error("Inconsistent inspection totals");
   return {
     snapshot_id: snapshot, basis: "declared normalized UTF-8 inspection across owners",
     covered_bytes: covered, uncovered_bytes: inspection.total_bytes - covered,
-    owner_bytes: inspection.owner_bytes, repeated_owner_bytes: claimed - covered,
+    owner_bytes: inspection.owner_bytes, repeated_owner_bytes: warnings.length ? null : repeated,
+    ...(warnings.length ? { accounting_warning: warnings.join(" ") } : {}),
     total_traces: traces.length,
     unchecked: traces.filter(row => !row.checked_by.length).map(row => row.id),
     open_questions: traces.filter(row => row.unresolved.length || row.remaining_paths?.length || row.mapping_limit),

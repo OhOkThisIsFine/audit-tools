@@ -63,7 +63,7 @@ async function primary(step,key,id,{source=value, declared=[source], contents, e
         source_refs:[source],evidence_ids:[],observation_ids:["obs"],verification}] : []}}},mode);
   return {answer_id:seed.submission_id,finding_id};
 }
-async function fixture(t) {
+async function fixture(t, full) {
   const temp=await realpath(tmpdir());
   const root=await mkdtemp(join(temp,"auditor-handoff-entry-"));
   t.after(async () => {
@@ -125,7 +125,8 @@ async function fixture(t) {
             recovery:{failure:"complete",disposition:"exhausted",detail:"Fixture PATH checked"}}],unresolved:[]}); break;
       case "confirm_intent":
         await put(artifacts.intent_checkpoint,{schema_version:"intent-checkpoint/v1",confirmed_at:new Date().toISOString(),confirmed_by:"host",
-          scope_summary:"Repository-wide",intent_summary:"full-audit",purpose_audit_scope:"broad"}); break;
+          scope_summary:"Repository-wide",intent_summary:"full-audit",purpose_audit_scope:"broad",
+          ...(full ? {audit_review:{independently_review_plan_and_primaries:true}} : {})}); break;
       case "critical_flow_fallback":
         await put(artifacts.critical_flow_fallback_results,{flows:[{id:"display",name:"Display",entrypoints:["src/value.ts:1"],paths:["src/value.ts"],concerns:[]}]}); break;
       default:
@@ -134,8 +135,8 @@ async function fixture(t) {
   }
   assert.fail("The normal entry point did not reach the auditor");
 }
-async function plan(t, route) {
-  const {step,fresh,root}=await fixture(t);
+async function plan(t, route, full) {
+  const {step,fresh,root}=await fixture(t,full);
   // The CLI already froze the source and reached purpose review. Its upstream
   // artifacts are unchanged in this scenario; drive that production phase
   // directly between the real CLI retry, completion, and replay boundaries.
@@ -169,10 +170,16 @@ async function plan(t, route) {
     {id:"reliability",purpose:"What happens if applying fails?",distinct_contribution:"State after failure",nodes:["apply"],primary_regions:[app],
       inspect_regions:[],prompt:"Trace existing state after apply returns false."},
   ]},"degraded");
+  if(full){
+    const challenge=await next();
+    const key=one(challenge,"plan_challenger");
+    const {plan_digest}=await packet(challenge,key,"lens-plan.json");
+    await worker(challenge,key,{plan_digest,verdict:"accept",issues:[]});
+  }
   return {next,purposeStep,discovery:await next(),fresh,flowIds};
 }
 
-async function verifyMapRetry(t) {
+async function verifyMapRetry(t, full=false) {
   const route=purpose=>({
     nodes:[{id:"entry",kind:"start",purpose:"Receive a number",regions:[value]},
       {id:"normal",kind:"outcome",purpose:"Return the ordinary string",regions:[value]},
@@ -180,10 +187,10 @@ async function verifyMapRetry(t) {
     edges:[{from:"entry",to:"normal",when:"Ordinary value"},{from:"entry",to:"other",when:"Alternate value"}],
     paths:[["entry","normal"],["entry","other"]],
   });
-  const {next,purposeStep,fresh,discovery,flowIds}=await plan(t,route("Misidentified alternate outcome"));
+  const {next,purposeStep,fresh,discovery,flowIds}=await plan(t,route("Misidentified alternate outcome"),full);
   const leads=laneKeys(discovery,"lead");
   assert.equal(leads.length,2);
-  await primary(discovery,leads[0],"retained",{effect:"A retained source finding.",
+  const retained=await primary(discovery,leads[0],"retained",{effect:"A retained source finding.",
     traces:flowIds.map(id=>({id,status:"unresolved",evidence:[],outcome:"The mapped route omits an alternate outcome."}))});
   await primary(discovery,leads[1],"clean",{source:app});
   const behavior=one(discovery,"behavior");
@@ -191,6 +198,16 @@ async function verifyMapRetry(t) {
   assert.doesNotMatch(blind,/prior-claims\.json|lead-review\.json/);
   await primary(discovery,behavior,"independent",{source:app});
   let step=await next();
+  if(full){
+    const challenges=laneKeys(step,"lens_challenger");
+    assert.equal(challenges.length,leads.length);
+    for(const key of challenges){
+      const {lens}=await packet(step,key,"lead-review.json");
+      await worker(step,key,{narrative:"Checked the assigned source.",inspected:lens.primary_regions,
+        followups:[],disputed_claims:[]});
+    }
+    step=await next();
+  }
   const trace=task=>({id:task.id,status:"checked",outcome:"The formatter returns text.",
     evidence:task.nodes.map(node=>[node.id,value.path,1,1]),
     path_receipts:[[0,"Text returned",[[0,value.path,1,1]]]]});
@@ -244,6 +261,17 @@ async function verifyMapRetry(t) {
   await worker(review,only,{narrative:"Checked the corrected alternate outcome.",inspected:[value],
     unresolved:[],purpose_traces:[trace(task.task)]});
   let closed=await purposeStep();
+  if(full){
+    const checks=["Does the fallback return a value?","Can it return an empty string?"]
+      .map(question=>({members:[retained],question,regions:[value]}));
+    await worker(closed,one(closed,"lead_synthesis"),{...empty,checks},"degraded");
+    closed=await purposeStep();
+    const keys=laneKeys(closed,"synthesis_check");
+    assert.equal(keys.length,checks.length);
+    for(const key of keys) await worker(closed,key,{outcome:"inconclusive",inspected:[value],
+      evidence:[],answer:"The assigned region does not establish this property."});
+    closed=await purposeStep();
+  }
   if(laneKeys(closed,"lead_synthesis").length){
     await worker(closed,one(closed,"lead_synthesis"),empty,"degraded");
     closed=await purposeStep();
@@ -254,8 +282,19 @@ async function verifyMapRetry(t) {
     ["scripts/review-replay.mjs","--purpose",closed.artifact_paths.purpose_archive]);
   const archiveSummary=JSON.parse(stdout);
   assert.ok(archiveSummary.covered_bytes>0 && archiveSummary.total_traces>0);
+  const {inspection,final_inspection,synthesis}=await readJson(closed.artifact_paths.purpose_archive);
+  assert.equal(Object.keys(inspection.owner_bytes).filter(id=>id.startsWith("challenge:")).length,full ? leads.length : 0);
+  assert.ok(Object.keys(inspection.owner_bytes).some(id=>id.startsWith("followup:")));
+  assert.equal(synthesis.receipts.length,full ? 2 : 0);
+  const owners={...inspection.owner_bytes};
+  for(const {id} of synthesis.receipts) owners["synthesis:"+id]=owners["challenge:behavior"];
+  assert.deepEqual(final_inspection.owner_bytes,owners);
+  assert.equal(final_inspection.covered_bytes,inspection.covered_bytes);
+  const extra=Object.values(owners).reduce((sum,n)=>sum+n,0)-inspection.covered_bytes;
+  assert.equal(archiveSummary.repeated_owner_bytes,extra);
   const machine=await readFile(findings,"utf8");
   const markdown=await readFile(report,"utf8");
+  assert.ok(markdown.includes("Reviewer overlap: "+extra+" additional normalized UTF-8 bytes"));
   const finding=JSON.parse(machine).findings.find(row=>row.summary==="A retained source finding.");
   assert.ok(finding);
   assert.ok(markdown.includes(finding.summary));
@@ -270,3 +309,4 @@ async function verifyMapRetry(t) {
 }
 
 test("normal entry, independent review, targeted map retry and terminal replay",verifyMapRetry);
+test("full review counts each lens challenger once alongside followups",t=>verifyMapRetry(t,true));

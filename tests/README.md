@@ -33,6 +33,10 @@ For purpose reviews use the completion step's `purpose_archive` path. The summar
 counts extra normalized bytes claimed across owners, including deliberate independent
 reviews. It cannot see repeat reads by one owner. Check `unchecked` and `open_questions`
 together because reviewers can disagree about an otherwise checked flow.
+Older archives can count a challenger again as a numbered support reviewer
+or combine separate synthesis checks under one name. When reviewers cannot
+be distinguished, replay keeps the recorded owner counts and returns null
+for overlap with an accounting warning. Unique source coverage is unaffected.
 
 For question plans, use the same frozen manifest as the planner. The comparison
 charges each referenced file once per group. Only a pending behavior and test

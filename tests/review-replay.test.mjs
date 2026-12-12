@@ -127,6 +127,30 @@ test("archive overlap counts each additional owner and retains disagreement on c
   assert.equal(result.uncovered_bytes, 1);
   assert.deepEqual(result.unchecked, ["undo"]);
   assert.deepEqual(result.open_questions, archive.purpose_trace_coverage);
+  inspection.owner_bytes = { lead: 3, "challenge:lead": 3, "support:0": 3, "support:1": 3 };
+  const legacy = summarizePurposeArchive(archive);
+  assert.equal(legacy.repeated_owner_bytes, null);
+  assert.match(legacy.accounting_warning, /duplicate challenger/);
+  assert.deepEqual(legacy.owner_bytes, inspection.owner_bytes);
   inspection.covered_bytes = 0;
   assert.throws(() => summarizePurposeArchive(archive), /Inconsistent inspection/);
+});
+
+test("legacy synthesis overlap requires distinguishable reviewers", () => {
+  const receipt = { answer: { inspected: [{ path: "a", start_line: 1, end_line: 1 }] } };
+  const archive = {
+    snapshot: "frozen", purpose_trace_coverage: [],
+    inspection: { owner_bytes: { lead: 3 } },
+    final_inspection: { total_bytes: 3, covered_bytes: 3, owner_bytes: { lead: 3, "synthesis-checks": 3 } },
+    synthesis: { receipts: [receipt] },
+  };
+  assert.equal(summarizePurposeArchive(archive).repeated_owner_bytes, 3);
+  archive.synthesis.receipts.push(receipt);
+  assert.equal(summarizePurposeArchive(archive).repeated_owner_bytes, null);
+  assert.match(summarizePurposeArchive(archive).accounting_warning, /combine independent/);
+  archive.synthesis.receipts.pop();
+  archive.inspection.owner_bytes = archive.final_inspection.owner_bytes;
+  assert.equal(summarizePurposeArchive(archive).repeated_owner_bytes, null);
+  archive.synthesis.receipts.pop();
+  assert.equal(summarizePurposeArchive(archive).repeated_owner_bytes, 3);
 });

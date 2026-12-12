@@ -338,6 +338,23 @@
         "src/shared/submission/ingestionChecks.ts": "4c4e28794f0cd862f0b8f8c31c84a779698876c8"
       }
     },
+    "661fc04f56439f4b": {
+      "reviewed_by": "Codex gate_review",
+      "attester_class": "agent",
+      "checked": "Traced challenger and synthesis ownership on default and full review, checked duplicate reads, two overlapping synthesis receipts, unchanged admission decisions and unique coverage, and ambiguous legacy replay.",
+      "verdict": "clear",
+      "override": null,
+      "tests_ran": {
+        "scope": "full-suite",
+        "tree": "e87a4016d25cff8602c792f71311dd13eff117af",
+        "ran_at": "2026-12-12T20:09:50.455Z"
+      },
+      "attested_at": "2026-12-12T20:09:57.761Z",
+      "vouches": {
+        "src/audit/cli/purposeAuditStep.ts": "de6768c811b7cfc0ded5b609f654d1ca8fc198dc",
+        "src/audit/orchestrator/purposeCoverage.ts": "8d04c691cb2e20c8019a4186ee416b52b4dca390"
+      }
+    },
     "74f5fdb4c95e9366": {
       "reviewed_by": "OpenAI Codex with independent intake, close and recovery reviewers",
       "attester_class": "agent",
@@ -738,7 +755,7 @@
       "review": "7e9b29f72a302bab"
     },
     "src/audit/cli/purposeAuditStep.ts": {
-      "review": "582f28b6bfc6824c"
+      "review": "661fc04f56439f4b"
     },
     "src/audit/cli/questionReviewCycle.ts": {
       "review": "7e9b29f72a302bab"
@@ -903,7 +920,7 @@
       "review": "7e9b29f72a302bab"
     },
     "src/audit/orchestrator/purposeCoverage.ts": {
-      "review": "7e9b29f72a302bab"
+      "review": "661fc04f56439f4b"
     },
     "src/audit/orchestrator/purposeFlowCoverage.ts": {
       "review": "7e9b29f72a302bab"

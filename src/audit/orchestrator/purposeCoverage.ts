@@ -1,4 +1,4 @@
-// sites-pinned: none - Test-suite reduction removed the bound test.
+// sites-pinned: tests/review-replay.test.mjs, tests/purpose-handoff-entry.test.mjs
 import { compareCodeUnits } from "../../shared/compareCodeUnits.js";
 
 /** Inclusive, one-based source coordinates in the frozen snapshot. */
@@ -29,6 +29,17 @@ export interface PurposeCoverage {
 interface OwnerChange {
   owner: string;
   delta: 1 | -1;
+}
+
+/** Extra owner claims beyond the source union. Multiple inspections by
+ * one owner count once. This cannot estimate model input or spend. */
+export function repeatedOwnerBytes(inspection: Pick<PurposeCoverage, "owner_bytes" | "covered_bytes" | "total_bytes">): number {
+  const owners = Object.values(inspection.owner_bytes);
+  const claimed = owners.reduce((sum, size) => sum + size, 0);
+  const covered = inspection.covered_bytes;
+  if (!Number.isSafeInteger(claimed) || claimed < covered || covered > inspection.total_bytes ||
+      owners.some(size => size > covered)) throw new Error("Inconsistent inspection totals");
+  return claimed - covered;
 }
 
 function sourceLineOffsets(source: string): number[] {

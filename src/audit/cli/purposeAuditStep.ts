@@ -26,7 +26,7 @@ import {
   PurposeSynthesisSchema, PurposeSynthesisCheckSchema, projectIndependentClaimCheck, synthesisCheckId, validatePurposeSynthesis,
   validatePurposeSynthesisCheck, renderPurposeSynthesis, type SynthesisCheckReceipt,
 } from "../orchestrator/purposeSynthesis.js";
-import { measurePurposeCoverage, type SourceInventory, type SourceRegion } from "../orchestrator/purposeCoverage.js";
+import { measurePurposeCoverage, repeatedOwnerBytes, type SourceInventory, type SourceRegion } from "../orchestrator/purposeCoverage.js";
 import { addsResidualInspection, assignResidualPurposeCoverage, coverageBlockerText, PurposeCoverageBlockerSchema, residualPurposeCoverage, sourceRegionLabel,
   type ResidualAssignment, type ScopeCoverageBlock } from "../orchestrator/purposeResidualCoverage.js";
 import { applyPurposeMapRepairs, nearestPurposeLens, purposeObligations, purposeTraceCoverage, PurposeMapRepairSchema, PurposeTraceSchema,
@@ -1001,9 +1001,12 @@ export async function preparePurposeAuditStep(opts: {
   if (unverified.length) return emit("verify discoveries from targeted follow-up", [...unverified, ...deferred]);
   if (deferred.length) return emit("resume required coverage with an available reviewer context", deferred);
   const extraInspections = [...challengesRead, ...supportResults, ...supportVerification];
-  const inspected = measurePurposeCoverage(sources, [...claimed, ...supportResults.map((result, i) => ({
+  // The original claims already include each independent challenger. Keep
+  // owner identities stable when later synthesis checks extend the union.
+  const reviewClaims = [...claimed, ...supportResults.map((result, i) => ({
     owner: "followup:" + i, regions: result!.inspected,
-  })), ...supportVerification.map((result, i) => ({ owner: "followup-verifier:" + i, regions: result!.inspected }))]);
+  })), ...supportVerification.map((result, i) => ({ owner: "followup-verifier:" + i, regions: result!.inspected }))];
+  const inspected = measurePurposeCoverage(sources, reviewClaims);
   const acceptedTraces = supplementalInspections();
   const traceCoverage = purposeTraceCoverage(obligations.map(task => repaired.get(task.id) ?? task),
     acceptedTraces.map((review, i) => {
@@ -1087,9 +1090,11 @@ export async function preparePurposeAuditStep(opts: {
       reopenedClaims });
     if (decision.checks.length) return;
     const checked = receipts.flatMap(receipt => receipt.answer.inspected);
-    const inspection = measurePurposeCoverage(sources, [...claimed,
-      ...extraInspections.map((result, i) => ({ owner: "support:" + i, regions: result!.inspected })),
-      { owner: "synthesis-checks", regions: checked }]);
+    const inspection = receipts.length
+      ? measurePurposeCoverage(sources, [...reviewClaims, ...receipts.map(({ id, answer }) => ({
+        owner: "synthesis:" + id, regions: answer.inspected,
+      }))])
+      : inspected;
     const findings = buildPurposeReport({
       bindings: [...bindings, ...(behavior ? [behaviorBinding] : []), ...supportCandidates.map(item => item.binding)], submissions, ...projection,
       auditRead: await readAuditReadState(sourceRoot, null, { excludePaths: await readRunSnapshotLinks(artifactsDir) }),
@@ -1240,6 +1245,8 @@ export async function preparePurposeAuditStep(opts: {
     ...(findings.question_review.material_gaps ?? []).map(gap => "- " + gap),
     (focused ? "Frozen evidence inventory: " : "Source coverage: ") + finalInspection.covered_lines + "/" + finalInspection.total_lines + " inspected lines (" +
       finalInspection.covered_bytes + "/" + finalInspection.total_bytes + " normalized UTF-8 bytes).", "",
+    "Reviewer overlap: " + repeatedOwnerBytes(finalInspection) +
+      " additional normalized UTF-8 bytes claimed across reviewers, including independent checks.", "",
     "Challenge policy: " + challengeMode + " (" + planChallenges.filter(item => item.selected).length +
       " plan review(s), " + challenges.length + "/" + plan.lenses.length + " lens reviews challenged).", "",
     ...traceLines("flow", "Critical flow coverage"),
