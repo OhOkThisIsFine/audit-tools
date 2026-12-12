@@ -8,20 +8,31 @@ results for specific inputs.
 
 ## Try it
 
-Operation Auditor is a local CLI distributed as source through
-[GitHub Releases](https://github.com/OhOkThisIsFine/audit-tools/releases).
-The npm package is private. Use Git and Node.js 22.14 or newer. Clone the
-release so the example has a commit to read. A downloaded source archive
-lacks the Git history needed to audit itself.
+Use Git and Node.js 22.14 or newer. To audit the current Git repository once, run
 
 ```sh
-git clone --branch operation-auditor-v0.1.0 https://github.com/OhOkThisIsFine/audit-tools.git
-cd audit-tools
+npx audit-tools@0.58.0 .
 ```
 
-From the project root, run
+For repeated use, install the CLI globally.
 
 ```sh
+npm install --global audit-tools
+audit-tools /path/to/repo
+```
+
+Starting with 0.58.0, `audit-tools` and `audit-code` both run Operation Auditor.
+The command options and JSON output have changed. If you need the previous
+workflow or `remediate-code`, install `audit-tools@0.57.39`.
+
+### Run the example from source
+
+Clone the release so the auditor can read its Git history. A downloaded
+source archive lacks the commit needed for this example.
+
+```sh
+git clone --branch v0.58.0 https://github.com/OhOkThisIsFine/audit-tools.git
+cd audit-tools
 npm ci
 npm run verify
 node src/cli.mjs . --entry examples/commands.ts --expect examples/expected.json --evidence
@@ -32,7 +43,8 @@ matched outcomes. In `comparison.outcomes.matched`, `show` formats both `0`
 and `42`, `preview` formats `-2.5`, and `status` returns `"ready"`. The report
 cites one copy of the formatter's source for all three formatting cases.
 
-To examine a different Git repository, run `node src/cli.mjs /path/to/repo`.
+## Command options
+
 The auditor reads committed files at HEAD by default and never runs the
 target's code. It reads the `--expect` file from disk relative to the current
 working directory, even when `--ref` selects an earlier commit. Use `--help`

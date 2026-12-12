@@ -1,10 +1,21 @@
 {
-  "name": "operation-auditor",
-  "version": "0.1.0",
-  "private": true,
+  "name": "audit-tools",
+  "version": "0.58.0",
   "type": "module",
   "description": "Trace commands in a Git snapshot and check handler paths and return values against independent examples.",
   "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OhOkThisIsFine/audit-tools.git"
+  },
+  "bin": {
+    "audit-tools": "src/cli.mjs",
+    "audit-code": "src/cli.mjs"
+  },
+  "files": [
+    "src/",
+    "examples/"
+  ],
   "engines": {
     "node": ">=22.14.0"
   },

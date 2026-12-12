@@ -23,9 +23,14 @@ test('the example checks all three commands and cites the shared formatter once'
 test('project instructions and quick start agree with the checkout', () => {
   assert.match(read('AGENTS.md'), /Operation Auditor/);
   assert.match(read('CLAUDE.md'), /Operation Auditor/);
-  const { name, version } = JSON.parse(read('package.json'));
+  const { name, version, bin } = JSON.parse(read('package.json'));
   const readme = read('README.md');
-  assert.ok(readme.includes(`git clone --branch ${name}-v${version} `));
+  assert.ok(readme.includes(`npx ${name}@${version} .`));
+  assert.ok(readme.includes(`npm install --global ${name}`));
+  assert.ok(readme.includes(`${name} /path/to/repo`));
+  assert.ok(readme.includes(`git clone --branch v${version} `));
+  assert.equal(bin[name], 'src/cli.mjs');
+  assert.equal(bin['audit-code'], bin[name]);
   const command = 'node src/cli.mjs . --entry examples/commands.ts --expect examples/expected.json --evidence';
   assert.ok(readme.includes(command));
   assert.match(read('src/cli.mjs'), /--entry/);

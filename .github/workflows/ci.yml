@@ -20,4 +20,5 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run verify
-      - run: node src/cli.mjs . --entry examples/commands.ts --expect examples/expected.json --evidence
+      - name: Install and exercise the npm package
+        run: bash .github/pack-and-test.sh "$RUNNER_TEMP"

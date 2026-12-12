@@ -1,0 +1,36 @@
+name: publish-package
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: ${{ !github.event.release.prerelease && startsWith(github.ref_name, 'v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Confirm the release matches main and the package version
+        run: |
+          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      - run: npm ci --ignore-scripts
+      - run: npm run verify
+      - name: Install and exercise the npm package
+        run: bash .github/pack-and-test.sh "$RUNNER_TEMP"
+      - name: Publish the tested tarball to npm
+        run: npm publish "$RUNNER_TEMP/audit-tools-${GITHUB_REF_NAME#v}.tgz" --ignore-scripts --access public --tag latest

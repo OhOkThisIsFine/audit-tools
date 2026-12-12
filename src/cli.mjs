@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { readSnapshot } from './snapshot.mjs';
@@ -14,7 +15,7 @@ async function main() {
     },
   });
   if (values.help) {
-    console.log(`Usage: node src/cli.mjs [repository] [--ref revision] [--entry path] [--expect file] [--evidence]
+    console.log(`Usage: audit-tools [repository] [--ref revision] [--entry path] [--expect file] [--evidence]
 Read a committed JS/TS snapshot. Print JSON review questions and coverage gaps.
 --entry     Limit registration discovery to this repository-relative path
 --expect    Compare a JSON list of {entry, name, handler} after discovery.
