@@ -215,6 +215,69 @@ test('explicit JavaScript imports cite the committed runtime file beside TS sour
   }
 });
 
+test('named re-exports use the forwarding file for resolution and never substitute a local homonym', () => {
+  const files = new Map([
+    ['cli.ts', "import { go } from './sub/api.js'; const commands = { go };"],
+    ['sub/api.js', "const run = () => 'local'; export { run as go } from './worker.js';"],
+    ['sub/worker.js', "export const run = () => 'right';"],
+    ['sub/worker.ts', "export const run = () => 'wrong';"],
+  ]);
+  const { commands, gaps } = discoverCommands(files, 'cli.ts');
+  assert.deepEqual(gaps, []);
+  assert.equal(commands[0].handler.path, 'sub/worker.js');
+  assert.equal(commands[0].returnEvidence.value, 'right');
+});
+
+test('a separately imported and exported alias cites both statements', () => {
+  const files = new Map([
+    ['cli.ts', "import { go } from './api.js'; const commands = { go };"],
+    ['api.ts', "export { local as go };\nimport { run as local } from './worker.js';"],
+    ['worker.ts', 'export const run = () => true;'],
+  ]);
+  const { commands, gaps } = discoverCommands(files);
+  assert.deepEqual(gaps, []);
+  assert.deepEqual(commands[0].reExports, [
+    { path: 'api.ts', start: 1, end: 1 }, { path: 'api.ts', start: 2, end: 2 },
+  ]);
+  assert.equal(commands[0].handler.path, 'worker.ts');
+});
+
+test('ambiguous, cyclic and unsupported re-exports cannot earn handler credit', () => {
+  const forward = "export { run as go } from './worker.js';";
+  const split = "import { run } from './worker.js'; export { run as go };";
+  for (const text of [
+    forward + ' export function go() {}',
+    'export function go() {} ' + forward,
+    forward + " export { run as go } from './other.js';",
+    forward + " export { run as go } from 'external';",
+    forward + ' export const go = factory();',
+    forward + ' export const { nested: [go] } = other;',
+    forward + " export * as go from './other.js';",
+    split + " import * as run from './other.js';",
+    split + " import run from './other.js';",
+    split + ' const run = factory();',
+    "export { loop as go } from './cycle.js';",
+    "export { run as go } from './missing.js';",
+    "export { absent as go } from './worker.js';",
+    "export type { run as go } from './worker.js';",
+    "export { type run as go } from './worker.js';",
+    "export * from './worker.js';",
+    "export { run as go } from './reassigned.js';",
+  ]) {
+    const files = new Map([
+      ['cli.ts', "import { go } from './api.js'; const commands = { go };"],
+      ['api.ts', text],
+      ['cycle.ts', "export { go as loop } from './api.js';"],
+      ['worker.ts', "export const run = () => 'ready', go = () => 'ready';"],
+      ['other.ts', "export const run = () => 'other';"],
+      ['reassigned.ts', "export let run = () => 'ready'; run = other;"],
+    ]);
+    const { commands, gaps } = discoverCommands(files);
+    assert.equal(commands[0].handler, null, text);
+    assert.match(gaps[0].reason, /Unresolved handler/, text);
+  }
+});
+
 test('reassigned local and exported functions cannot supply stale handler evidence', () => {
   const files = new Map([
     ['cli.js', "import { other } from './workers.js';\nlet go = () => 1;\ngo = () => 2;\nconst commands = { go, other, ok() {} };"],

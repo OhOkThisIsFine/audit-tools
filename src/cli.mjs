@@ -22,7 +22,7 @@ Read a committed JS/TS snapshot. Print JSON review questions and coverage gaps.
             Add returns for a constant or cases for inputs, e.g. [{"args":[42],"returns":"42"}].
             Use strings, booleans, null, safe integers or finite fractions.
             Mismatched or unknown requested returns exit 1.
---evidence  Include the cited registration and handler lines once each`);
+--evidence  Include each cited registration, re-export and handler line once`);
     return;
   }
   if (positionals.length > 1) throw new Error('Provide a single Git repository');

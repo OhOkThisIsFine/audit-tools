@@ -38,11 +38,14 @@ export function planReview(snapshot, { entry = undefined, evidence = false } = {
   const gaps = [...snapshot.gaps, ...result.gaps];
   const operations = [];
   const spans = [];
-  for (const { name, declaration, handler, returnEvidence } of result.commands) {
+  for (const command of result.commands) {
+    const { name, declaration, handler, reExports } = command;
     if (!handler) continue;
-    spans.push(declaration, handler);
+    spans.push(declaration);
+    for (const source of reExports ?? []) spans.push(source);
+    spans.push(handler);
     operations.push({
-      name, declaration, handler, returnEvidence,
+      ...command,
       question: `When ${JSON.stringify(name)} runs through ${declaration.path}, what outcome and state changes does its contract require? Check the implementation and tests, and identify any missing evidence.`,
     });
   }

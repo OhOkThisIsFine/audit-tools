@@ -78,6 +78,34 @@ test('the same command and handler fail then satisfy one independent return expe
   assert.deepEqual(outcomes.mismatched, [])
 })
 
+test('a named re-export must reach the expected handler even when both return the same value', t => {
+  const reference = { entry: 'cli.ts', name: 'force', handler: 'worker.ts' }
+  const { root, git, runAudit } = commandFixture(t, { ...reference, returns: 'ready' })
+  writeFileSync(join(root, 'cli.ts'),
+    "import { cmdForce as run } from './alias.js';\nexport const commands = { force: run };")
+  for (const file of ['worker.ts', 'other.ts']) {
+    writeFileSync(join(root, file), "export function cmdRun() { return 'ready'; }")
+  }
+  function revision(target) {
+    const text = `export { cmdRun as cmdForce } from './${target}.js';`
+    writeFileSync(join(root, 'alias.ts'), text)
+    git(['add', 'cli.ts', 'alias.ts', 'worker.ts', 'other.ts'])
+    git(['commit', '-qm', target])
+    return { commit: git(['rev-parse', 'HEAD']), text }
+  }
+  const wrong = revision('other')
+  const fixed = revision('worker')
+  const { comparison } = runAudit(wrong.commit, 1)
+  assert.deepEqual(comparison.mismatched, [{ ...reference, actual: 'other.ts' }])
+  assert.deepEqual(comparison.outcomes.unknown.map(row => row.name), ['force'])
+  const report = runAudit(fixed.commit, 0)
+  assert.equal(report.comparison.matched, 1)
+  assert.equal(report.comparison.outcomes.matched[0].actual, 'ready')
+  const alias = { path: 'alias.ts', start: 1, end: 1 }
+  assert.deepEqual(report.operations[0].reExports, [alias])
+  assert.deepEqual(report.evidence.find(block => block.path === alias.path), { ...alias, text: fixed.text })
+})
+
 test('registry writes cannot leave a stale command match', async t => {
   const entry = 'commands.js'
   const { root, git, runAudit } = commandFixture(t, { entry, name: 'status', handler: entry, returns: 'ready' })

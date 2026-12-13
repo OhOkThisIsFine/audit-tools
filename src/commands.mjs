@@ -174,8 +174,8 @@ function checkBindings(source, info) {
 }
 
 /**
- * Discover direct, top-level tables and named relative imports. Runtime builders,
- * computed keys and re-export chains cannot be resolved from these declarations.
+ * Discover direct, top-level tables and follow explicit named relative imports
+ * and re-exports. Runtime builders and computed keys remain unresolved.
  * @param {Map<string, string>} files Source text keyed by repository-relative path.
  * @param {string} [entry] Limit tables to this dispatcher, keeping all handler sources.
  */
@@ -214,50 +214,72 @@ export function discoverCommands(files, entry) {
       return info;
     }
 
+    // Duplicate names are ambiguous even if one of the targets is unsupported.
+    function bind(bindings, name, target) {
+      bindings.set(name, bindings.has(name) ? null : target);
+    }
+    function bindNames(bindings, statement, elements) {
+      const from = statement.moduleSpecifier;
+      if (from && !ts.isStringLiteral(from)) return;
+      const location = span(statement);
+      for (const item of elements) {
+        if (!item.isTypeOnly) bind(bindings, item.name.text, {
+          name: (item.propertyName ?? item.name).text, specifier: from?.text, source: location,
+        });
+      }
+    }
+    const localNames = new Set();
     for (const statement of source.statements) {
       const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined;
       if (modifiers?.some(m => m.kind === ts.SyntaxKind.DeclareKeyword)) continue;
       const exported = modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)
         && !modifiers.some(m => m.kind === ts.SyntaxKind.DefaultKeyword);
-      function define(name, declaration) {
-        info.locals.set(name, info.locals.has(name) ? null : declaration);
-        if (exported) info.exports.set(name, name);
+      function define(id, declaration = null) {
+        if (!ts.isIdentifier(id)) {
+          for (const item of id.elements) if (ts.isBindingElement(item)) define(item.name);
+          return;
+        }
+        const name = id.text;
+        localNames.add(name);
+        if (declaration) bind(info.locals, name, declaration);
+        if (exported) bind(info.exports, name, declaration ? { name } : null);
       }
       if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
-        define(statement.name.text, statement);
+        define(statement.name, statement);
       } else if (ts.isVariableStatement(statement)) {
         for (const declaration of statement.declarationList.declarations) {
-          if (!ts.isIdentifier(declaration.name)) continue;
-          const name = declaration.name.text;
+          const name = declaration.name;
           const value = unwrap(declaration.initializer);
-          if (inScope(path) && registryName.test(name)) {
+          if (ts.isIdentifier(name) && inScope(path) && registryName.test(name.text)) {
             const writes = value && ts.isObjectLiteralExpression(value) ? new Map() : undefined;
             info.tables.push({ declaration, writes });
           }
-          if (value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value))) {
-            define(name, declaration);
-          }
+          const fn = value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value));
+          define(name, fn ? declaration : null);
         }
-      } else if (ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly &&
-        ts.isStringLiteral(statement.moduleSpecifier)) {
+      } else if (ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly) {
+        if (statement.importClause?.name) bind(info.imports, statement.importClause.name.text, null);
         const bindings = statement.importClause?.namedBindings;
-        const specifier = statement.moduleSpecifier.text;
-        if (!bindings || !ts.isNamedImports(bindings) || !/^\.\.?\//.test(specifier)) continue;
-        for (const item of bindings.elements) {
-          if (!item.isTypeOnly) info.imports.set(item.name.text, {
-            specifier, name: (item.propertyName ?? item.name).text,
-          });
-        }
-      } else if (ts.isExportDeclaration(statement) && !statement.moduleSpecifier &&
-        !statement.isTypeOnly && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
-        for (const item of statement.exportClause.elements) {
-          if (!item.isTypeOnly) info.exports.set(item.name.text, (item.propertyName ?? item.name).text);
-        }
+        if (!bindings) continue;
+        if (ts.isNamedImports(bindings)) bindNames(info.imports, statement, bindings.elements);
+        else bind(info.imports, bindings.name.text, null);
+      } else if (ts.isExportDeclaration(statement) && !statement.isTypeOnly && statement.exportClause) {
+        const clause = statement.exportClause;
+        if (ts.isNamedExports(clause)) bindNames(info.exports, statement, clause.elements);
+        else bind(info.exports, clause.name.text, null);
+      } else if ((ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)) && statement.name) {
+        define(statement.name);
       }
+    }
+    for (const name of info.imports.keys()) {
+      if (localNames.has(name)) info.imports.set(name, null);
     }
     // Without a dispatcher only named exports can become handlers, including aliases.
     if (!info.tables.length) {
-      const exported = new Set(info.exports.values());
+      const exported = new Set();
+      for (const binding of info.exports.values()) {
+        if (binding && binding.specifier === undefined) exported.add(binding.name);
+      }
       for (const name of info.locals.keys()) if (!exported.has(name)) info.locals.delete(name);
     }
     checkBindings(source, info);
@@ -284,14 +306,35 @@ export function discoverCommands(files, entry) {
       return describeHandler(value, info.stringConflict);
     }
     if (!ts.isIdentifier(value)) return null;
-    const binding = info.imports.get(value.text);
-    if (!binding) return info.locals.get(value.text);
-    const { specifier } = binding;
-    if (!info.targets.has(specifier)) info.targets.set(specifier, importedPath(path, specifier));
-    const target = info.targets.get(specifier);
-    if (!target || !files.has(target)) return null;
-    const imported = readModule(target);
-    return imported.locals.get(imported.exports.get(binding.name));
+    if (!info.imports.has(value.text)) return info.locals.get(value.text);
+    let binding = info.imports.get(value.text);
+    const reExports = [];
+    // Each cached binding identifies one name in one module. A chain can
+    // legitimately revisit the same module through a different export.
+    const seen = new Set();
+    while (binding && !seen.has(binding)) {
+      seen.add(binding);
+      const { specifier, name } = binding;
+      if (!/^\.\.?\//.test(specifier)) return null;
+      if (!info.targets.has(specifier)) info.targets.set(specifier, importedPath(path, specifier));
+      path = info.targets.get(specifier);
+      if (!path || !files.has(path)) return null;
+      info = readModule(path);
+      const next = info.exports.get(name);
+      if (!next) return null;
+      if (next.specifier !== undefined) {
+        reExports.push(next.source);
+        binding = next;
+      } else if (info.imports.has(next.name)) {
+        // A separate import followed by a local export forwards the same binding.
+        binding = info.imports.get(next.name);
+        if (binding) reExports.push(next.source, binding.source);
+      } else {
+        const handler = info.locals.get(next.name);
+        return handler && reExports.length ? { ...handler, reExports } : handler;
+      }
+    }
+    return null;
   }
 
   for (const [path, text] of files) {
