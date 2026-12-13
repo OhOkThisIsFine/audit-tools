@@ -89,6 +89,75 @@ test('shared source can meet one expectation and contradict another without chan
   assert.deepEqual(plan, planReview(snapshot));
 });
 
+test('awaited calls compare the exact target and options separately from returns', () => {
+  const files = new Map([
+    ['cli.ts', `import { start as step } from './api.js';
+const commands = { show: run, preview: run };
+async function run(argv) { await step(argv, { enabled: true, count: 0 }); }`],
+    ['api.ts', "export { runStep as start } from './steps.js';"],
+    ['steps.ts', 'export async function runStep(argv, options) {}'],
+  ]);
+  const input = { ...snapshot, files };
+  const plan = planReview(input, { evidence: true });
+  const row = { entry: 'cli.ts', handler: 'cli.ts', name: 'show' };
+  const expected = { from: 'steps.ts', name: 'runStep', options: { count: -0, enabled: true } };
+  const actual = { ...expected, options: { enabled: true, count: 0 } };
+  const result = compareInventory(plan, [
+    { ...row, awaits: expected, returns: null },
+    { ...row, name: 'preview', awaits: { ...expected, options: { enabled: true } } },
+  ]);
+  assert.equal(result.matched, 2);
+  assert.deepEqual(result.outcomes.unknown.map(check => check.name), ['show']);
+  assert.deepEqual(result.calls.matched.map(check => check.name), ['show']);
+  assert.deepEqual(result.calls.mismatched.map(check => check.name), ['preview']);
+  assert.deepEqual(plan.evidence, [
+    { path: 'cli.ts', start: 1, end: 3, text: files.get('cli.ts') },
+    { path: 'api.ts', start: 1, end: 1, text: files.get('api.ts') },
+    { path: 'steps.ts', start: 1, end: 1, text: files.get('steps.ts') },
+  ]);
+  for (const change of [
+    { from: 'other.ts' }, { name: 'wrong' }, { options: { count: '0', enabled: true } },
+    { options: { ...expected.options, extra: null } }, { options: {} },
+  ]) {
+    const { calls } = compareInventory(plan, [{ ...row, awaits: { ...expected, ...change } }]);
+    assert.deepEqual(calls.mismatched.map(check => check.actual), [actual]);
+  }
+  const wrong = compareInventory(plan, [{ ...row, handler: 'other.ts', awaits: expected }]);
+  assert.equal(wrong.calls.unknown[0].reason, 'Wrong handler path');
+  assert.deepEqual(plan, planReview(input, { evidence: true }));
+});
+
+test('awaited calls require the correct handler and evidence of a supported call', () => {
+  const plan = planReview(snapshot);
+  const awaits = { from: 'steps.ts', name: 'runStep', options: {} };
+  const row = { entry: 'cli.ts', handler: 'worker.ts', name: 'show' };
+  assert.equal('calls' in compareInventory(plan, [row]), false);
+  const { calls } = compareInventory(plan, [
+    { ...row, awaits }, { ...row, awaits, name: 'preview', handler: 'wrong.ts' }, { ...row, awaits, name: 'absent' },
+  ]);
+  assert.deepEqual(calls.matched, []);
+  assert.deepEqual(calls.mismatched, []);
+  assert.deepEqual(calls.unknown.map(c => c.name), ['show', 'preview', 'absent']);
+  assert.ok(calls.unknown.every(c => c.reason));
+  assert.deepEqual(calls.unknown.map(c => c.expected), [awaits, awaits, awaits]);
+});
+
+test('invalid awaited call expectations fail even for a missing command', () => {
+  const plan = planReview(snapshot);
+  const row = { entry: 'cli.ts', name: 'missing', handler: 'worker.ts' };
+  const target = { from: 'steps.ts', name: 'runStep', options: {} };
+  const invalidOptions = [
+    null, [], new Date(), { key: {} }, { key: [] }, { key: Infinity }, { key: Number.MAX_SAFE_INTEGER + 1 },
+    JSON.parse('{"__proto__":"anything"}'),
+  ];
+  for (const awaits of [
+    null, [], {}, { ...target, from: ' ' }, { ...target, name: 1 }, { ...target, option: {} },
+    ...invalidOptions.map(options => ({ ...target, options })),
+  ]) {
+    assert.throws(() => compareInventory(plan, [{ ...row, awaits }]), /awaits|Unexpected field/);
+  }
+});
+
 test('a requested outcome needs the right handler and a supported return', () => {
   const files = new Map([['cli.js', 'const commands = { wrong: () => true, dynamic: () => compute(), legacy: () => true };']]);
   const plan = planReview({ ...snapshot, files });

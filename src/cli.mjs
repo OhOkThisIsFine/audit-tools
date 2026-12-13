@@ -21,8 +21,9 @@ Read a committed JS/TS snapshot. Print JSON review questions and coverage gaps.
 --expect    Compare a JSON list of {entry, name, handler} after discovery.
             Add returns for a constant or cases for inputs, e.g. [{"args":[42],"returns":"42"}].
             Use strings, booleans, null, safe integers or finite fractions.
-            Mismatched or unknown requested returns exit 1.
---evidence  Include each cited registration, re-export and handler line once`);
+            Add awaits: {from, name, options} to check a directly awaited named import.
+            Mismatched or unknown requested returns or calls exit 1.
+--evidence  Include each cited source line once`);
     return;
   }
   if (positionals.length > 1) throw new Error('Provide a single Git repository');
@@ -33,7 +34,8 @@ Read a committed JS/TS snapshot. Print JSON review questions and coverage gaps.
     compareInventory(plan, JSON.parse(await readFile(values.expect, 'utf8')));
   console.log(JSON.stringify({ ...plan, comparison }, null, 2));
   if (plan.gaps.length || (comparison && (comparison.missing.length || comparison.mismatched.length ||
-    comparison.outcomes.mismatched.length || comparison.outcomes.unknown.length))) {
+    comparison.outcomes.mismatched.length || comparison.outcomes.unknown.length ||
+    comparison.calls?.mismatched.length || comparison.calls?.unknown.length))) {
     process.exitCode = 1;
   }
 }

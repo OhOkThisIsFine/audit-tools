@@ -39,11 +39,14 @@ export function planReview(snapshot, { entry = undefined, evidence = false } = {
   const operations = [];
   const spans = [];
   for (const command of result.commands) {
-    const { name, declaration, handler, reExports } = command;
+    const { name, declaration, handler, reExports, callEvidence } = command;
     if (!handler) continue;
     spans.push(declaration);
     for (const source of reExports ?? []) spans.push(source);
     spans.push(handler);
+    if (callEvidence?.importSource) spans.push(callEvidence.importSource);
+    for (const source of callEvidence?.reExports ?? []) spans.push(source);
+    if (callEvidence?.exportSource) spans.push(callEvidence.exportSource);
     operations.push({
       ...command,
       question: `When ${JSON.stringify(name)} runs through ${declaration.path}, what outcome and state changes does its contract require? Check the implementation and tests, and identify any missing evidence.`,
@@ -72,7 +75,6 @@ function checkFields(object, allowed, key) {
 }
 
 function returnChecks(row, key) {
-  checkFields(row, ['entry', 'name', 'handler', 'returns', 'cases'], key);
   const constant = Object.hasOwn(row, 'returns');
   if (!Object.hasOwn(row, 'cases')) return constant ? [row] : [];
   if (constant) throw new Error('Choose returns or cases for ' + key);
@@ -116,6 +118,31 @@ function compareReturn(outcomes, { entry, name }, evidence, { args, returns: exp
   outcomes[verdict].push({ ...check, actual, source });
 }
 
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function compareCall(calls, { entry, name, awaits: expected }, evidence) {
+  const key = identity(entry, name);
+  if (!isRecord(expected) || ![expected.from, expected.name].every(s => typeof s === 'string' && s.trim()) ||
+    !isRecord(expected.options) || Object.hasOwn(expected.options, '__proto__') ||
+    !Object.values(expected.options).every(isComparableValue)) {
+    throw new Error('Invalid awaits for ' + key + '. Supply from, name and a flat options object of primitive values.');
+  }
+  checkFields(expected, ['from', 'name', 'options'], key);
+  const check = { entry, name, expected };
+  if (evidence.reason) {
+    calls.unknown.push({ ...check, ...evidence });
+    return;
+  }
+  const { value: actual, source } = evidence;
+  const keys = Object.keys(expected.options);
+  const matches = actual.from === expected.from && actual.name === expected.name &&
+    keys.length === Object.keys(actual.options).length &&
+    keys.every(k => Object.hasOwn(actual.options, k) && actual.options[k] === expected.options[k]);
+  calls[matches ? 'matched' : 'mismatched'].push({ ...check, actual, source });
+}
+
 /** An explicitly scoped key can cover one dispatcher or several. */
 export function compareInventory(plan, expected) {
   if (!Array.isArray(expected) || !expected.length) throw new Error('Expected a nonempty array of commands');
@@ -127,32 +154,40 @@ export function compareInventory(plan, expected) {
   const missing = [];
   const mismatched = [];
   const outcomes = { matched: [], mismatched: [], unknown: [] };
+  let calls;
   for (const row of expected) {
     if (!row || ![row.entry, row.name, row.handler].every(value => typeof value === 'string' && value.trim())) {
       throw new Error('Every reference command needs an entry, name and handler path');
     }
     const { entry, name, handler } = row;
     const key = identity(entry, name);
+    checkFields(row, ['entry', 'name', 'handler', 'returns', 'cases', 'awaits'], key);
     if (seen.has(key)) throw new Error('Duplicate reference command: ' + key);
     seen.add(key);
     const op = actual.get(key);
-    let evidence;
+    let unavailable;
     if (!op) {
       missing.push({ entry, name, handler });
-      evidence = { reason: 'Missing operation' };
+      unavailable = { reason: 'Missing operation' };
     } else if (op.handler.path !== handler) {
       mismatched.push({ entry, name, handler, actual: op.handler.path });
-      evidence = { reason: 'Wrong handler path' };
-    } else {
-      const { reason, source } = op.returnEvidence;
-      evidence = reason ? { reason, source: source ?? op.handler } : op.returnEvidence;
+      unavailable = { reason: 'Wrong handler path' };
     }
+    function evidenceFor(result) {
+      if (unavailable) return unavailable;
+      return result.reason ? { reason: result.reason, source: result.source ?? op.handler } : result;
+    }
+    const evidence = evidenceFor(op?.returnEvidence);
     for (const check of returnChecks(row, key)) compareReturn(outcomes, row, evidence, check);
+    if (Object.hasOwn(row, 'awaits')) {
+      calls ??= { matched: [], mismatched: [], unknown: [] };
+      compareCall(calls, row, evidenceFor(op?.callEvidence ?? { reason: 'No supported awaited call' }));
+    }
     actual.delete(key);
   }
   const additional = Array.from(actual.values(), op => ({
     entry: op.declaration.path, name: op.name, handler: op.handler.path,
   }));
   return { expected: seen.size, matched: seen.size - missing.length - mismatched.length,
-    missing, mismatched, additional, outcomes };
+    missing, mismatched, additional, outcomes, ...(calls && { calls }) };
 }
