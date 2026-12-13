@@ -20,11 +20,26 @@ function repository(t) {
   return { root, git }
 }
 
-function commandHistory(t, reference, registration, signature) {
+function commandFixture(t, reference) {
   const { root, git } = repository(t)
-  const { entry, handler } = reference
   const key = join(root, 'expected.json')
   writeFileSync(key, JSON.stringify([reference]))
+  const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url))
+  function runAudit(commit, exit) {
+    const run = spawnSync(process.execPath, [
+      cli, root, '--ref', commit, '--entry', reference.entry, '--expect', key, '--evidence'
+    ], { encoding: 'utf8', windowsHide: true })
+    assert.equal(run.status, exit, run.stderr || run.stdout)
+    const report = JSON.parse(run.stdout)
+    assert.equal(report.commit, commit)
+    return report
+  }
+  return { root, git, runAudit }
+}
+
+function commandHistory(t, reference, registration, signature) {
+  const { root, git, runAudit } = commandFixture(t, reference)
+  const { entry, handler } = reference
   writeFileSync(join(root, entry), registration)
   function revision(expression) {
     const text = `export function ${signature} {\n  return ${expression};\n}`
@@ -33,14 +48,8 @@ function commandHistory(t, reference, registration, signature) {
     git(['commit', '-qm', expression])
     return { commit: git(['rev-parse', 'HEAD']), text }
   }
-  const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url))
   function audit({ commit, text }, exit) {
-    const run = spawnSync(process.execPath, [
-      cli, root, '--ref', commit, '--entry', entry, '--expect', key, '--evidence'
-    ], { encoding: 'utf8', windowsHide: true })
-    assert.equal(run.status, exit, run.stderr || run.stdout)
-    const report = JSON.parse(run.stdout)
-    assert.equal(report.commit, commit)
+    const report = runAudit(commit, exit)
     assert.deepEqual(report.gaps, [])
     assert.equal(report.comparison.matched, 1)
     assert.deepEqual(report.operations[0].handler, { path: handler, start: 1, end: 3 })
@@ -67,6 +76,31 @@ test('the same command and handler fail then satisfy one independent return expe
   assert.equal(outcomes.unknown.length, 1)
   assert.deepEqual(outcomes.matched, [])
   assert.deepEqual(outcomes.mismatched, [])
+})
+
+test('registry writes cannot leave a stale command match', async t => {
+  const entry = 'commands.js'
+  const { root, git, runAudit } = commandFixture(t, { entry, name: 'status', handler: entry, returns: 'ready' })
+  function revision(change) {
+    writeFileSync(join(root, entry), `export const commands = { status: () => 'ready' };\n${change}`)
+    git(['add', entry])
+    git(['commit', '-qm', change || 'original'])
+    return git(['rev-parse', 'HEAD'])
+  }
+  const original = revision('')
+  for (const change of ["commands.status = () => 'busy';", 'delete commands.status;']) {
+    await t.test(change, () => {
+      const { gaps, inventory, comparison } = runAudit(revision(change), 1)
+      assert.deepEqual(gaps.map(({ path, line }) => [path, line]), [[entry, 2]])
+      assert.equal(inventory.registrations, 1)
+      assert.equal(inventory.assigned, 0)
+      assert.equal(comparison.matched, 0)
+      assert.deepEqual(comparison.outcomes.matched, [])
+      assert.deepEqual(comparison.outcomes.mismatched, [])
+      assert.deepEqual(comparison.outcomes.unknown.map(row => row.name), ['status'])
+    })
+  }
+  assert.equal(runAudit(original, 0).comparison.outcomes.matched[0].actual, 'ready')
 })
 
 test('independent input cases expose a formatter that always returns zero', t => {

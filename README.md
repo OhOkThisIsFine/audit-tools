@@ -146,7 +146,15 @@ A bare `var go;` does not replace a value. Loop declarations with `let` or
 `const` create separate bindings. Ordinary assignments are conservative and
 can still cause gaps when the name is shadowed.
 
-The detector does not track later mutations of a registry. Computed registrations,
+For an object registry, a direct write such as `commands.status = replacement`
+or `delete commands['status']` makes the original handler unreliable. The report
+cites the write as a gap and marks any requested result for `status` unknown.
+This applies even if the write is conditional. Other keys and writes to a
+separate binding with the same name leave the original handler intact.
+
+This check covers named properties and literal keys in the declaring file.
+It can miss changes through aliases, dynamic keys, calls such as `Object.assign`,
+whole-registry replacements and changes to tuple lists. Computed registrations,
 duplicate names within a file and unresolved handlers can also leave gaps.
 
 Return checks cover synchronous, non-generator handlers with a direct arrow

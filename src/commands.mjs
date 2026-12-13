@@ -91,26 +91,69 @@ function isModuleVar(list) {
     ts.isFunctionLike(node) || ts.isClassStaticBlockDeclaration(node) || ts.isModuleBlock(node));
 }
 
+// Resolve lexical bindings only when a possible registry write needs one.
+// The checker sees just the parsed snapshot file, never the host filesystem.
+function localChecker(source) {
+  // TypeScript 5.9's internal allowNonTsExtensions keeps snapshot paths like
+  // cli.TS eligible for binding without changing the case of their citations.
+  const options = { allowJs: true, allowNonTsExtensions: true, noLib: true, noResolve: true, types: [] };
+  return ts.createProgram([source.fileName], options, {
+    getSourceFile: path => path === source.fileName ? source : undefined,
+    fileExists: path => path === source.fileName,
+    readFile: path => path === source.fileName ? source.text : undefined,
+    getCanonicalFileName: path => path,
+    getCurrentDirectory: () => '',
+    getDefaultLibFileName: () => '',
+    getNewLine: () => '\n',
+    useCaseSensitiveFileNames: () => true,
+    writeFile: () => {},
+  }).getTypeChecker();
+}
+
 // A write makes the initializer unreliable. Prefer a gap to choosing which
-// branch ran. This conservative check can also flag a shadowed name.
+// branch ran. Handler binding checks can also flag a shadowed name.
 function checkBindings(source, info) {
   const { locals } = info;
+  let checker;
+  function writeTarget(node) {
+    let target = unwrap(node);
+    while (ts.isNonNullExpression(target)) target = unwrap(target.expression);
+    return target;
+  }
+  function recordWrite(target) {
+    if (!info.tables.length) return;
+    const property = ts.isPropertyAccessExpression(target);
+    if (!property && !ts.isElementAccessExpression(target)) return;
+    const receiver = writeTarget(target.expression);
+    if (!ts.isIdentifier(receiver)) return;
+    const key = property ? target.name : writeTarget(target.argumentExpression);
+    if (!property && !ts.isStringLiteralLike(key) && !ts.isNumericLiteral(key)) return;
+    for (const { declaration, writes } of info.tables) {
+      if (!writes || declaration.name.text !== receiver.text || writes.has(key.text)) continue;
+      checker ??= localChecker(source);
+      const bindings = checker.getSymbolAtLocation(receiver)?.declarations;
+      if (bindings && !bindings.includes(declaration)) continue;
+      writes.set(key.text, target);
+    }
+  }
   function invalidate(node) {
-    const target = unwrap(node);
+    const target = writeTarget(node);
     if (ts.isIdentifier(target) && locals.has(target.text)) locals.set(target.text, null);
     else if (ts.isArrayLiteralExpression(target) || ts.isArrayBindingPattern(target) ||
       ts.isObjectBindingPattern(target)) target.elements.forEach(invalidate);
     else if (ts.isObjectLiteralExpression(target)) target.properties.forEach(invalidate);
     else if (ts.isPropertyAssignment(target)) invalidate(target.initializer);
     else if (ts.isShorthandPropertyAssignment(target) || ts.isBindingElement(target)) invalidate(target.name);
-    else if (ts.isSpreadElement(target) || ts.isSpreadAssignment(target) ||
-      ts.isNonNullExpression(target)) invalidate(target.expression);
+    else if (ts.isSpreadElement(target) || ts.isSpreadAssignment(target)) invalidate(target.expression);
+    else recordWrite(target);
   }
   function visit(node) {
     info.stringConflict ||= mayRedefineString(node);
     if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
       node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
       invalidate(node.left);
+    } else if (ts.isDeleteExpression(node)) {
+      recordWrite(writeTarget(node.expression));
     } else if (ts.isVariableDeclarationList(node) && isModuleVar(node)) {
       const loop = ts.isForOfStatement(node.parent) || ts.isForInStatement(node.parent);
       for (const declaration of node.declarations) {
@@ -187,7 +230,10 @@ export function discoverCommands(files, entry) {
           if (!ts.isIdentifier(declaration.name)) continue;
           const name = declaration.name.text;
           const value = unwrap(declaration.initializer);
-          if (inScope(path) && registryName.test(name)) info.tables.push(declaration);
+          if (inScope(path) && registryName.test(name)) {
+            const writes = value && ts.isObjectLiteralExpression(value) ? new Map() : undefined;
+            info.tables.push({ declaration, writes });
+          }
           if (value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value))) {
             define(name, declaration);
           }
@@ -254,7 +300,7 @@ export function discoverCommands(files, entry) {
     const info = readModule(path);
     const registrations = [];
     const counts = new Map();
-    for (const table of info.tables) {
+    for (const { declaration: table, writes } of info.tables) {
       const value = unwrap(table.initializer);
       if (!value || !(ts.isArrayLiteralExpression(value) || ts.isObjectLiteralExpression(value))) {
         gap(table, 'Expected a literal command array or object');
@@ -282,17 +328,20 @@ export function discoverCommands(files, entry) {
           gap(row, 'Unsupported command row or dynamic name');
           continue;
         }
-        const target = resolve(info, path, unwrap(handler));
-        registrations.push({ name, declaration: span(row), target });
+        const write = writes?.get(name);
+        const target = write ? null : resolve(info, path, unwrap(handler));
+        registrations.push({ name, declaration: span(row), target, write });
         counts.set(name, (counts.get(name) ?? 0) + 1);
       }
     }
     // Future imports need only the exported facts, never this syntax tree.
     info.tables.length = 0;
-    for (const { name, declaration, target } of registrations) {
+    for (const { name, declaration, target, write } of registrations) {
       const line = declaration.start;
       if (counts.get(name) > 1) {
         gaps.push({ path, line, reason: `Duplicate command "${name}"` });
+      } else if (write) {
+        gap(write, `Registry write may replace or delete "${name}"`);
       } else if (!target) {
         gaps.push({ path, line, reason: `Unresolved handler for "${name}"` });
       } else {
