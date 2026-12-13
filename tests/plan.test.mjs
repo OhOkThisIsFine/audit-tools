@@ -127,6 +127,19 @@ async function run(argv) { await step(argv, { enabled: true, count: 0 }); }`],
   assert.deepEqual(plan, planReview(input, { evidence: true }));
 });
 
+test('multiline helper evidence includes the export through its name without the body', () => {
+  for (const header of ['export async function\nstep(argv, options) {', 'export const\nstep = (argv, options) => {']) {
+    const files = new Map([
+      ['cli.ts', "import { step } from './steps.js'; const commands = { run: async x => await step(x, {}) };"],
+      ['steps.ts', header + '\n  return other();\n}'],
+    ]);
+    const plan = planReview({ ...snapshot, files }, { evidence: true });
+    const source = { path: 'steps.ts', start: 1, end: 2 };
+    assert.deepEqual(plan.operations[0].callEvidence.exportSource, source);
+    assert.deepEqual(plan.evidence.find(block => block.path === source.path), { ...source, text: header });
+  }
+});
+
 test('awaited calls require the correct handler and evidence of a supported call', () => {
   const plan = planReview(snapshot);
   const awaits = { from: 'steps.ts', name: 'runStep', options: {} };
