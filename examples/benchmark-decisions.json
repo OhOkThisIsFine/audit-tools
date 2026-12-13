@@ -1,0 +1,10 @@
+[
+  {
+    "id": "e935b06ba6871e9898c75a79bde6a2cf6a2c40e8d49cdb9714c2f3ac74bb164b",
+    "target": "pending-tickets"
+  },
+  {
+    "id": "29a3a65d9d496f2285e90ed5ee53dd5eb315598375917ecf44ce5ee77c71fe65",
+    "target": "paused-jobs"
+  }
+]

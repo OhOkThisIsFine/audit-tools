@@ -1,0 +1,74 @@
+{
+  "settings": {
+    "model": "none",
+    "tools": "static",
+    "policy": "all supplied text"
+  },
+  "repeats": 2,
+  "methods": [
+    {
+      "id": "files",
+      "version": "1",
+      "builtin": "file-first"
+    },
+    {
+      "id": "operations",
+      "version": "1",
+      "builtin": "operation-first"
+    }
+  ],
+  "cases": [
+    {
+      "id": "report-before",
+      "split": "development",
+      "task": "Find omitted categories in totals. Every top-level function with one inline numeric record parameter must sum all its fields.",
+      "files": [
+        {
+          "path": "cli.ts",
+          "text": "import { countTickets } from './totals.js';\nexport const commands = { report: countTickets };\n"
+        },
+        {
+          "path": "totals.ts",
+          "text": "export function countTickets(tickets: { open: number; pending: number; closed: number }) {\n  return tickets.open + tickets.closed;\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "report-after",
+      "split": "development",
+      "task": "Find omitted categories in totals. Every top-level function with one inline numeric record parameter must sum all its fields.",
+      "files": [
+        {
+          "path": "cli.ts",
+          "text": "import { countTickets } from './totals.js';\nexport const commands = { report: countTickets };\n"
+        },
+        {
+          "path": "totals.ts",
+          "text": "export function countTickets(tickets: { open: number; pending: number; closed: number }) {\n  return tickets.open + tickets.pending + tickets.closed;\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "utility-before",
+      "split": "held-out",
+      "task": "Find omitted categories in totals. Every top-level function with one inline numeric record parameter must sum all its fields.",
+      "files": [
+        {
+          "path": "summary.ts",
+          "text": "export function summarize(jobs: { running: number; paused: number; done: number }) {\n  return jobs.running + jobs.done;\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "utility-after",
+      "split": "held-out",
+      "task": "Find omitted categories in totals. Every top-level function with one inline numeric record parameter must sum all its fields.",
+      "files": [
+        {
+          "path": "summary.ts",
+          "text": "export function summarize(jobs: { running: number; paused: number; done: number }) {\n  return jobs.running + jobs.paused + jobs.done;\n}\n"
+        }
+      ]
+    }
+  ]
+}

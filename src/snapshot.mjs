@@ -1,7 +1,7 @@
 import { isUtf8 } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
 
-const source = /\.(?:[cm]?[jt]s|[jt]sx)$/i
+export const isScriptFile = path => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path)
 
 // Use raw objects, never checkout filters, text conversions or replacement refs.
 function git(root, args, input) {
@@ -44,7 +44,7 @@ function* blobs(root, selected) {
   }
 }
 
-export async function readSnapshot(root, revision = 'HEAD') {
+export async function readSnapshot(root, revision = 'HEAD', { allText = false } = {}) {
   if (typeof revision !== 'string' || !revision || revision.startsWith('-') || revision.includes('\0')) {
     throw new Error('Invalid Git revision')
   }
@@ -63,7 +63,7 @@ export async function readSnapshot(root, revision = 'HEAD') {
     }
     const path = name.toString()
     if (type === 'commit') gap(path, 'Git submodule contents are outside this snapshot')
-    else if (!source.test(path)) continue
+    else if (!allText && !isScriptFile(path)) continue
     else if (mode === '120000') gap(path, 'Source symlink was not followed')
     else selected.push({ path, oid })
   }

@@ -28,7 +28,10 @@ test('project instructions and quick start agree with the checkout', () => {
   assert.ok(readme.includes(`npx ${name}@${version} .`));
   assert.ok(readme.includes(`npm install --global ${name}`));
   assert.ok(readme.includes(`${name} /path/to/repo`));
-  assert.ok(readme.includes(`git clone --branch v${version} `));
+  assert.ok(readme.includes('node src/cli.mjs bench demo'));
+  assert.ok(read('docs/benchmark.md').includes('bench score'));
+  assert.ok(read('.github/pack-and-test.sh').includes('bench demo'));
+  for (const match of readme.matchAll(/\]\(([^)#]+)\)/g)) assert.ok(read(match[1]).length);
   assert.equal(bin[name], 'src/cli.mjs');
   assert.equal(bin['audit-code'], bin[name]);
   const command = 'node src/cli.mjs . --entry examples/commands.ts --expect examples/expected.json --evidence';
