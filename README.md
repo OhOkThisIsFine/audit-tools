@@ -11,7 +11,7 @@ results for specific inputs and calls that request the wrong operation.
 Use Git and Node.js 22.14 or newer. To audit the current Git repository once, run
 
 ```sh
-npx audit-tools@0.58.0 .
+npx audit-tools@0.59.0 .
 ```
 
 For repeated use, install the CLI globally.
@@ -28,12 +28,10 @@ workflow or `remediate-code`, install `audit-tools@0.57.39`.
 ### Run the example from source
 
 Clone the release so the auditor can read its Git history. A downloaded
-source archive lacks the commit needed for this example. To try the newer
-registry write checks, named re-exports and awaited calls on `main`, omit
-`--branch v0.58.0` from the clone command.
+source archive lacks the commit needed for this example.
 
 ```sh
-git clone --branch v0.58.0 https://github.com/OhOkThisIsFine/audit-tools.git
+git clone --branch v0.59.0 https://github.com/OhOkThisIsFine/audit-tools.git
 cd audit-tools
 npm ci
 npm run verify
