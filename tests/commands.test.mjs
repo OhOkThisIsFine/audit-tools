@@ -227,6 +227,50 @@ test('reassigned local and exported functions cannot supply stale handler eviden
   assert.deepEqual(gaps.map(g => g.reason), ['Unresolved handler for "go"', 'Unresolved handler for "other"']);
 });
 
+test('direct writes only invalidate the named entries of the affected object registry', () => {
+  const path = 'src/cli.ts';
+  const files = new Map([[path, `const ready = () => 'ready';
+export const COMMAND_ROUTES = { show: ready, preview: ready, status: ready };
+const verbs = { keep: ready };
+if (enabled) COMMAND_ROUTES['show'] = other;
+function disable() { delete (COMMAND_ROUTES as any).preview; }
+COMMAND_ROUTES.help = other;
+verbs.status = other;`]]);
+  const { commands, gaps } = discoverCommands(files);
+  assert.deepEqual(commands.map(c => [c.name, c.handler?.path, c.returnEvidence?.value]), [
+    ['show', undefined, undefined], ['preview', undefined, undefined],
+    ['status', path, 'ready'], ['keep', path, 'ready'],
+  ]);
+  assert.deepEqual(gaps.map(g => [g.path, g.line]), [[path, 4], [path, 5]]);
+  assert.match(gaps[0].reason, /show/);
+  assert.match(gaps[1].reason, /preview/);
+});
+
+test('writes to shadowed registries and reads of command properties preserve the handler', () => {
+  const source = `const commands = { go: () => true };
+function local(commands) { delete commands.go; }
+{ const commands = {}; commands['go'] = replacement; }
+const copy = commands.go;
+delete ({ copy: commands.go });
+other.go = commands.go;`;
+  for (const path of ['cli.js', 'cli.TS']) {
+    const { commands, gaps } = discoverCommands(new Map([[path, source]]));
+    assert.deepEqual(gaps, []);
+    assert.equal(commands[0].handler.path, path);
+    assert.equal(commands[0].returnEvidence.value, true);
+  }
+});
+
+test('TypeScript non-null assertions cannot hide writes to a registry entry', () => {
+  const files = new Map([['cli.ts', `const commands = { a: () => 1, b: () => 2, c: () => 3 };
+delete (commands.a!);
+commands!['b'] = replacement;
+delete commands['c'!];`]]);
+  const { commands, gaps } = discoverCommands(files);
+  assert.deepEqual(commands.map(c => c.handler), [null, null, null]);
+  assert.deepEqual(gaps.map(g => g.line), [2, 3, 4]);
+});
+
 test('writes through destructuring and loop targets invalidate only the assigned bindings', () => {
   const files = new Map([['cli.js', `let status = () => true, other = () => 1, loop = () => 2;
 const keep = () => 3;
