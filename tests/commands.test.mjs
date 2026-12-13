@@ -72,6 +72,73 @@ test('an indirect, conditional or deferred result leaves a reason instead of a v
   }
 });
 
+test('a single awaited call preserves the forwarded parameter, imported binding and literal options', () => {
+  const files = new Map([
+    ['cli.ts', "import { go } from './src/go.js'; const commands = { go };"],
+    ['src/go.ts', `import { step as start } from './api.js';
+export const go = async (args: string[]) => await start(args, {
+  mode: 'run', retry: false, count: -2, limit: null,
+} as const);`],
+    ['src/api.ts', "export { send as step } from './steps.js';"],
+    ['src/steps.ts', 'async function deliver(args, options) {}\nexport { deliver as send };'],
+  ]);
+  const { commands, gaps } = discoverCommands(files, 'cli.ts');
+  assert.deepEqual(gaps, []);
+  assert.match(commands[0].returnEvidence.reason, /Async/);
+  assert.deepEqual(commands[0].callEvidence, {
+    source: { path: 'src/go.ts', start: 2, end: 4 },
+    importSource: { path: 'src/go.ts', start: 1, end: 1 },
+    exportSource: { path: 'src/steps.ts', start: 2, end: 2 },
+    reExports: [{ path: 'src/api.ts', start: 1, end: 1 }],
+    value: { from: 'src/steps.ts', name: 'send', options: { mode: 'run', retry: false, count: -2, limit: null } },
+  });
+});
+
+test('a broken helper leaves the call unknown without invalidating the command registration', () => {
+  const files = new Map([
+    ['cli.ts', "import { step } from './worker.js'; const commands = { go: async x => await step(x, {}) };"],
+    ['worker.ts', 'export function step( {{{}'],
+  ]);
+  const { commands, gaps } = discoverCommands(files, 'cli.ts');
+  assert.deepEqual(gaps, []);
+  assert.equal(commands[0].handler.path, 'cli.ts');
+  assert.ok(commands[0].callEvidence.reason);
+  files.set('other.ts', "import { step } from './worker.js'; const commands = { step };");
+  const all = discoverCommands(files);
+  assert.ok(all.gaps.some(gap => gap.path === 'worker.ts'));
+  assert.equal(all.commands[1].handler, null);
+});
+
+test('a conditional, shadowed or dynamic call cannot establish an awaited delegation', () => {
+  for (const handler of [
+    'async args => { if (ok) await step(args, {}); }',
+    'async args => { await step(args, {}); await other(args); }',
+    'async args => step(args, {})',
+    'async step => await step(step, {})',
+    'async function step(args) { await step(args, {}); }',
+    'async args => await step?.(args, {})',
+    'async args => await step(other, {})',
+    'async args => await step(args, {}, extra)',
+    'async args => await step(args, { mode: "run", ...extra })',
+    'async args => await step(args, { mode: "run", mode: "stop" })',
+    'async args => await step(args, { [key]: 1 })',
+    'async args => await step(args, { __proto__: null })',
+    'async args => await step(args, { count: 9007199254740992 })',
+    'async args => await missing(args, {})',
+    'async args => await renamed(args, {})',
+  ]) {
+    const files = new Map([
+      ['cli.ts', `import { step, absent as renamed } from './worker.js';
+const commands = { go: ${handler} };`],
+      ['worker.ts', 'export function step(args, options) {}'],
+    ]);
+    const { commands, gaps } = discoverCommands(files);
+    assert.deepEqual(gaps, [], handler);
+    assert.ok(commands[0].callEvidence?.reason, handler);
+    assert.equal(commands[0].callEvidence.value, undefined, handler);
+  }
+});
+
 test('parameter evidence records the position and conversion before any inventory is read', () => {
   const path = 'cli.ts';
   const files = new Map([[path, `const commands = {

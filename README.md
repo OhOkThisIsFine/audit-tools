@@ -3,8 +3,8 @@
 Which commands did the review plan miss? Can the right handler return the wrong
 value? The auditor reads a frozen Git tree, finds static command registries,
 traces handlers and produces one review question per resolved command. An
-independent inventory can expose missing commands, wrong handlers and incorrect
-results for specific inputs.
+independent inventory can expose missing commands, wrong handlers, incorrect
+results for specific inputs and calls that request the wrong operation.
 
 ## Try it
 
@@ -54,7 +54,7 @@ for the complete command line.
 | --- | --- |
 | `--ref revision` | Resolve a commit, branch or tag once before reading files. |
 | `--entry path` | Look for registrations in one repository-relative file. Imports can still resolve elsewhere in the same commit. |
-| `--expect file` | Read an independent JSON array after discovery. Each row needs `entry`, `name` and `handler` strings. Optionally add `returns` or `cases`. Paths in the rows are relative to the Git root. |
+| `--expect file` | Read an independent JSON array after discovery. Each row needs `entry`, `name` and `handler` strings. Add `returns` or `cases` for results and `awaits` for an async call. Paths are relative to the Git root. |
 | `--evidence` | Include cited source lines. Overlapping ranges in the same file appear once. |
 
 ## Read the results
@@ -101,7 +101,7 @@ For an input-independent result, use `returns` alone.
 Each operation's `returnEvidence` records a literal value, a zero-based
 `argumentIndex` with any conversion, or a reason the result is unknown.
 Discovery reads only the snapshot. Comparison applies the supplied arguments
-afterward. Omit both `returns` and `cases` for a wiring check alone.
+afterward. Supply only `entry`, `name` and `handler` to check registration alone.
 
 Arguments and expected returns can be `null`, strings, booleans or finite
 JavaScript numbers. Integers must be in the safe integer range because JSON
@@ -121,8 +121,50 @@ outcome from `mismatched` to `matched`. Both reports identify the same handler.
 To compare your own revisions, run the command twice with different `--ref`
 values and the same `--expect` file. Keep the commit and cited lines together.
 
+### Check an awaited operation
+
+Use the current source checkout for this feature. The published 0.58.0
+example above predates it. Suppose the `report` command in `cli.ts` must
+request a summary from `runStep`, a function exported by `steps.ts`.
+
+```ts
+import { runStep } from './steps.js';
+export const commands = {
+  report: async argv => { await runStep(argv, { mode: 'summary' }); }
+};
+```
+
+Put the requirement in an independent inventory and keep it fixed when
+comparing revisions.
+
+```json
+[
+  {
+    "entry": "cli.ts", "name": "report", "handler": "cli.ts",
+    "awaits": { "from": "steps.ts", "name": "runStep", "options": { "mode": "summary" } }
+  }
+]
+```
+
+Use the implementing file and its exported name, even if the handler imports
+an alias through a re-export. The handler must directly await one named
+relative import, forwarding its sole plain parameter and a flat object of
+literal options. The keys, types and values must match exactly in any order.
+Options use the same primitive values as returns. Branches, additional
+statements, spreads, dynamic values and unresolved imports leave the call
+unknown.
+
+Changing `'summary'` to `'detail'` keeps the handler match but adds a mismatch
+to `comparison.calls`. Using `argv[0]` instead adds an `unknown` with a reason.
+The operation's `callEvidence` cites the await and, when resolved, the import,
+any re-exports and the final export. A match establishes which call the source
+requests. Whether the helper ran or produced the summary still needs review.
+Requested async returns remain unknown in `comparison.outcomes`.
+
+### Exit codes
+
 Exit 0 means no gaps in the requested checks. Exit 1 means a discovery gap,
-a missing or incorrect handler, or a mismatched or unknown requested return.
+a missing or incorrect handler, or a mismatched or unknown requested return or call.
 Exit 2 means invalid input or an execution failure.
 
 ## Boundaries

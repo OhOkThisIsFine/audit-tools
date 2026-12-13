@@ -14,9 +14,10 @@ show what we know, cite the source, and say which questions remain unanswered.
   results with an optional independent inventory. `src/cli.mjs` exposes the command line.
 
 A planned question is still unreviewed. A handler match establishes only which
-implementation was found. Compare `returns` or input `cases` after discovery.
-Count registrations separately from cases and keep unknowns distinct from
-mismatches. Do not count source bytes as model tokens.
+implementation was found. Compare `returns`, input `cases` or an `awaits` request
+after discovery. A matching call leaves runtime effects unverified. Count
+registrations, return cases and calls separately. Keep unknowns distinct
+from mismatches. Do not count source bytes as model tokens.
 
 When extending outcome checks, start with a failing example and hold the
 independent expectation fixed across revisions, as in `tests/snapshot.test.mjs`.

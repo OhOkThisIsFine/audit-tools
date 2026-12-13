@@ -78,6 +78,48 @@ test('the same command and handler fail then satisfy one independent return expe
   assert.deepEqual(outcomes.mismatched, [])
 })
 
+test('an awaited step can use the wrong executor even when the command handler matches', t => {
+  const entry = 'cli.ts'
+  const handler = 'synthesize.ts'
+  const name = 'synthesize'
+  const expected = {
+    from: 'steps.ts', name: 'runStep', options: { mode: 'executor', preferredExecutor: 'synthesis_executor' }
+  }
+  const { root, git, runAudit } = commandFixture(t, { entry, handler, name, awaits: expected })
+  writeFileSync(join(root, entry), "import { synthesize } from './synthesize.js';\nexport const commands = { synthesize };")
+  writeFileSync(join(root, 'steps.ts'), "throw Error('must not run');\nexport async function runStep(argv, options) {}")
+  function revision(executor) {
+    writeFileSync(join(root, handler), `import { runStep } from './steps.js';
+export async function synthesize(argv) {
+  await runStep(argv, {
+    mode: 'executor', preferredExecutor: ${executor}
+  });
+}`)
+    git(['add', entry, handler, 'steps.ts'])
+    git(['commit', '-qm', executor])
+    return git(['rev-parse', 'HEAD'])
+  }
+  const wrong = revision("'synthesis_narrative_executor'")
+  const fixed = revision("'synthesis_executor'")
+  const dynamic = revision('argv[0]')
+  const empty = { matched: [], mismatched: [], unknown: [] }
+  function audit(commit, exit) {
+    const { comparison, gaps } = runAudit(commit, exit)
+    assert.deepEqual(gaps, [])
+    assert.equal(comparison.matched, 1)
+    assert.deepEqual(comparison.outcomes, empty)
+    return comparison.calls
+  }
+  const check = { entry, name, expected, source: { path: handler, start: 3, end: 5 } }
+  const actual = { ...expected, options: { mode: 'executor', preferredExecutor: 'synthesis_narrative_executor' } }
+  assert.deepEqual(audit(wrong, 1), { ...empty, mismatched: [{ ...check, actual }] })
+  assert.deepEqual(audit(fixed, 0), { ...empty, matched: [{ ...check, actual: expected }] })
+  const calls = audit(dynamic, 1)
+  const { reason } = calls.unknown[0]
+  assert.ok(reason)
+  assert.deepEqual(calls, { ...empty, unknown: [{ ...check, reason }] })
+})
+
 test('a named re-export must reach the expected handler even when both return the same value', t => {
   const reference = { entry: 'cli.ts', name: 'force', handler: 'worker.ts' }
   const { root, git, runAudit } = commandFixture(t, { ...reference, returns: 'ready' })

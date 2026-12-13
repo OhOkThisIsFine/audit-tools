@@ -50,9 +50,6 @@ function parameterReturn(fn, node, stringConflict) {
 // Only read syntax. Even a single return inside a branch or nested function
 // doesn't establish what the registered handler returns.
 function directReturn(fn, stringConflict) {
-  if (fn.asteriskToken || fn.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword)) {
-    return { reason: 'Async or generator handler' };
-  }
   if (fn.parameters.some(p => p.initializer || !ts.isIdentifier(p.name))) {
     return { reason: 'Default or destructured parameter' };
   }
@@ -65,6 +62,12 @@ function directReturn(fn, stringConflict) {
     expression = statements[0].expression;
   }
   const node = unwrap(expression);
+  const value = literalValue(node);
+  if (isComparableValue(value)) return { value, source: span(node) };
+  return parameterReturn(fn, node, stringConflict) ?? { source: span(node), reason: 'Unsupported return expression' };
+}
+
+function literalValue(node) {
   let value;
   if (ts.isStringLiteralLike(node)) value = node.text;
   else if (node.kind === ts.SyntaxKind.TrueKeyword) value = true;
@@ -75,13 +78,63 @@ function directReturn(fn, stringConflict) {
     const operand = unwrap(node.operand);
     if (ts.isNumericLiteral(operand)) value = -Number(operand.text);
   }
-  if (isComparableValue(value)) return { value, source: span(node) };
-  return parameterReturn(fn, node, stringConflict) ?? { source: span(node), reason: 'Unsupported return expression' };
+  return value;
+}
+
+// Keep the requested call separate from return evidence. Resolve its import
+// only if this function is actually registered as a command.
+function awaitedCall(fn) {
+  const [parameter] = fn.parameters;
+  if (fn.asteriskToken || fn.parameters.length !== 1 || !ts.isIdentifier(parameter.name) ||
+    parameter.name.text === 'this' || parameter.initializer || parameter.dotDotDotToken) {
+    return { reason: 'Expected a non-generator handler with one plain parameter' };
+  }
+  let expression = fn.body;
+  if (ts.isBlock(expression)) {
+    const [statement] = expression.statements;
+    if (expression.statements.length !== 1 ||
+      !(ts.isExpressionStatement(statement) || ts.isReturnStatement(statement)) || !statement.expression) {
+      return { reason: 'Expected a single unconditional await' };
+    }
+    expression = statement.expression;
+  }
+  const awaited = unwrap(expression);
+  if (!ts.isAwaitExpression(awaited)) return { reason: 'Expected a single unconditional await' };
+  const source = span(awaited);
+  const call = unwrap(awaited.expression);
+  if (!ts.isCallExpression(call) || call.questionDotToken || !ts.isIdentifier(call.expression) ||
+    call.expression.text === parameter.name.text ||
+    (ts.isFunctionExpression(fn) && fn.name?.text === call.expression.text)) {
+    return { reason: 'Expected a direct call to an imported function', source };
+  }
+  const args = call.arguments;
+  const input = unwrap(args[0]);
+  const options = unwrap(args[1]);
+  if (args.length !== 2 || !ts.isIdentifier(input) || input.text !== parameter.name.text ||
+    !ts.isObjectLiteralExpression(options)) {
+    return { reason: 'Expected the handler parameter followed by an options object', source };
+  }
+  const fields = new Map();
+  for (const field of options.properties) {
+    if (!ts.isPropertyAssignment(field) || !(ts.isIdentifier(field.name) || ts.isStringLiteral(field.name))) {
+      return { reason: 'Expected explicit named options', source };
+    }
+    const key = field.name.text;
+    const value = literalValue(unwrap(field.initializer));
+    if (key === '__proto__' || fields.has(key) || !isComparableValue(value)) {
+      return { reason: 'Expected unique options with primitive literal values', source };
+    }
+    fields.set(key, value);
+  }
+  return { source, local: call.expression.text, options: Object.fromEntries(fields) };
 }
 
 function describeHandler(declaration, stringConflict) {
   const fn = ts.isVariableDeclaration(declaration) ? unwrap(declaration.initializer) : declaration;
-  return { handler: span(declaration), returnEvidence: directReturn(fn, stringConflict) };
+  const isAsync = fn.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword);
+  const returnEvidence = isAsync || fn.asteriskToken
+    ? { reason: 'Async or generator handler' } : directReturn(fn, stringConflict);
+  return { handler: span(declaration), returnEvidence, call: isAsync ? awaitedCall(fn) : undefined };
 }
 
 // A var inside a loop or block can write the same binding as a module-level
@@ -191,10 +244,20 @@ export function discoverCommands(files, entry) {
     gaps.push({ path, line, reason });
   }
 
-  function readModule(path) {
-    if (modules.has(path)) return modules.get(path);
+  function readModule(path, reportGaps = true) {
+    const info = modules.get(path) ?? parseModule(path);
+    // An unreadable helper leaves an awaited call unknown. Report its parse
+    // errors as discovery gaps only if we also need it for a registration.
+    if (reportGaps && info.errors.length) {
+      for (const error of info.errors) gaps.push(error);
+      info.errors.length = 0;
+    }
+    return info;
+  }
+
+  function parseModule(path) {
     const source = ts.createSourceFile(path, files.get(path), ts.ScriptTarget.Latest, true);
-    const info = { tables: [], locals: new Map(), imports: new Map(), exports: new Map(),
+    const info = { errors: [], tables: [], locals: new Map(), imports: new Map(), exports: new Map(),
       targets: new Map(), stringConflict: false };
     modules.set(path, info);
     if (source.isDeclarationFile) return info;
@@ -203,13 +266,13 @@ export function discoverCommands(files, entry) {
     const diagnostics = /** @type {ts.SourceFile & {parseDiagnostics?: readonly ts.DiagnosticWithLocation[]}} */
       (source).parseDiagnostics;
     if (!diagnostics) {
-      gaps.push({ path, line: 1, reason: 'TypeScript parser diagnostics unavailable' });
+      info.errors.push({ path, line: 1, reason: 'TypeScript parser diagnostics unavailable' });
       return info;
     }
     if (diagnostics.length) {
       for (const error of diagnostics) {
         const line = source.getLineAndCharacterOfPosition(error.start).line + 1;
-        gaps.push({ path, line, reason: ts.flattenDiagnosticMessageText(error.messageText, '\n') });
+        info.errors.push({ path, line, reason: ts.flattenDiagnosticMessageText(error.messageText, '\n') });
       }
       return info;
     }
@@ -242,7 +305,7 @@ export function discoverCommands(files, entry) {
         const name = id.text;
         localNames.add(name);
         if (declaration) bind(info.locals, name, declaration);
-        if (exported) bind(info.exports, name, declaration ? { name } : null);
+        if (exported) bind(info.exports, name, declaration ? { name, source: span(id) } : null);
       }
       if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
         define(statement.name, statement);
@@ -307,7 +370,13 @@ export function discoverCommands(files, entry) {
     }
     if (!ts.isIdentifier(value)) return null;
     if (!info.imports.has(value.text)) return info.locals.get(value.text);
-    let binding = info.imports.get(value.text);
+    const resolved = resolveImport(info, path, info.imports.get(value.text));
+    if (!resolved) return null;
+    const { target, reExports } = resolved;
+    return reExports.length ? { ...target, reExports } : target;
+  }
+
+  function resolveImport(info, path, binding, { reportGaps = true } = {}) {
     const reExports = [];
     // Each cached binding identifies one name in one module. A chain can
     // legitimately revisit the same module through a different export.
@@ -319,7 +388,7 @@ export function discoverCommands(files, entry) {
       if (!info.targets.has(specifier)) info.targets.set(specifier, importedPath(path, specifier));
       path = info.targets.get(specifier);
       if (!path || !files.has(path)) return null;
-      info = readModule(path);
+      info = readModule(path, reportGaps);
       const next = info.exports.get(name);
       if (!next) return null;
       if (next.specifier !== undefined) {
@@ -330,11 +399,25 @@ export function discoverCommands(files, entry) {
         binding = info.imports.get(next.name);
         if (binding) reExports.push(next.source, binding.source);
       } else {
-        const handler = info.locals.get(next.name);
-        return handler && reExports.length ? { ...handler, reExports } : handler;
+        const target = info.locals.get(next.name);
+        return target && { target, name, reExports, exportSource: next.source };
       }
     }
     return null;
+  }
+
+  function resolveCall(path, call) {
+    if (call.reason) return call;
+    const info = modules.get(path);
+    const binding = info.imports.get(call.local);
+    const callee = resolveImport(info, path, binding, { reportGaps: false });
+    const { source, options } = call;
+    if (!callee) return { source, reason: 'Could not resolve the awaited named import' };
+    const { target, name, reExports, exportSource } = callee;
+    return {
+      source, importSource: binding.source, exportSource, ...(reExports.length ? { reExports } : {}),
+      value: { from: target.handler.path, name, options },
+    };
   }
 
   for (const [path, text] of files) {
@@ -388,7 +471,9 @@ export function discoverCommands(files, entry) {
       } else if (!target) {
         gaps.push({ path, line, reason: `Unresolved handler for "${name}"` });
       } else {
-        commands.push({ name, declaration, ...target });
+        const { call, ...details } = target;
+        if (call) details.callEvidence = resolveCall(target.handler.path, call);
+        commands.push({ name, declaration, ...details });
         continue;
       }
       commands.push({ name, declaration, handler: null });
