@@ -22,6 +22,32 @@ test('one operation per command, one copy of each cited line', () => {
   assert.equal('evidence' in planReview(snapshot), false);
 });
 
+test('aliases cite the re-export chain in order and share one copy of the implementation', () => {
+  const files = new Map([
+    ['cli.ts', `import { run, forwarded } from './api/index.js';
+const commands = { run, force: forwarded, again: forwarded };`],
+    ['api/index.ts', `export { go as forwarded } from './bridge.js';
+const handler = value => String(value);
+export { handler as run };`],
+    ['api/bridge.ts', "export { run as go } from './index.js';"],
+  ]);
+  const input = { ...snapshot, files };
+  const plan = planReview(input, { entry: 'cli.ts', evidence: true });
+  assert.deepEqual(plan.gaps, []);
+  assert.equal(plan.inventory.assigned, 3);
+  const chain = [{ path: 'api/index.ts', start: 1, end: 1 }, { path: 'api/bridge.ts', start: 1, end: 1 }];
+  assert.deepEqual(plan.operations.map(op => op.reExports), [undefined, chain, chain]);
+  assert.deepEqual(plan.operations, planReview(input).operations);
+  assert.equal(plan.evidence.filter(block => block.path === 'api/bridge.ts').length, 1);
+  assert.deepEqual(plan.evidence.filter(block => block.path === 'api/index.ts'), [{
+    path: 'api/index.ts', start: 1, end: 2, text: files.get('api/index.ts').split('\n').slice(0, 2).join('\n'),
+  }]);
+  const row = { entry: 'cli.ts', handler: 'api/index.ts', cases: [{ args: [42], returns: '42' }] };
+  const result = compareInventory(plan, ['run', 'force', 'again'].map(name => ({ ...row, name })));
+  assert.equal(result.matched, 3);
+  assert.deepEqual(result.outcomes.matched.map(c => c.source.path), Array(3).fill(row.handler));
+});
+
 test('the reference cannot seed detection or turn broad file coverage into command coverage', () => {
   const plan = planReview(snapshot);
   const row = { entry: 'cli.ts', name: 'absent', handler: 'worker.ts' };

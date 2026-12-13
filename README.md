@@ -60,7 +60,9 @@ for the complete command line.
 ## Read the results
 
 Each operation has a command name, a registration and a handler with inclusive
-one-based line numbers. The question asks what outcome the contract requires.
+one-based line numbers. For a re-exported handler, `reExports` lists the
+forwarding statements in the order followed from the registration to the
+implementation. The question asks what outcome the contract requires.
 The inventory reports files read, declared commands, assigned questions and the
 UTF-8 size of the deduplicated excerpts using LF separators. No model is called.
 
@@ -128,8 +130,17 @@ Exit 2 means invalid input or an execution failure.
 The detector looks for top-level literal tuple lists or object maps named
 `commands`, `routes`, `verbs`, `commandTable` or `commandRoutes`, including common
 case and underscore variants. It supports inline functions, local declarations
-and named relative imports. JavaScript imports prefer an exact committed file.
-Other imports use TypeScript resolution against the snapshot.
+and named relative imports. It follows explicit named re-exports such as
+`export { run as force } from './worker.js'` and separate named imports
+and exports. Each step resolves relative to the file containing it. JavaScript
+imports prefer an exact committed file. Other imports use TypeScript resolution
+against the snapshot.
+
+In the inventory, use the file that implements the handler as `handler`.
+Two commands that reach the same function get separate questions. Their
+shared source appears once with `--evidence`. Missing targets, conflicting
+exports and cycles leave a gap. The detector does not follow wildcard exports,
+namespace exports, type-only bindings or package imports.
 
 A write to a handler binding can invalidate its original return. For example,
 in the following registry the loop replaces `go`. The auditor reports an
