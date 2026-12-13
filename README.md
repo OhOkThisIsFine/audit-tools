@@ -28,7 +28,9 @@ workflow or `remediate-code`, install `audit-tools@0.57.39`.
 ### Run the example from source
 
 Clone the release so the auditor can read its Git history. A downloaded
-source archive lacks the commit needed for this example.
+source archive lacks the commit needed for this example. To try the newer
+registry write checks, named re-exports and awaited calls on `main`, omit
+`--branch v0.58.0` from the clone command.
 
 ```sh
 git clone --branch v0.58.0 https://github.com/OhOkThisIsFine/audit-tools.git
@@ -69,8 +71,9 @@ UTF-8 size of the deduplicated excerpts using LF separators. No model is called.
 With `--expect`, `comparison.matched` counts commands found under the expected
 entry and name with the expected handler path. A handler can match even when
 its result is wrong. Look in `comparison.outcomes` for the individual return
-checks. Additional commands are informational because the inventory may cover
-only part of the repository. Every question still needs review.
+checks. When a row requests `awaits`, `comparison.calls` reports the call
+checks separately. Additional commands are informational because the inventory
+may cover only part of the repository. Every question still needs review.
 
 ### Check results for specific inputs
 
@@ -123,9 +126,8 @@ values and the same `--expect` file. Keep the commit and cited lines together.
 
 ### Check an awaited operation
 
-Use the current source checkout for this feature. The published 0.58.0
-example above predates it. Suppose the `report` command in `cli.ts` must
-request a summary from `runStep`, a function exported by `steps.ts`.
+Suppose the `report` command in `cli.ts` must request a summary from
+`runStep`, a function exported by `steps.ts`.
 
 ```ts
 import { runStep } from './steps.js';
@@ -150,9 +152,10 @@ Use the implementing file and its exported name, even if the handler imports
 an alias through a re-export. The handler must directly await one named
 relative import, forwarding its sole plain parameter and a flat object of
 literal options. The keys, types and values must match exactly in any order.
-Options use the same primitive values as returns. Branches, additional
-statements, spreads, dynamic values and unresolved imports leave the call
-unknown.
+Use identifiers or quoted strings as option keys and the same primitive
+values as returns. The inventory rejects `__proto__` because it has special
+meaning in an object literal. Branches, additional statements, spreads,
+dynamic values and unresolved imports leave the call unknown.
 
 Changing `'summary'` to `'detail'` keeps the handler match but adds a mismatch
 to `comparison.calls`. Using `argv[0]` instead adds an `unknown` with a reason.
@@ -205,7 +208,11 @@ cites the write as a gap and marks any requested result for `status` unknown.
 This applies even if the write is conditional. Other keys and writes to a
 separate binding with the same name leave the original handler intact.
 
-This check covers named properties and literal keys in the declaring file.
+This check covers named properties and primitive literal keys in the declaring
+file. For example, `delete commands[true]` removes the key `"true"`. A default
+parameter that writes to the outer registry still counts even when the function
+body declares a separate local registry.
+
 It can miss changes through aliases, dynamic keys, calls such as `Object.assign`,
 whole-registry replacements and changes to tuple lists. Computed registrations,
 duplicate names within a file and unresolved handlers can also leave gaps.

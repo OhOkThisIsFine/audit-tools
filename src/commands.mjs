@@ -11,10 +11,10 @@ function unwrap(node) {
   return node;
 }
 
-function span(node) {
+function span(node, last = node) {
   const source = node.getSourceFile();
   const line = pos => source.getLineAndCharacterOfPosition(pos).line + 1;
-  return { path: source.fileName, start: line(node.getStart()), end: line(node.end - 1) };
+  return { path: source.fileName, start: line(node.getStart()), end: line(last.end - 1) };
 }
 
 // JSON parsing can round distinct integers to the same Number.
@@ -149,7 +149,8 @@ function isModuleVar(list) {
 function localChecker(source) {
   // TypeScript 5.9's internal allowNonTsExtensions keeps snapshot paths like
   // cli.TS eligible for binding without changing the case of their citations.
-  const options = { allowJs: true, allowNonTsExtensions: true, noLib: true, noResolve: true, types: [] };
+  const options = { target: source.languageVersion, allowJs: true, allowNonTsExtensions: true,
+    noLib: true, noResolve: true, types: [] };
   return ts.createProgram([source.fileName], options, {
     getSourceFile: path => path === source.fileName ? source : undefined,
     fileExists: path => path === source.fileName,
@@ -163,6 +164,20 @@ function localChecker(source) {
   }).getTypeChecker();
 }
 
+function receiverDeclarations(checker, receiver) {
+  let symbol = checker.getSymbolAtLocation(receiver);
+  // A parameter initializer runs outside the function body. TypeScript can
+  // still resolve its references to a function declared inside that body.
+  for (let node = receiver.parent; node && symbol; node = node.parent) {
+    if (!ts.isParameter(node)) continue;
+    const fn = node.parent;
+    if (!('body' in fn) || !symbol.declarations?.some(d => d.parent === fn.body)) continue;
+    if (ts.isFunctionExpression(fn) && fn.name?.text === receiver.text) return [fn];
+    symbol = checker.resolveName(receiver.text, fn.parent, ts.SymbolFlags.Value, false);
+  }
+  return symbol?.declarations;
+}
+
 // A write makes the initializer unreliable. Prefer a gap to choosing which
 // branch ran. Handler binding checks can also flag a shadowed name.
 function checkBindings(source, info) {
@@ -173,20 +188,30 @@ function checkBindings(source, info) {
     while (ts.isNonNullExpression(target)) target = unwrap(target.expression);
     return target;
   }
+  function literalKey(node) {
+    const sign = ts.isPrefixUnaryExpression(node) ? node.operator : undefined;
+    const key = sign === undefined ? node : writeTarget(node.operand);
+    const value = ts.isBigIntLiteral(key) ? BigInt(key.text.slice(0, -1)) : literalValue(key);
+    if (sign === undefined) return value === undefined ? undefined : String(value);
+    if (sign === ts.SyntaxKind.MinusToken && (typeof value === 'number' || typeof value === 'bigint')) {
+      return String(-value);
+    }
+    if (sign === ts.SyntaxKind.PlusToken && typeof value === 'number') return String(value);
+  }
   function recordWrite(target) {
     if (!info.tables.length) return;
     const property = ts.isPropertyAccessExpression(target);
     if (!property && !ts.isElementAccessExpression(target)) return;
     const receiver = writeTarget(target.expression);
     if (!ts.isIdentifier(receiver)) return;
-    const key = property ? target.name : writeTarget(target.argumentExpression);
-    if (!property && !ts.isStringLiteralLike(key) && !ts.isNumericLiteral(key)) return;
+    const key = property ? target.name.text : literalKey(writeTarget(target.argumentExpression));
+    if (key === undefined) return;
     for (const { declaration, writes } of info.tables) {
-      if (!writes || declaration.name.text !== receiver.text || writes.has(key.text)) continue;
+      if (!writes || declaration.name.text !== receiver.text || writes.has(key)) continue;
       checker ??= localChecker(source);
-      const bindings = checker.getSymbolAtLocation(receiver)?.declarations;
+      const bindings = receiverDeclarations(checker, receiver);
       if (bindings && !bindings.includes(declaration)) continue;
-      writes.set(key.text, target);
+      writes.set(key, target);
     }
   }
   function invalidate(node) {
@@ -305,7 +330,7 @@ export function discoverCommands(files, entry) {
         const name = id.text;
         localNames.add(name);
         if (declaration) bind(info.locals, name, declaration);
-        if (exported) bind(info.exports, name, declaration ? { name, source: span(id) } : null);
+        if (exported) bind(info.exports, name, declaration ? { name, source: span(statement, id) } : null);
       }
       if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
         define(statement.name, statement);

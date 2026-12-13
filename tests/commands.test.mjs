@@ -376,6 +376,48 @@ verbs.status = other;`]]);
   assert.match(gaps[1].reason, /preview/);
 });
 
+test('literal write keys use the JavaScript property name', () => {
+  const files = new Map([['cli.js', `const commands = {
+  true: () => 1, false: () => 2, null: () => 3, '-1': () => 4, '0': () => 5,
+  '16': () => 6, '-20': () => 7, '3': () => 8, '1': () => 9, keep: () => 10,
+};
+delete commands[true];
+commands[false] = replacement;
+delete commands[null];
+commands[-1] = replacement;
+delete commands[-0];
+commands[0x10n] = replacement;
+delete commands[-20n];
+commands[+3] = replacement;
+function local(commands) { delete commands[1n]; }
+delete commands[other];`]]);
+  const { commands, gaps } = discoverCommands(files);
+  assert.deepEqual(commands.filter(c => c.handler).map(c => c.name), ['1', 'keep']);
+  assert.deepEqual(gaps.map(g => g.line), [5, 6, 7, 8, 9, 10, 11, 12]);
+});
+
+test('a default parameter sees outer bindings before the function body scope', () => {
+  const registry = "export const commands = { status: () => 'ready' };\n";
+  for (const body of ['const commands = {};', 'var commands = {};', 'function commands() {}']) {
+    const write = `function clear(a = delete commands.status) { ${body} } clear();`;
+    const { commands, gaps } = discoverCommands(new Map([['cli.js', registry + write]]));
+    assert.equal(commands[0].handler, null, body);
+    assert.deepEqual(gaps.map(g => g.line), [2], body);
+  }
+  const local = `function outer(commands) {
+  function clear(a = delete commands.status) { function commands() {} }
+  clear();
+}
+outer({});
+function local(commands, a = delete commands.status) {}
+local({});
+const named = function commands(a = delete commands.status) { function commands() {} };
+named();`;
+  const result = discoverCommands(new Map([['cli.js', registry + local]]));
+  assert.deepEqual(result.gaps, []);
+  assert.equal(result.commands[0].returnEvidence.value, 'ready');
+});
+
 test('writes to shadowed registries and reads of command properties preserve the handler', () => {
   const source = `const commands = { go: () => true };
 function local(commands) { delete commands.go; }

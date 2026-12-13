@@ -158,7 +158,10 @@ test('registry writes cannot leave a stale command match', async t => {
     return git(['rev-parse', 'HEAD'])
   }
   const original = revision('')
-  for (const change of ["commands.status = () => 'busy';", 'delete commands.status;']) {
+  for (const change of [
+    "commands.status = () => 'busy';", 'delete commands.status;',
+    'function clear(a = delete commands.status) { const commands = {}; } clear();'
+  ]) {
     await t.test(change, () => {
       const { gaps, inventory, comparison } = runAudit(revision(change), 1)
       assert.deepEqual(gaps.map(({ path, line }) => [path, line]), [[entry, 2]])
