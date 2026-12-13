@@ -29,6 +29,8 @@ function indexClaims(run) {
   return { cases, attempts };
 }
 
+const byId = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+
 /** A content-ordered packet for an independent judge. No method or run labels. */
 export function blind(run) {
   const { cases } = indexClaims(run);
@@ -36,8 +38,8 @@ export function blind(run) {
     cases: Array.from(cases.values(), ({ digest, task, files, findings }) => ({
       id: digest, task,
       files: files.map(({ path, text }) => ({ path, text })),
-      findings: [...findings.keys()].sort().map(id => findings.get(id)),
-    })).sort((a, b) => a.id < b.id ? -1 : 1),
+      findings: [...findings.values()].sort(byId),
+    })).sort(byId),
   };
 }
 

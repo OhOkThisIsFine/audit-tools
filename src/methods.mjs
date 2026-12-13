@@ -28,14 +28,14 @@ function collectTerms(expr, parameter, fields) {
 }
 
 function handlerScopes(files, unresolved) {
-  const { commands, gaps } = discoverCommands(files);
+  const { commands, gaps } = discoverCommands(files, undefined, true);
   for (const { path, line, reason } of gaps) unresolved.push(`${path}:${line} ${reason}`);
   if (!commands.length && !gaps.length) unresolved.push('No command registry found.');
   const scopes = new Map();
-  for (const { handler } of commands) {
+  for (const { handler, offset } of commands) {
     if (!handler) continue;
     if (!scopes.has(handler.path)) scopes.set(handler.path, new Set());
-    scopes.get(handler.path).add(`${handler.start}-${handler.end}`);
+    scopes.get(handler.path).add(offset);
   }
   return scopes;
 }
@@ -50,17 +50,18 @@ export function audit(method, { files }) {
   const findings = [];
   const unresolved = [];
   const scopes = method === 'operation-first' ? handlerScopes(sources, unresolved) : undefined;
-  let inspected = 0;
+  let inspected = false;
   for (const [path, text] of sources) {
-    if (scopes && !scopes.has(path)) continue;
+    const offsets = scopes?.get(path);
+    if (scopes && !offsets) continue;
     const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
     const lineAt = pos => source.getLineAndCharacterOfPosition(pos).line + 1;
     for (const fn of source.statements) {
       if (!ts.isFunctionDeclaration(fn) || !fn.body) continue;
-      if (scopes && !scopes.get(path).has(`${lineAt(fn.getStart())}-${lineAt(fn.end - 1)}`)) continue;
+      if (offsets && !offsets.has(fn.getStart())) continue;
       const input = categories(fn);
       if (!input) continue;
-      inspected++;
+      inspected = true;
       const [statement] = fn.body.statements;
       if (fn.body.statements.length !== 1 || !ts.isReturnStatement(statement) || !statement.expression ||
         !collectTerms(statement.expression, input.parameter, input.fields)) {

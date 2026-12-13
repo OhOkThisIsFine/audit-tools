@@ -1,7 +1,7 @@
 import { meters, validateRun } from './benchmark.mjs';
 import { grade } from './judge.mjs';
 
-const ratio = (n, denominator) => denominator ? n / denominator : null;
+const ratio = (n, denominator) => n == null || !denominator ? null : n / denominator;
 
 // Sum like-for-like measurements only. A partial bill can look cheaper than
 // the real one, especially if the missing usage came from a failed run.
@@ -31,8 +31,8 @@ function summarize(rows) {
     judgedPrecision: ratio(confirmed, confirmed + falsePositives),
     elapsedMs: sum(row => row.elapsedMs),
     usage, measured, tokens,
-    tokensPerConfirmed: tokens == null ? null : ratio(tokens, confirmed),
-    costUSDPerConfirmed: usage.costUSD == null ? null : ratio(usage.costUSD, confirmed),
+    tokensPerConfirmed: ratio(tokens, confirmed),
+    costUSDPerConfirmed: ratio(usage.costUSD, confirmed),
   };
 }
 
@@ -45,26 +45,26 @@ export function report(run, key, decisions = []) {
   const pairs = [];
   const groups = new Map();
   let incomplete = false;
+  let outcomes;
   for (const [i, attempt] of run.attempts.entries()) {
     const { caseId, method, repeat, status, unresolved, elapsedMs, usage, error } = attempt;
     const { split } = cases.get(caseId);
     const row = { method, status, error, unresolved, ...grades[i], elapsedMs, usage };
     if (status === 'failed' || row.pending.length) incomplete = true;
     // validateRun guarantees one contiguous group per case and repetition.
-    if (i % run.methods.length === 0) pairs.push({ caseId, split, repeat, results: [], targets: [] });
+    if (i % run.methods.length === 0) {
+      const entries = targets.get(caseId).map(({ id }) => ({ id, foundBy: [], missedBy: [] }));
+      outcomes = new Map(entries.map(entry => [entry.id, entry]));
+      pairs.push({ caseId, split, repeat, results: [], targets: entries });
+    }
+    for (const target of row.found) outcomes.get(target).foundBy.push(method);
+    for (const target of row.missed) outcomes.get(target).missedBy.push(method);
     pairs.at(-1).results.push(row);
     const id = JSON.stringify([split, method]);
     if (!groups.has(id)) groups.set(id, { split, method, trials: new Map() });
     const { trials } = groups.get(id);
     if (!trials.has(repeat)) trials.set(repeat, []);
     trials.get(repeat).push(row);
-  }
-  for (const pair of pairs) {
-    pair.targets = targets.get(pair.caseId).map(({ id }) => ({
-      id,
-      foundBy: pair.results.filter(row => row.found.includes(id)).map(row => row.method),
-      missedBy: pair.results.filter(row => row.missed.includes(id)).map(row => row.method),
-    }));
   }
   const summary = Array.from(groups.values(), ({ split, method, trials }) => ({
     split, method,

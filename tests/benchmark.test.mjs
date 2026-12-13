@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -107,6 +107,34 @@ test('invalid responses, invalid citations and failed calls stay in the denomina
   assert.ok(result.summary.every(r => r.failed === 1 && r.missed === 1 && r.tokens === null));
   assert.equal(blind(run).cases[0].findings.length, 0);
   assert.match(run.attempts[4].error, /Evidence/);
+});
+
+test('an unusable output path stops execution before an adapter can spend anything', t => {
+  const dir = workspace(t);
+  const marker = join(dir, 'started');
+  const body = `import {writeFileSync} from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'ran');`;
+  const methods = ['first', 'second'].map(id => adapter(dir, id, body));
+  writeFileSync(join(dir, 'suite.json'), JSON.stringify({ cases, methods, settings, repeats: 1 }));
+  bench(dir, ['run', 'suite.json', '--out', 'suite.json'], 2);
+  bench(dir, ['run', 'suite.json', '--out', 'missing/file.json'], 2);
+  assert.equal(existsSync(marker), false);
+  bench(dir, ['run', 'missing.json', '--out', 'empty.json'], 2);
+  assert.equal(existsSync(join(dir, 'empty.json')), false);
+});
+
+test('nonzero exits retain billed failures and blank error messages still replay', async t => {
+  const dir = workspace(t);
+  const methods = [
+    adapter(dir, 'paid', 'console.log(JSON.stringify({usage:{costUSD:2},error:"offline"}));process.exitCode=1;'),
+    adapter(dir, 'blank', 'console.log(JSON.stringify({error:"  "}));'),
+  ];
+  const run = await runBenchmark({ methods, settings, cases, repeats: 1 }, dir);
+  assert.equal(run.attempts[0].usage?.costUSD, 2);
+  assert.equal(run.attempts[0].status, 'failed');
+  assert.ok(run.attempts[1].error.trim());
+  validateRun(run);
+  writeFileSync(join(dir, 'failed.json'), JSON.stringify(run));
+  assert.deepEqual(bench(dir, ['blind', 'failed.json'], 1), blind(run));
 });
 
 test('ambiguous designs fail before adapter execution', async () => {

@@ -83,14 +83,14 @@ function invoke(args, input, lines) {
   let usage = null;
   try {
     const child = spawnSync(process.execPath, args, {
-      cwd, input, encoding: 'utf8', maxBuffer: Infinity, windowsHide: true,
+      cwd, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: Infinity, windowsHide: true,
     });
     if (child.error) throw child.error;
-    if (child.status !== 0) throw new Error('Adapter exited with ' + (child.signal ?? child.status));
-    const result = JSON.parse(child.stdout);
+    const result = child.stdout.trim() ? JSON.parse(child.stdout) : {};
     checkUsage(result.usage);
     usage = result.usage ?? null;
-    if (result.error !== undefined) throw new Error(String(result.error) || 'Adapter failed');
+    if (result.error !== undefined) throw new Error(String(result.error).trim() || 'Adapter failed');
+    if (child.status !== 0) throw new Error('Adapter exited with ' + (child.signal ?? child.status));
     checkAnswer(result, lines);
     return { status: 'complete', findings: result.findings, unresolved: result.unresolved, usage };
   } catch (error) {
@@ -113,8 +113,13 @@ export async function runBenchmark(suite, baseDir) {
   });
   const lines = lineCounts(cases);
   const run = { format: 1, methods, repeats, settings, cases, attempts: [] };
+  let previous, input;
   for (const { method, item, repeat } of schedule(run)) {
-    const input = JSON.stringify({ task: item.task, files: item.files, settings });
+    // Send exactly the same bytes to each method without buffering the entire suite twice.
+    if (item !== previous) {
+      input = Buffer.from(JSON.stringify({ task: item.task, files: item.files, settings }));
+      previous = item;
+    }
     const start = performance.now();
     const answer = invoke(commands.get(method.id), input, lines.get(item.id));
     run.attempts.push({

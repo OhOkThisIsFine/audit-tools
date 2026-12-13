@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { open, readFile, unlink } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -42,6 +42,23 @@ export async function benchmarkCLI(args) {
     throw new Error(usage);
   }
 
+  // Reserve the destination before starting potentially metered work.
+  const file = values.out === undefined ? null : await open(values.out, 'wx');
+  let saved = false;
+  try {
+    const { output, incomplete } = await execute(action, path, values);
+    const json = JSON.stringify(output, null, 2) + '\n';
+    if (file) await file.writeFile(json);
+    else process.stdout.write(json);
+    saved = true;
+    if (incomplete) process.exitCode = 1;
+  } finally {
+    await file?.close();
+    if (file && !saved) await unlink(values.out);
+  }
+}
+
+async function execute(action, path, values) {
   let output;
   let incomplete = false;
   if (action === 'demo') {
@@ -62,13 +79,11 @@ export async function benchmarkCLI(args) {
     } else if (action === 'blind') {
       validateRun(data);
       output = blind(data);
+      incomplete = data.attempts.some(row => row.status === 'failed');
     } else {
       output = report(data, await read(values.key), values.decisions === undefined ? [] : await read(values.decisions));
       incomplete = output.incomplete;
     }
   }
-  const json = JSON.stringify(output, null, 2) + '\n';
-  if (values.out !== undefined) await writeFile(values.out, json, { flag: 'wx' });
-  else process.stdout.write(json);
-  if (incomplete) process.exitCode = 1;
+  return { output, incomplete };
 }

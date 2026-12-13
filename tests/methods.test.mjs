@@ -40,6 +40,14 @@ test('operation discovery respects handler boundaries and shared handlers', () =
   assert.deepEqual(audit('file-first', input).findings, [total('dashboard.ts', 'south', 1), expected]);
 });
 
+test('unregistered functions sharing a source line with a handler stay out of operation discovery', () => {
+  const text = 'function other(a:{x:number,y:number}){return a.x;} ' +
+    'function good(a:{x:number,y:number}){return a.x+a.y;} const commands={good};';
+  const input = { files: [{ path: 'one.ts', text }] };
+  assert.deepEqual(audit('operation-first', input), { findings: [], unresolved: [] });
+  assert.deepEqual(audit('file-first', input).findings, [total('one.ts', 'y', 1)]);
+});
+
 test('a partial parse of a sum leaves the result unresolved', () => {
   const files = [{ path: 'helper.ts', text:
     'function stats(a: { x: number, y: number }) { return a.x + extra(a); }\nconst verbs = { stats };' }];

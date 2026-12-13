@@ -84,7 +84,7 @@ the number `42`.
 | `mismatched` | The handler returns a different value. The report includes both values and the source location. |
 | `unknown` | The command is missing, the handler path differs, an argument is missing, or the expression is unsupported. Each row explains why. |
 
-The [CLI regression test](../tests/snapshot.test.mjs) holds the inventory fixed
+The CLI regression test in `tests/snapshot.test.mjs` holds the inventory fixed
 across commits. Changing just `return 'busy'` to `return 'ready'` moves the
 outcome from `mismatched` to `matched`. Both reports identify the same handler.
 To compare your own revisions, run the command twice with different `--ref`

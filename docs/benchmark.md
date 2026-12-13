@@ -97,7 +97,8 @@ and one-based source line. Use `findings: []` when there are no findings and
 explain abstentions in `unresolved`. Include every call and retry in provider
 totals. Cached input is part of input. Count tool responses already billed in
 input only once. Omit unavailable counters. Return `{"error":"reason","usage":{}}`
-with the available usage on a failed attempt. Crashes and invalid output also
+with the available usage on a failed attempt. A nonzero exit always counts as
+failure, even if a valid response reports usage. Crashes and invalid output also
 produce failures. Elapsed time includes adapter startup.
 
 ## Run, judge and score
@@ -112,7 +113,8 @@ node src/cli.mjs bench blind run.json --out claims.json
 node src/cli.mjs bench score run.json --key examples/benchmark-key.json --decisions examples/benchmark-decisions.json --out report.json
 ```
 
-Use fresh output paths. Run files include all source text and private provenance.
+Use fresh output paths. The CLI reserves the destination before running methods.
+Run files include all source text and private provenance.
 The blind packet also contains the source. Keep both private. Give the judge
 only the blind packet and the relevant criteria indexed by digest. Blind packets
 collapse identical claims and citations, remove method, cost and case labels,
