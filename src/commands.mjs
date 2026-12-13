@@ -134,7 +134,8 @@ function describeHandler(declaration, stringConflict) {
   const isAsync = fn.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword);
   const returnEvidence = isAsync || fn.asteriskToken
     ? { reason: 'Async or generator handler' } : directReturn(fn, stringConflict);
-  return { handler: span(declaration), returnEvidence, call: isAsync ? awaitedCall(fn) : undefined };
+  return { handler: span(declaration), offset: declaration.getStart(), returnEvidence,
+    call: isAsync ? awaitedCall(fn) : undefined };
 }
 
 // A var inside a loop or block can write the same binding as a module-level
@@ -256,8 +257,9 @@ function checkBindings(source, info) {
  * and re-exports. Runtime builders and computed keys remain unresolved.
  * @param {Map<string, string>} files Source text keyed by repository-relative path.
  * @param {string} [entry] Limit tables to this dispatcher, keeping all handler sources.
+ * @param {boolean} [includeOffsets] Distinguish declarations that share a line in the same file.
  */
-export function discoverCommands(files, entry) {
+export function discoverCommands(files, entry, includeOffsets = false) {
   const commands = [];
   const gaps = [];
   const modules = new Map();
@@ -496,9 +498,9 @@ export function discoverCommands(files, entry) {
       } else if (!target) {
         gaps.push({ path, line, reason: `Unresolved handler for "${name}"` });
       } else {
-        const { call, ...details } = target;
+        const { call, offset, ...details } = target;
         if (call) details.callEvidence = resolveCall(target.handler.path, call);
-        commands.push({ name, declaration, ...details });
+        commands.push({ name, declaration, ...details, ...(includeOffsets && { offset }) });
         continue;
       }
       commands.push({ name, declaration, handler: null });

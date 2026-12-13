@@ -9,3 +9,8 @@ npm install --prefix "$dir/consumer" --ignore-scripts --no-audit --no-fund "$dir
 bin="$dir/consumer/node_modules/.bin"
 "$bin/audit-code" --help
 "$bin/audit-tools" . --entry examples/commands.ts --expect examples/expected.json --evidence
+"$bin/audit-tools" bench demo --out "$dir/benchmark-results.json"
+node -e '
+  const report = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
+  if (report.incomplete || report.pairs.length !== 8) throw Error("Incomplete packed demo")
+' "$dir/benchmark-results.json"

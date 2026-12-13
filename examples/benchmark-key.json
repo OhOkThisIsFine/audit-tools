@@ -1,0 +1,32 @@
+[
+  {
+    "caseId": "report-before",
+    "digest": "bb0d882411a4219e3c1ebcdc0e66e7cd00d8493bbaadff5e9b57dbc6a16c9bc9",
+    "targets": [
+      {
+        "id": "pending-tickets",
+        "description": "The report leaves pending tickets out of the total."
+      }
+    ]
+  },
+  {
+    "caseId": "report-after",
+    "digest": "d812ca8626fc077bfd30fce2b173ff26df3d52cced1bd5e944daad90bdb24b88",
+    "targets": []
+  },
+  {
+    "caseId": "utility-before",
+    "digest": "36db81df361afc365968df29d26f140125061c9f31aeb4970b8f0e3e344c0496",
+    "targets": [
+      {
+        "id": "paused-jobs",
+        "description": "Paused jobs disappear from the overall job count."
+      }
+    ]
+  },
+  {
+    "caseId": "utility-after",
+    "digest": "184c403d694d77bdaa5318fe05d7d13ac6a7e60f5797b2ee02a7ea66b046dc72",
+    "targets": []
+  }
+]

@@ -9,6 +9,10 @@ function hasUnmetExpectations({ missing, mismatched, outcomes, calls }) {
 }
 
 async function main() {
+  if (process.argv[2] === 'bench') {
+    const { benchmarkCLI } = await import('./bench-cli.mjs');
+    return benchmarkCLI(process.argv.slice(3));
+  }
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
@@ -20,7 +24,12 @@ async function main() {
     },
   });
   if (values.help) {
-    console.log(`Usage: audit-tools [repository] [--ref revision] [--entry path] [--expect file] [--evidence]
+    console.log(`Compare methods on identical frozen cases:
+  audit-tools bench demo
+  audit-tools bench --help
+
+Inspect one command registry or repository:
+  audit-tools [repository] [--ref revision] [--entry path] [--expect file] [--evidence]
 Read a committed JS/TS snapshot. Print JSON review questions and coverage gaps.
 --entry     Limit registration discovery to this repository-relative path
 --expect    Compare a JSON list of {entry, name, handler} after discovery.

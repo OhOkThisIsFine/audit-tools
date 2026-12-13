@@ -2,7 +2,7 @@
   "name": "audit-tools",
   "version": "0.59.0",
   "type": "module",
-  "description": "Trace commands in a Git snapshot and check handler paths, return values and awaited calls against independent expectations.",
+  "description": "Compare audit methods on frozen repositories with blind adjudication, paired results and usage accounting.",
   "license": "ISC",
   "repository": {
     "type": "git",
@@ -14,13 +14,16 @@
   },
   "files": [
     "src/",
-    "examples/"
+    "examples/",
+    "docs/benchmark.md",
+    "docs/operation-auditor.md"
   ],
   "engines": {
     "node": ">=22.14.0"
   },
   "scripts": {
     "audit": "node src/cli.mjs",
+    "bench": "node src/cli.mjs bench",
     "check": "tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
     "test:doc-contract": "node --test tests/docs.test.mjs",
