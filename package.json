@@ -1,6 +1,6 @@
 {
   "name": "audit-tools",
-  "version": "0.58.0",
+  "version": "0.59.0",
   "type": "module",
   "description": "Trace commands in a Git snapshot and check handler paths, return values and awaited calls against independent expectations.",
   "license": "ISC",
