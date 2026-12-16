@@ -9,6 +9,10 @@ function hasUnmetExpectations({ missing, mismatched, outcomes, calls }) {
 }
 
 async function main() {
+  if (process.argv[2] === 'coordinate') {
+    const { coordinateCLI } = await import('./coordinator/cli.mjs');
+    return coordinateCLI(process.argv.slice(3));
+  }
   if (process.argv[2] === 'bench') {
     const { benchmarkCLI } = await import('./bench-cli.mjs');
     return benchmarkCLI(process.argv.slice(3));
@@ -27,6 +31,10 @@ async function main() {
     console.log(`Compare methods on identical frozen cases:
   audit-tools bench demo
   audit-tools bench --help
+
+Coordinate independent functional reviews:
+  audit-tools coordinate start INPUT --state DIR
+  audit-tools coordinate --help
 
 Inspect one command registry or repository:
   audit-tools [repository] [--ref revision] [--entry path] [--expect file] [--evidence]

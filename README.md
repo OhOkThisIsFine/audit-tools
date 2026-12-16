@@ -47,6 +47,21 @@ Run files include the full target text. Keep them private and outside the
 target repository. Only give the independent judge the blind packet and the
 grading criteria. Keep expected answers out of the target snapshot.
 
+## Coordinate a functional review
+
+Give two readers the same frozen source independently. A third reviewer checks
+their explanations against the code. The [review coordinator](docs/coordinator.md)
+tracks which lines, expressions, functions and modules have checked evidence,
+reassigns gaps and follows open questions. Try the scripted offline example
+with a new directory for the private records.
+
+```sh
+node src/cli.mjs coordinate start examples/coordinator.json --state .audit-tools-review --worker examples/coordinator-worker.mjs
+```
+
+For actual work, use independent readers or supply your own Node worker. The
+example only accepts its public fixture. No provider is configured by default.
+
 ## Inspect one repository
 
 [Operation Auditor](docs/operation-auditor.md) is also available as a standalone

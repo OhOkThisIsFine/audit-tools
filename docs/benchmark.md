@@ -61,6 +61,9 @@ handlers. Unsupported expressions can produce unresolved cases. New external
 methods can use any language, evidence collection method or model behind their
 Node entry point.
 
+The [review coordinator](coordinator.md#benchmark-participant) is an external
+participant. Its private evidence journal stays outside the grading packet.
+
 Treat suites and adapters as trusted programs. Every attempt starts a new Node
 process in a fresh temporary directory. The process inherits host permissions
 and the environment. This isolates ordinary sessions but provides no sandbox.

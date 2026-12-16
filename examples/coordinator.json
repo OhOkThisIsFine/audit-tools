@@ -1,0 +1,14 @@
+{
+  "task": "Show the last count entries in order for any nonnegative integer count, including zero. The input is an array.",
+  "files": [
+    {
+      "path": "recent.js",
+      "text": "export function recent(items, count) {\n  return items.slice(-count);\n}\n"
+    }
+  ],
+  "settings": {
+    "model": "offline-transcript",
+    "tools": "none",
+    "policy": "static functional review"
+  }
+}

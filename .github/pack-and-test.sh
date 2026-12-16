@@ -14,3 +14,11 @@ node -e '
   const report = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
   if (report.incomplete || report.pairs.length !== 8) throw Error("Incomplete packed demo")
 ' "$dir/benchmark-results.json"
+
+example="$dir/consumer/node_modules/audit-tools/examples"
+"$bin/audit-tools" coordinate start "$example/coordinator.json" \
+  --state "$dir/review" --worker "$example/coordinator-worker.mjs" > "$dir/review-results.json"
+node -e '
+  const run = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
+  if (!run.complete || run.findings.length !== 1 || !run.leads[0]?.answer) throw Error("Incomplete packed review")
+' "$dir/review-results.json"

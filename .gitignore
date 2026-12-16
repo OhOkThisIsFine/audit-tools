@@ -7,5 +7,6 @@ coverage/
 .claude/
 .audit-code/
 .audit-tools/
+.audit-tools-review/
 .audit-tools-profile/
 .remediate-code/
