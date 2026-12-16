@@ -4,7 +4,8 @@ The coordinator tracks a static review against immutable source. Two readers
 write ordinary explanations independently. A separate assessor decides which
 calculations their answers actually support. The host checks citations,
 joins the evidence to specific units, finds the remainder and dispatches
-follow-ups. It never runs the target.
+follow-ups. The assignment ends with findings and evidence. The coordinator
+never runs or edits the target.
 
 ## Try a six-call example
 
@@ -66,6 +67,62 @@ It must read one JSON request on stdin and emit one JSON response on stdout.
 Honor the public settings, use a fresh context for each independent decision
 and pass through all source exactly. No provider or external service is
 selected automatically.
+
+## Language coverage
+
+Every supplied text file gets one module and one obligation per physical
+line, including blank lines and a final unterminated line. An empty file
+still needs a module judgment. The extension never removes a file from
+scope. The coordinator builds extra checks where it understands the syntax.
+
+| Input | Automatic checks |
+| --- | --- |
+| JavaScript, TypeScript, JSX and TSX | TypeScript parser for executable bodies, transfers and expressions |
+| Python, Java, Ruby, Rust, Go, C, C++, PHP, Lua and shell | Tree-sitter grammars for bodies and individual constructs |
+| HTML, CSS, TOML and JSON | Tree-sitter grammars for elements, declarations and values |
+| SQL and SQL templates ending in `.sql.in` | PostgreSQL statement and routine spans plus independent review of their contents |
+| Other text | Independent structure review |
+
+Grammar selection uses file names, common interpreter lines and declarations
+in ambiguous headers. These are hints. Columns in parser labels count UTF-16
+code units. The status field `syntax` records the selected grammar, diagnostics
+and whether independent inventory is required (`manual`). Inspect `missing`
+to see what remains unchecked. A failed parse keeps recovered candidates.
+Existing version 1 journals replay under the original JS/TS rules. Start a
+new session to use the expanded inventory.
+
+**When a reader receives `structureRequired: true`**, include a short
+`structure` object alongside the usual text. This applies to unrecognized
+formats, SQL, parse problems and detected embedded languages. Explain the
+file as a whole in a paragraph citing its full span. Use inclusive original
+lines. For example, for a two-line custom formula file:
+
+```json
+{
+  "requestId": "<from request>",
+  "text": "The only rule doubles its argument and keeps no state. An input of 3 gives 6. [billing.rule:1-2]",
+  "structure": {
+    "kind": "source",
+    "basis": "One rule with one arithmetic operation",
+    "units": [["function", 1, 2, "double"], ["expression", 2, 2, "multiply by two"]]
+  }
+}
+```
+
+List executable bodies and distinct operations, including data that controls
+behavior. Distinguish terms on the same line in their labels. For purely
+passive text use `kind: "passive"`, an explanation in `basis` and `units: []`.
+For uncertain structure use `kind: "unknown"` and retain any candidates.
+If a full-file request instead invites `extraUnits`, optionally supply just
+the tuples a successful parser might miss, such as a query in a string.
+
+The second reader gets no hints from the first. The assessor receives
+`structures` and separate IDs for the combined candidates. Matching tuples
+are shared. A one-sided candidate stays in scope. Assess the structure ID
+only when both classifications agree, neither is unknown and both accounts
+justify the inventory over the whole file. The host checks agreement and
+the shared span. The assessor checks the substance, opens questions about
+omissions and credits individual IDs only with evidence from both accounts.
 
 ## How to respond
 
@@ -142,13 +199,10 @@ of distinct defects.
   Readers must pursue dependencies beyond their starting module. A reader's
   initial complete file and the path list must fit the worker interface.
   Report truncation as a failure.
-- The host enumerates physical lines in all text files, including blank
-  lines and a final unterminated line. It inventories modules per file and
-  uses the TypeScript parser for JS/TS declarations, executable bodies,
-  control transfers and expressions. Columns in syntax labels count UTF-16
-  code units. Syntax gaps, unsupported file formats and Git exclusions
-  remain visible and prevent completion. A logical responsibility spanning
-  multiple files still depends on the reviewers identifying it.
+- Git exclusions such as binary or invalid UTF-8 content stay visible and
+  block completion. Unresolved structure also blocks completion. Parsers
+  and readers can miss constructs. Responsibilities spanning multiple files
+  still depend on the reviewers identifying them.
 - Missing units can join a scheduled follow-up that already needs the same
   file. Otherwise only residual spans are dispatched where possible.
   A stalled repeat and an unanswered lead are parked. With no work pending,

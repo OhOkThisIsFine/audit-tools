@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import { isScriptFile } from '../snapshot.mjs';
+import { grammarFor, scanGrammar } from './grammars.mjs';
 
 function physicalLines(text) {
   if (!text) return 0;
@@ -60,9 +61,10 @@ function scanScript({ path, text }, add, gaps) {
 }
 
 // IDs are local to one immutable snapshot. Sorting paths makes assignment order immaterial.
-export function inventory(files) {
+export async function inventory(files, { legacy = false } = {}) {
   const units = [];
   const gaps = [];
+  const syntax = [];
   const byPath = new Map();
   for (const file of files) {
     if (!file || typeof file.path !== 'string' || !file.path || typeof file.text !== 'string') {
@@ -79,15 +81,29 @@ export function inventory(files) {
     }
     add('module', 1, count, 'Module');
     for (let i = 1; i <= count; i++) add('line', i, i, 'Line ' + i);
-    if (!isScriptFile(path)) {
-      gaps.push('No JS/TS syntax inventory for ' + path);
+    const script = isScriptFile(path);
+    const language = script ? 'typescript' : grammarFor(path, file.text);
+    const diagnostics = [];
+    try {
+      if (script) scanScript(file, add, diagnostics);
+      else if (legacy) diagnostics.push('No JS/TS syntax inventory for ' + path);
+      else if (language) {
+        for (const issue of await scanGrammar(language, file, add)) diagnostics.push(issue);
+      }
+    } catch (error) {
+      diagnostics.push('Incomplete syntax inventory for ' + path + ': ' + error.message);
+    }
+    if (legacy) {
+      // Keep the original inventory and journal IDs for existing v1 sessions.
+      for (const issue of diagnostics) gaps.push(issue);
       continue;
     }
-    try {
-      scanScript(file, add, gaps);
-    } catch (error) {
-      gaps.push('Incomplete syntax inventory for ' + path + ': ' + error.message);
-    }
+    // No file type is implicitly inert. Any unparsed structure must be
+    // identified independently from the original text before closing it.
+    // SQL statement boundaries do not describe quoted procedural bodies.
+    const manual = count > 0 && (!language || language === 'postgresql' || diagnostics.length > 0);
+    if (manual) add('structure', 1, count, 'Reconcile independent source inventories');
+    syntax.push({ path, grammar: language ?? null, manual, diagnostics });
   }
-  return { units, gaps };
+  return { units, gaps, syntax };
 }
