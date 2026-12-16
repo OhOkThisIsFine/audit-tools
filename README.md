@@ -6,7 +6,16 @@ findings without method labels and compare the results case by case.
 
 ## Try the offline comparison
 
-Use Node.js 22.14 or newer and Git. From a checkout of this branch, run
+Use Node.js 22.14 or newer and Git. Run the demo without a checkout
+with `npx audit-tools@0.60.0 bench demo`. For a global install, run
+
+```sh
+npm install --global audit-tools
+audit-tools bench demo
+audit-tools coordinate --help
+```
+
+From a source checkout, run
 
 ```sh
 npm ci
@@ -75,8 +84,8 @@ To check the shipped command inventory, run
 node src/cli.mjs . --entry examples/commands.ts --expect examples/expected.json --evidence
 ```
 
-For the previously published standalone CLI, use `npx audit-tools@0.59.0 .`
-or `npm install --global audit-tools` followed by `audit-tools /path/to/repo`.
-Use this checkout for the benchmark commands until a release includes them.
+Use `npx audit-tools@0.60.0 .` in a target checkout or
+`audit-tools /path/to/repo` after a global install. The `audit-code`
+command is an alias for `audit-tools`.
 
 Run `npm run verify` for type checking and the test suite.
