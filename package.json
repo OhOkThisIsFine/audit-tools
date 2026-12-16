@@ -31,7 +31,10 @@
     "verify": "npm run check && npm test"
   },
   "dependencies": {
-    "typescript": "5.9.3"
+    "libpg-query": "18.3.0",
+    "tree-sitter-wasms": "0.1.11",
+    "typescript": "5.9.3",
+    "web-tree-sitter": "0.25.10"
   },
   "devDependencies": {
     "@types/node": "24.13.2"

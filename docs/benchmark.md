@@ -62,7 +62,10 @@ methods can use any language, evidence collection method or model behind their
 Node entry point.
 
 The [review coordinator](coordinator.md#benchmark-participant) is an external
-participant. Its private evidence journal stays outside the grading packet.
+participant for mixed-language text trees. Its private evidence journal stays
+outside the grading packet. Use workers that implement the
+[structure review protocol](coordinator.md#language-coverage) for unfamiliar
+formats and partial parses.
 
 Treat suites and adapters as trusted programs. Every attempt starts a new Node
 process in a fresh temporary directory. The process inherits host permissions

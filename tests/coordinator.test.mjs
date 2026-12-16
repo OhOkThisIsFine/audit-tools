@@ -157,13 +157,13 @@ test('brackets in a source path survive ordinary array examples in prose', async
   assert.equal(s.report().complete, true);
 });
 
-test('unknown syntax cannot disappear under a fully credited physical file', async () => {
-  const s = await openSession(null, { task, files: [{ path: 'a.py', text: 'value = 1' }] });
-  for (const text of ['value binds to 1', '1 is assigned']) submit(s, { text: text + ' [a.py:1]' });
+test('a Python function can close with independent evidence for every inventoried unit', async () => {
+  const s = await openSession(null, { task, files: [{ path: 'a.py', text: 'def total(a, b): return a + b' }] });
+  assert.equal(s.report().coverage.function.required, 1);
+  for (const text of ['total adds a and b', '1 and 2 give 3']) submit(s, { text: text + ' [a.py:1]' });
   submit(s, decision(s));
   assert.equal(s.report().missing.length, 0);
-  assert.equal(s.report().complete, false);
-  assert.match(s.report().unresolved.join(' '), /syntax inventory/);
+  assert.equal(s.report().complete, true);
 });
 
 test('offline transcript demonstrates the external adapter without sending private records', async () => {

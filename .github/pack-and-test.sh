@@ -22,3 +22,19 @@ node -e '
   const run = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
   if (!run.complete || run.findings.length !== 1 || !run.leads[0]?.answer) throw Error("Incomplete packed review")
 ' "$dir/review-results.json"
+
+# Exercise the packaged Python grammar and the independent review path without a worker.
+cat > "$dir/mixed.json" <<'JSON'
+{"task":"Check the doubling rule.","files":[
+  {"path":"double.py","text":"def double(n):\n    return n * 2\n"},
+  {"path":"double.custom","text":"double n = n + n"}
+]}
+JSON
+"$bin/audit-tools" coordinate start "$dir/mixed.json" --state "$dir/mixed" > /dev/null
+"$bin/audit-tools" coordinate status --state "$dir/mixed" > "$dir/mixed-results.json"
+node -e '
+  const { missing } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
+  const has = (path, kind) => missing.some(u => u.path === path && u.kind === kind)
+  if (!has("double.py", "function") || has("double.py", "structure")) throw Error("Missing packed Python grammar")
+  if (!has("double.custom", "structure")) throw Error("Untracked custom format")
+' "$dir/mixed-results.json"

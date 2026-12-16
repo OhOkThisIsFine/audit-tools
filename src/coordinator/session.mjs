@@ -20,7 +20,7 @@ async function freeze(input) {
   const { task, settings = {}, ...source } = input;
   requireValue(settings && typeof settings === 'object' && !Array.isArray(settings), 'Expected settings object');
   const [item] = await freezeCases([{ ...source, task, id: 'packet', split: 'development' }]);
-  return { version: 1, session: randomUUID(), item, settings };
+  return { version: 2, session: randomUUID(), item, settings };
 }
 
 // Omit dir for an ephemeral benchmark attempt. A durable run stores the
@@ -37,10 +37,10 @@ export async function openSession(dir, input = undefined) {
   } else {
     const stored = read(file('snapshot'));
     frozen = stored.frozen;
-    requireValue(frozen.version === 1 && stored.hash === hash(frozen), 'Changed snapshot');
+    requireValue([1, 2].includes(frozen.version) && stored.hash === hash(frozen), 'Changed snapshot');
     validateCases([frozen.item]);
   }
-  const state = review({ ...frozen.item, settings: frozen.settings });
+  const state = await review({ ...frozen.item, settings: frozen.settings }, frozen.version === 1);
   const calls = [];
   let chain = hash(frozen);
   let ordinal = 0;
