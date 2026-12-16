@@ -16,6 +16,7 @@
     "src/",
     "examples/",
     "docs/benchmark.md",
+    "docs/coordinator.md",
     "docs/operation-auditor.md"
   ],
   "engines": {
