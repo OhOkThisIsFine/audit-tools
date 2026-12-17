@@ -12,20 +12,23 @@ function respond() {
   const { phase, task, files, settings } = job;
   if (!isDeepStrictEqual({ task, files, settings }, example)) return { error: 'Only examples/coordinator.json is supported' };
   if (job.question === question) {
-    if (phase === 'read') return { text: 'For two items and count 3 the negative start clamps to 0, returning both. [recent.js:1-3]' };
-    if (phase === 'check') return { text: 'A start before the array selects all available items in order. [recent.js:2]' };
-    return { facts: [{ read: 0, check: 0, answers: true, conclusion: 'Oversized positive counts preserve all items.' }], leads: [] };
+    if (phase === 'read') return { text: 'Two items, count 3 => `slice(-count)` clamps the start to 0 and returns both. [recent.js:1-3]' };
+    if (phase === 'check') return { text: 'A `slice` start before the array => all available items in order. [recent.js:2]' };
+    return { facts: [{
+      read: 0, check: 0, answers: true, impact: 'holds',
+      conclusion: 'Oversized positive counts => the expected full array. The zero-count issue still stands.',
+    }], leads: [] };
   }
   if (phase === 'read') return {
-    text: 'The sole export returns a suffix without changing the array. With [1, 2], count 1 returns [2], but -0 starts at 0 and returns both items. [recent.js:1-3]',
+    text: 'For [1, 2] with count 1 => `items.slice(-count)` copies [2]. With zero, -0 starts at 0 and copies both. [recent.js:1-3]',
   };
   if (phase === 'check') return {
-    text: 'Zero requires an empty array. The exported function passes negative zero to slice, which copies the full input in order. A positive count selects the trailing items. [recent.js:1-3]',
+    text: 'Zero requires an empty array => `slice(-count)` instead copies the full input from index zero. Positive counts select the trailing items. [recent.js:1-3]',
   };
   return {
     facts: [{
-      read: 0, check: 0, lines: [[1, 3]], ids: job.units.map(([id]) => id),
-      conclusion: 'The only export passes the negated count to slice and returns its result directly. Zero becomes a start of zero.',
+      read: 0, check: 0, lines: [[1, 3]], slots: [[0, job.units.length - 1]],
+      conclusion: 'Negating count for slice => a suffix for positive counts and the entire array at zero.',
       finding: claim,
     }],
     leads: [{ question }],

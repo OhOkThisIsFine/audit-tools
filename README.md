@@ -60,10 +60,11 @@ grading criteria. Keep expected answers out of the target snapshot.
 
 Give two readers the same frozen source independently. A third reviewer checks
 their explanations against the code. The [review coordinator](docs/coordinator.md)
-tracks which lines, expressions, functions and modules have checked evidence,
-reassigns gaps and follows open questions. It accepts mixed-language text
-trees. Where a grammar is missing or incomplete, both readers identify the
-structure independently. The coordinator reports findings and leaves the
+tracks lines, expressions, functions, modules and candidate interactions
+between files. It accepts mixed-language text and asks both readers to
+inventory unknown structures independently. Readers give short calculations.
+The coordinator checks their source references, assigns uncovered work and
+reopens judgments when later answers change their premises. It leaves the
 source unchanged. Try the scripted offline example with a new directory for
 the private records.
 

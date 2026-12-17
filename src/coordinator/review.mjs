@@ -1,81 +1,95 @@
 import { inventory } from './inventory.mjs';
-import { assessment, brief, links, nonempty, onlyFields, paragraphs, ranges, requireValue, sharedEvidence } from './evidence.mjs';
+import { assessment, answerGuide, brief, links, onlyFields, paragraphs, requireValue, sharedEvidence } from './evidence.mjs';
 import { additions, identify, reconcile, supplement, validateStructure, validateUnits } from './structure.mjs';
+import { job, residual, splitLines, targets } from './assignments.mjs';
+import { boundaries } from './boundaries.mjs';
+import { comparison, followups, questions } from './followups.mjs';
 
-// One work item has two private readings and a subsequent comparison.
-// A reading never receives the other reader's choice of additional sources.
-function job(focus, units, paths = [focus], question = '', parent = '') {
-  return {
-    focus, units, paths, question, parent, phase: 'read', issued: false,
-    sources: { read: new Set(paths), check: new Set(paths) },
-    receipts: {}, excerpts: [], structures: {},
-    readings: { read: [], check: [] },
-  };
-}
-
-// Clip only when an earlier pass has already considered the whole file.
-// Preserve line terminators and original coordinates. Either reader may
-// independently ask to expand an excerpt back to its complete context.
-function residual(file, units, parent) {
-  const work = job(file.path, units, [file.path], '', parent);
-  if (units.some(u => u.kind === 'module' || u.kind === 'structure')) return work;
-  const lines = file.text.match(/[^\r\n\u2028\u2029]*(?:\r\n|[\r\n\u2028\u2029]|$)/g);
-  const spans = [];
-  for (const { start, end } of [...units].sort((a, b) => a.start - b.start)) {
-    const last = spans.at(-1);
-    if (last && start <= last.end + 1) last.end = Math.max(last.end, end);
-    else spans.push({ start, end });
-  }
-  work.excerpts = spans.map(({ start, end }) => ({
-    path: file.path, start, end, text: lines.slice(start - 1, end).join(''),
-  }));
-  work.sources.read.clear();
-  work.sources.check.clear();
-  return work;
-}
-
-function targets(units) {
-  return {
-    lines: ranges(units.filter(u => u.kind === 'line').map(u => u.start)),
-    units: units.filter(u => u.kind !== 'line').map(u => [u.id, u.kind, u.label]),
-  };
-}
-
-export async function review(snapshot, legacy = false) {
+export async function review(snapshot) {
   const { files, task, settings, excluded = [] } = snapshot;
-  const { units, gaps, syntax } = await inventory(files, { legacy });
+  const { units, gaps, syntax } = await inventory(files);
   const syntaxByPath = new Map(syntax.map(row => [row.path, row]));
-  const scope = legacy ? '' : '\nAudit only. Report behavior and evidence. Do not propose or apply repairs.';
   const index = new Map(files.map(f => [f.path, f]));
+  const sourceLines = new Map(files.map(f => [f.path, splitLines(f.text)]));
   const grouped = new Map(files.map(f => [f.path, []]));
   const counts = new Map(files.map(f => [f.path, 0]));
+  const consumers = new Map(files.map(f => [f.path, []]));
+  for (const { from, to, line } of boundaries(files)) {
+    const unit = { id: 'u' + units.length.toString(36), kind: 'interaction', path: from,
+      start: line, end: line, target: to, label: 'Line ' + line + ' uses ' + to };
+    units.push(unit);
+    consumers.get(to).push([from, line]);
+  }
   for (const unit of units) {
     grouped.get(unit.path).push(unit);
     if (unit.kind === 'line') counts.set(unit.path, unit.start);
   }
   const queue = files.map(f => job(f.path, grouped.get(f.path)));
-  const leads = new Map(), credited = new Map();
-  const findings = [], decisions = [], parked = [];
+  const credited = new Map(), activeFindings = new Set();
+  const decisions = [], parked = [], reopened = [];
   const limits = gaps.concat(excluded.map(e => e.path + ': ' + e.reason));
+  const leads = followups(queue, parked, revoke);
+
+  // Findings and credits may outlive their original assignment. Invalidate
+  // only the original decision, never a fresh review of the same unit.
+  function revoke(lead, siblings, requestId) {
+    const revoked = new Set();
+    const entries = lead.impact === 'holds' ? [] : lead.impact.reopen.map(i => lead.premises[i]);
+    for (const entry of entries) {
+      activeFindings.delete(entry.finding);
+      for (const id of entry.ids) {
+        if (credited.get(id) !== lead.initial) continue;
+        revoked.add(id);
+        credited.delete(id);
+      }
+    }
+    if (entries.length) {
+      reopened.push({ requestId, decision: lead.initial, facts: entries.map(e => e.index), units: [...revoked] });
+    }
+    // Revoke immediately, but compare once, after all answers that could
+    // change this decision arrive. A slow sibling must not miss the recheck.
+    if (siblings.some(s => !s.answer)) return;
+    const ids = new Set(reopened.filter(r => r.decision === lead.initial).flatMap(r => r.units));
+    if (!ids.size) return;
+    const all = grouped.get(lead.focus);
+    const work = residual(index.get(lead.focus), all.filter(u => ids.has(u.id)), requestId, all);
+    for (const sibling of siblings) {
+      if (sibling.impact === 'holds') continue;
+      work.reconsider.push({ question: sibling.question, conclusion: sibling.conclusion,
+        changed: sibling.impact.reopen.map(i => sibling.premises[i].fact.conclusion) });
+      for (const path of sibling.paths) {
+        work.sources.read.add(path);
+        work.sources.check.add(path);
+      }
+    }
+    queue.push(work);
+  }
 
   function canSupplement(current) {
-    return !legacy && counts.get(current.focus) > 0 && current.units.some(u => u.kind === 'module');
+    return counts.get(current.focus) > 0 && current.units.some(u => u.kind === 'module');
   }
 
   function request() {
     const current = queue[0];
     if (!current) return null;
-    const { focus, phase, question, readings, sources } = current;
+    const { focus, phase, question, readings, sources, lead } = current;
     const comparing = phase === 'assess';
     const manual = current.units.some(u => u.kind === 'structure');
     const paths = comparing ? new Set([...sources.read, ...sources.check]) : sources[phase];
     const packet = {
       phase, task, settings, focus, question, files: [...paths].map(p => index.get(p)),
       excerpts: paths.has(focus) ? [] : current.excerpts,
+      ...(lead ? { assigned: current.paths } : {}),
     };
     if (comparing) {
       return {
-        ...packet, instructions: assessment + scope + (manual ? '\n' + reconcile : ''), ...targets(current.units),
+        ...packet, instructions: [assessment, manual && reconcile, lead && answerGuide,
+          current.reconsider.length && 'Reassess changed premises against each new answer before restoring credit.',
+        ].filter(Boolean).join('\n'),
+        ...targets(current.units),
+        ...(lead ? comparison(lead) : {}),
+        ...(current.reconsider.length ? { reconsider: current.reconsider } : {}),
+        ...(current.raised.length ? { raised: current.raised.map(q => q.question) } : {}),
         ...(Object.keys(current.structures).length ? { structures: current.structures } : {}),
         read: readings.read.map(p => p.body), check: readings.check.map(p => p.body),
       };
@@ -84,24 +98,16 @@ export async function review(snapshot, legacy = false) {
       'Independently predict what users and callers need, then calculate the actual outcome.';
     const syntaxInfo = syntaxByPath.get(focus);
     const guidance = manual ? identify : canSupplement(current) ? supplement : '';
+    const connections = current.units.filter(u => u.kind === 'interaction').map(u => [u.start, u.target]);
     return {
-      ...packet, instructions: brief + '\n' + perspective + scope + (guidance ? '\n' + guidance : ''),
+      ...packet, instructions: [brief, perspective, guidance].filter(Boolean).join('\n'),
       ...(manual ? { structureRequired: true, grammar: syntaxInfo.grammar,
         diagnosticCount: syntaxInfo.diagnostics.length } : {}),
+      ...(connections.length ? { connections } : {}),
+      ...(consumers.get(focus).length ? { consumers: consumers.get(focus) } : {}),
       available: [...index.keys()].filter(p => !paths.has(p)),
       ...(current.parent && current.units.length ? { remaining: targets(current.units) } : {}),
     };
-  }
-
-  function normalizeLead(lead, focus) {
-    onlyFields(lead, ['question', 'paths', 'read', 'check']);
-    requireValue(nonempty(lead?.question), 'A lead needs a question');
-    const paths = lead.paths ?? [focus];
-    requireValue(Array.isArray(paths) && paths.length && paths.every(p => index.has(p)),
-      'A lead needs known source paths');
-    const question = lead.question.trim();
-    const scope = [...new Set(paths)].sort();
-    return { key: JSON.stringify([focus, question, scope]), question, paths: scope };
   }
 
   // Validate the entire turn without modifying state. Journal before applying.
@@ -122,19 +128,7 @@ export async function review(snapshot, legacy = false) {
       else if (canSupplement(current)) fields.push('extraUnits');
     }
     onlyFields(reply, ['requestId', 'leads', 'usage', ...fields]);
-    const requested = reply.leads === undefined ? [] : reply.leads;
-    requireValue(Array.isArray(requested), 'Expected a list of leads');
-    const questions = requested.map(lead => normalizeLead(lead, focus));
-    function enqueue() {
-      for (const { key, question, paths } of questions) {
-        if (!leads.has(key)) {
-          const next = job(focus, [], paths, question, requestId);
-          queue.push(next);
-          leads.set(key, { focus, question, paths, origins: [], work: next, answer: '' });
-        }
-        leads.get(key).origins.push(requestId);
-      }
-    }
+    const proposed = questions(reply, current, index);
     if (phase !== 'assess') {
       const parts = paragraphs(reply.text, sources[phase], counts, current.excerpts);
       if (structure) validateStructure(reply.structure, counts.get(focus));
@@ -152,13 +146,22 @@ export async function review(snapshot, legacy = false) {
             all.push(unit);
             if (current.units !== all) current.units.push(unit);
           }
+          // Newly discovered bodies can overturn an earlier manual inventory,
+          // even when the new request concerns only the module.
+          if (!structure && extra.length) {
+            const manual = all.find(u => u.kind === 'structure');
+            if (manual && credited.delete(manual.id)) queue.push(job(focus, [manual], [focus], requestId));
+          }
         }
         current.phase = phase === 'read' ? 'check' : 'assess';
-        enqueue();
+        current.raised.push(...proposed);
       };
     }
 
-    const result = links(reply, current, readings);
+    const result = links(reply, current, sourceLines);
+    const raised = [...current.raised, ...proposed].filter(q =>
+      !current.lead?.children.some(child => child.answer && child.key === q.key));
+    requireValue(!result.answer || !raised.length, 'Resolve subquestions before answering the parent');
     if (structure && result.credited.has(structure.id)) {
       const { read, check } = current.structures;
       requireValue(read.kind === check.kind && read.kind !== 'unknown',
@@ -168,34 +171,42 @@ export async function review(snapshot, legacy = false) {
     }
     return () => {
       queue.shift();
-      enqueue();
       for (const id of result.credited) credited.set(id, requestId);
-      findings.push(...result.findings);
-      decisions.push({ requestId, focus, question: current.question, parent: current.parent,
+      for (const entry of result.support) if (entry.finding) activeFindings.add(entry.finding);
+      const decision = { requestId, focus, question: current.question, parent: current.parent,
         sources: current.receipts, facts: reply.facts,
-        ...(Object.keys(current.structures).length ? { structures: current.structures } : {}) });
-      if (result.answered) {
-        for (const lead of leads.values()) if (lead.work === current) lead.answer = requestId;
-      } else if (current.question) {
-        const retry = job(focus, [], current.paths, current.question, requestId);
-        for (const lead of leads.values()) if (lead.work === current) lead.work = retry;
-        parked.push(retry);
-      }
-      // New information justifies another pass. Never spin on an unchanged
-      // residual. A stalled or inaccessible unit remains in the denominator.
+        ...(Object.keys(current.structures).length ? { structures: current.structures } : {}) };
+      decisions.push(decision);
+      leads.apply(current, decision, result, raised);
       const rest = current.units.filter(u => !result.credited.has(u.id));
-      if (rest.length) {
-        // If two readers already need this source for an open question,
-        // let them cover the residual too. Never change an issued packet.
-        const fresh = queue.find(work => work.question && work.focus === focus &&
-          work.paths.includes(focus) && !work.units.length && !work.issued);
-        if (fresh) fresh.units = rest;
-        else {
-          const destination = current.parent && rest.length === current.units.length ? parked : queue;
-          destination.push(residual(index.get(focus), rest, requestId));
-        }
-      }
+      if (rest.length) route(current, rest, requestId);
     };
+  }
+
+  function route(current, rest, parent) {
+    const { focus } = current;
+    const stalled = current.parent && rest.length === current.units.length;
+    // A question that made no progress on attached coverage should not pass
+    // the same bundle on to another unrelated question. Give it its own turn.
+    if (!stalled && !current.reconsider.length) {
+      const fresh = queue.find(work => work.question && work.focus === focus &&
+        work.paths.includes(focus) && !work.units.length && !work.issued &&
+        rest.every(u => u.kind !== 'interaction' || work.paths.includes(u.target)));
+      if (fresh) {
+        fresh.units = rest;
+        return;
+      }
+    }
+    const destination = stalled && !current.question ? parked : queue;
+    const next = residual(index.get(focus), rest, parent, grouped.get(focus));
+    if (current.reconsider.length) {
+      next.reconsider = current.reconsider;
+      for (const path of [...current.sources.read, ...current.sources.check]) {
+        next.sources.read.add(path);
+        next.sources.check.add(path);
+      }
+    }
+    destination.push(next);
   }
 
   function report() {
@@ -207,7 +218,8 @@ export async function review(snapshot, legacy = false) {
       if (credited.has(unit.id)) row.checked++;
       else missing.push(unit);
     }
-    const questions = Array.from(leads.values(), ({ work, ...record }) => record);
+    const questions = leads.report();
+    const findings = [...activeFindings];
     const unresolved = [...limits];
     for (const lead of questions) if (!lead.answer) unresolved.push(lead.focus + ': ' + lead.question);
     for (const [path, group] of grouped) {
@@ -218,7 +230,10 @@ export async function review(snapshot, legacy = false) {
     return {
       complete: !unresolved.length, pending: queue.length,
       parked: parked.map(({ focus, question, parent }) => ({ focus, question, parent })),
-      coverage, missing, syntax, leads: questions,
+      coverage, missing, syntax, leads: questions, reopened,
+      inventoryComplete: !missing.length && !limits.length,
+      dependenciesReconciled: !questions.some(q => !q.answer) && !missing.some(u => u.kind === 'interaction') &&
+        ![...queue, ...parked].some(work => work.raised.length || work.reconsider.length),
       findings, sharedEvidence: sharedEvidence(findings), unresolved, decisions, credit: Object.fromEntries(credited),
     };
   }

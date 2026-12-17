@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { meters } from '../benchmark.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+export const isEnvelope = value => record(value) && (Object.hasOwn(value, 'receipt') || Object.hasOwn(value, 'reply'));
 const valid = (name, value) => value >= 0 &&
   (name === 'costUSD' ? Number.isFinite(value) : Number.isSafeInteger(value));
 
@@ -50,22 +51,29 @@ export function usageSummary(calls) {
   return { ...totals(calls), byPhase };
 }
 
+const subprocesses = new WeakSet();
+export const isNodeWorker = worker => subprocesses.has(worker);
+
 // The operator supplies a trusted entry point. Only the request crosses stdin.
 // Each invocation gets a fresh process and working directory, as in the benchmark.
 export function nodeWorker(entry) {
   const script = entry instanceof URL ? fileURLToPath(entry) : resolve(entry);
-  return async request => {
-    let usage, cwd;
+  const worker = async (request, onSpawn = undefined) => {
+    let usage, cwd, envelope;
     try {
       cwd = mkdtempSync(join(tmpdir(), 'review-worker-'));
       const child = spawnSync(process.execPath, [script], {
         cwd, input: JSON.stringify(request), encoding: 'utf8',
         stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: Infinity, windowsHide: true,
       });
+      if (child.pid) onSpawn?.();
       if (child.error) throw child.error;
-      const reply = child.stdout.trim() ? JSON.parse(child.stdout) : null;
+      const result = child.stdout.trim() ? JSON.parse(child.stdout) : null;
+      if (isEnvelope(result)) envelope = result;
+      const reply = envelope ? envelope.reply : result;
       validateUsage(reply?.usage);
       usage = reply?.usage;
+      if (envelope && child.status === 0) return envelope;
       if (reply?.error !== undefined) throw new Error(String(reply.error ?? '').trim() || 'Worker failed');
       if (child.status !== 0) throw new Error('Worker exited with ' + (child.signal ?? child.status));
       if (!record(reply) || !Object.keys(reply).some(key => key !== 'usage')) {
@@ -73,9 +81,12 @@ export function nodeWorker(entry) {
       }
       return reply;
     } catch (error) {
-      return { error: error.message, ...(usage == null ? {} : { usage }) };
+      const reply = { error: error.message, ...(usage == null ? {} : { usage }) };
+      return envelope ? { ...envelope, reply } : reply;
     } finally {
       if (cwd) rmSync(cwd, { recursive: true, force: true });
     }
   };
+  subprocesses.add(worker);
+  return worker;
 }

@@ -19,10 +19,10 @@ function workspace(t) {
 function respond(request) {
   const { requestId, phase, focus } = request;
   const usage = { inputTokens: 1 };
-  const conclusion = 'The only export binds one to the number 1.';
+  const conclusion = 'The binding `one = 1` => callers receive the number 1.';
   if (phase !== 'assess') return { requestId, usage, text: conclusion + ' [' + focus + ':1]' };
   const { lines, units } = request;
-  const fact = { read: 0, check: 0, conclusion, lines, ids: units.map(([id]) => id) };
+  const fact = { read: 0, check: 0, conclusion, lines, slots: units.length ? [[0, units.length - 1]] : [] };
   return { requestId, usage, facts: [fact], leads: [] };
 }
 
@@ -102,7 +102,12 @@ test('interrupted dispatch requires reconciliation before automatic processing c
   assert.equal(resumed.report().dispatchUncertain, true);
   await assert.rejects(resumed.run(assert.fail), /Dispatch uncertain/);
   assert.deepEqual(resumed.next(), original.next());
+  const pending = resumed.report().delivery.pending;
+  assert.ok(pending.invocationId);
   resumed.submit(respond(original.next()));
+  const { dispatch } = resumed.report().calls[0];
+  assert.equal(dispatch.invocationId, pending.invocationId);
+  assert.equal(dispatch.reconciled, true);
   assert.equal((await resumed.run(respond)).complete, true);
 });
 
@@ -112,7 +117,7 @@ test('a stalled coverage pass parks without looping and a later retry survives r
   const partial = await session.run(job => {
     const reply = respond(job);
     if (reply.facts) {
-      reply.facts[0].ids = [];
+      reply.facts[0].slots = [];
       reply.facts[0].lines = [];
     }
     return reply;
