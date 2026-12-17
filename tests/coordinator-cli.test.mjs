@@ -34,7 +34,7 @@ test('manual review resumes the same request and keeps the independent check bli
   assert.equal(coordinate(dir, ['status', ...state]).complete, false);
   assert.deepEqual(coordinate(dir, ['next', ...state]), first);
 
-  const text = 'The total for integers two and three is five [total.js:1].';
+  const text = 'For two and three => `a + b` returns five. [total.js:1]';
   writeFileSync(join(dir, 'reply.json'), JSON.stringify({ requestId: first.requestId, text }));
   const second = coordinate(dir, ['submit', 'reply.json', ...state]);
   assert.equal(second.phase, 'check');
@@ -42,4 +42,18 @@ test('manual review resumes the same request and keeps the independent check bli
   assert.ok(!JSON.stringify(second).includes(text));
   coordinate(dir, ['submit', 'reply.json', ...state], 2);
   assert.deepEqual(coordinate(dir, ['next', ...state]), second);
+
+  writeFileSync(join(dir, 'reply.json'), JSON.stringify({
+    requestId: second.requestId, text: 'With 2 and 3 => `total` returns 5. [total.js:1]',
+  }));
+  const assessment = coordinate(dir, ['submit', 'reply.json', ...state]);
+  assert.equal(assessment.phase, 'assess');
+  writeFileSync(join(dir, 'reply.json'), JSON.stringify({
+    requestId: assessment.requestId, leads: [],
+    facts: [{ read: 0, check: 0, lines: [[1, 1]], slots: [[0, assessment.units.length - 1]],
+      conclusion: 'Two integer arguments => their sum, 5 for 2 and 3.' }],
+  }));
+  const report = coordinate(dir, ['submit', 'reply.json', ...state]);
+  assert.equal(report.complete, true);
+  assert.deepEqual(report.coverage.function, { required: 1, checked: 1 });
 });

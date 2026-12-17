@@ -88,19 +88,19 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-Existing version 1 journals replay under the original JS/TS rules. Start a
-new session to use the expanded inventory.
+Use a new directory for this protocol (journal version 3). Earlier journals
+are rejected before replay. Keep the original tool version with old records.
 
 **When a reader receives `structureRequired: true`**, include a short
 `structure` object alongside the usual text. This applies to unrecognized
 formats, SQL, parse problems and detected embedded languages. Explain the
 file as a whole in a paragraph citing its full span. Use inclusive original
-lines. For example, for a two-line custom formula file:
+lines. This example assumes a two-line custom formula file defining `double`.
 
 ```json
 {
   "requestId": "<from request>",
-  "text": "The only rule doubles its argument and keeps no state. An input of 3 gives 6. [billing.rule:1-2]",
+  "text": "Calling `double` with 3 => it returns 6 without changing state. [billing.rule:1-2]",
   "structure": {
     "kind": "source",
     "basis": "One rule with one arithmetic operation",
@@ -117,12 +117,12 @@ If a full-file request instead invites `extraUnits`, optionally supply just
 the tuples a successful parser might miss, such as a query in a string.
 
 The second reader gets no hints from the first. The assessor receives
-`structures` and separate IDs for the combined candidates. Matching tuples
-are shared. A one-sided candidate stays in scope. Assess the structure ID
+`structures` and separate slots for the combined candidates. Matching tuples
+are shared. A one-sided candidate stays in scope. Assess the structure slot
 only when both classifications agree, neither is unknown and both accounts
 justify the inventory over the whole file. The host checks agreement and
 the shared span. The assessor checks the substance, opens questions about
-omissions and credits individual IDs only with evidence from both accounts.
+omissions and credits individual slots only with evidence from both accounts.
 
 ## How to respond
 
@@ -133,12 +133,16 @@ The coordinator binds it to this session, packet and prior accepted history.
 **Read and check.** Explain how the assigned code behaves, follow assumptions
 to the last observable effect and try a case that could disprove the result.
 Use one explanation for related lines. Cite the relevant source in the same
-paragraph. The host tracks membership and IDs. No per-line form is required.
+paragraph. Write the calculation once as `case => effect` or use a right arrow.
+Include a short verbatim term from the cited lines in backticks. Whitespace,
+empty files and lines made entirely of backticks need no quoted term.
+One accurate calculation may cover a group. Leave a question when a
+required premise is unclear. You never need to produce a per-line receipt.
 
 ```json
 {
   "requestId": "<from request>",
-  "text": "With count zero, the negative offset is zero. The returned copy contains every entry. A count of one keeps only the final entry. [recent.js:1-3]"
+  "text": "At count zero, `slice(-count)` starts at zero => the copy has every entry. One keeps only the final entry. [recent.js:1-3]"
 }
 ```
 
@@ -151,35 +155,83 @@ answer. The same phase then receives an expanded packet. No work is
 credited for that request. Use the original line numbers in `excerpts`.
 Request the full file to expand a clipped interval.
 
-**Assess.** Independently check the two accounts against the source.
-The request includes zero-based arrays of paragraphs named `read` and
-`check`, unresolved line ranges, and non-line units as `[id, kind, label]`.
-The following example illustrates a partial decision.
+### Interactions
+
+The coordinator scans frozen text for file paths, settings, package names,
+imports and qualified calls. It records one candidate `interaction` per
+resolved directed file pair, with the first recognized use as a starting
+point. Readers see `connections` as [use line, target path] and `consumers`
+as [caller path, use line]. Request the other files with `need` when absent.
+Trace further uses, aliases, dynamic routing, tests and missing effects
+even when the inventory has no entry. The scan is a heuristic. For a
+coincidental path reference, explain why the target has no effect.
+
+Cite the use line and the relevant part of the target in the same paragraph,
+with a source term from each. A term present on both sides can do double duty.
+For example, `render` receives an empty list => no heading is emitted.
+[page.txt:2] [template.txt:8-10]. The host checks the two readers share
+cited evidence on each side. A missing interaction stays open and receives
+both files in a subsequent assignment.
+
+### Assessment
+
+Compare both accounts with the source. Check each selected operation and
+its exceptions. Evaluate whole functions over all their exits and whole
+modules over their observable interactions and state. Group only selections
+supported by the same calculation. The packet contains zero-based paragraph
+arrays `read` and `check`, remaining line ranges and `units` in the form
+`[slot, kind, label]`. A partial assessment could return
 
 ```json
 {
   "requestId": "<from request>",
   "facts": [{
     "read": 0, "check": 0,
-    "conclusion": "Both calculations show that -0 starts slicing at the beginning, including on a nonempty list.",
+    "conclusion": "Negating zero => slicing begins at the start and copies every entry.",
     "lines": [[2, 2]],
-    "finding": "Requesting zero entries returns the whole list."
+    "slots": [[2, 4]],
+    "finding": "Requesting zero entries returns the entire array."
   }],
-  "leads": [{ "question": "What happens when the requested count exceeds the list length?" }]
+  "leads": [{ "question": "What happens when count exceeds length?", "read": 0 }]
 }
 ```
 
-Every fact references a paragraph from each response. The host checks the
-intersection of their actual citations. Credit a line range only if both
-accounts explain it. Explicitly list supported non-line units under `ids`.
-Functions and expressions need their spans cited by both readers. A module
-requires a separate judgment about interaction and state. Crediting an
-enclosing unit grants no credit to its children or vice versa. A finding
-needs shared source evidence. Preserve separately correctable claims.
-For a decisive answer to the assigned question, include `answers: true`
-on a fact citing all assigned paths. A new lead can reference `read`,
-`check` or both to flag an unresolved paragraph. Every paragraph must
-participate in a fact or a lead.
+Use inclusive one-based `lines` and inclusive zero-based `slots` from
+**this packet**. A single slot is `[[3,3]]`. Combine runs in sorted,
+disjoint ranges. The next assignment can renumber them. Omission leaves
+the item open. The host validates each member before granting any credit.
+A function needs its whole span cited by both readers. Parent credit
+never fills child slots. Each paragraph must appear in a fact or lead.
+Separate independently correctable claims.
+
+The two accounts and the assessor’s conclusion must give a concrete
+case and effect for credit. Source terms must appear in the shared
+evidence. The host rejects conflicting explicit scalar results for the
+same literal case. Other disagreements require judgment. If the accounts
+differ, ask a deciding question in `leads` and leave disputed work open.
+A lead can reference either or both paragraph indexes to identify affected
+facts. Without indexes the coordinator conservatively includes all facts
+from that decision.
+
+### Answering and revisiting questions
+
+Only assessors see `premises`, answers to prerequisite questions in
+`children`, and any changed claims in `reconsider`. Keep readers blind.
+An answer needs shared evidence with a source term on each nonblank
+`assigned` path. Mark one decisive fact with `"answers":true` and explain
+the consequence for the original reasoning in its conclusion.
+
+- Use `"impact":"holds"` when all premises survive.
+- Use `"impact":{"reopen":[0,2]}` if premises 0 and 2 change. Index the
+  assessor’s `premises` array. The coordinator withdraws their credits
+  and any associated findings immediately. It waits for sibling questions
+  and sends the affected work for a new independent review. The historical
+  decisions remain in the journal.
+- Withhold the answer if blocked. Raise neutral subquestions as needed.
+  A new subquestion, including one in the readers’ `raised` list, must be
+  resolved before the parent can close. An answered child returns to
+  the parent comparison. A repeated child under the same parent reuses
+  that answer. Without new information the question parks for retry.
 
 ## Completion and recovery
 
@@ -187,8 +239,9 @@ Check `complete` even if the command succeeded. It means the supplied
 inventory has current checked evidence, there are no recorded scope gaps,
 and all recorded questions have answers. The status includes counts by kind,
 the missing units, decisions, links back to calls, findings and outstanding
-questions. A successful comparison can record a verified finding while the
-rest of the review is incomplete.
+questions. Inspect `inventoryComplete`, `dependenciesReconciled`, `reopened`
+and the separate delivery record. A successful comparison can record a
+verified finding while the rest of the review is incomplete.
 
 `sharedEvidence` groups zero-based finding indexes that cite the same line.
 Use it to compare possible duplicates. Two distinct issues can share a line,
@@ -204,9 +257,11 @@ of distinct defects.
   and readers can miss constructs. Responsibilities spanning multiple files
   still depend on the reviewers identifying them.
 - Missing units can join a scheduled follow-up that already needs the same
-  file. Otherwise only residual spans are dispatched where possible.
-  A stalled repeat and an unanswered lead are parked. With no work pending,
-  use `coordinate retry --state review-dir` to reopen parked items when new
+  file. A combined pass that makes no progress on its attached items
+  sends them to a dedicated pass. Excerpts include enclosing function
+  or operation context when available. Only `remaining` is up for credit.
+  A stalled dedicated pass and an unanswered lead without children park.
+  With no work pending, use `coordinate retry --state review-dir` when new
   evidence or another reader is available. A changed target needs a new run.
 - A worker error can return `{"requestId":"…","error":"reason","usage":{}}`.
   Failed dispatches remain pending. An automatic run can continue independent
@@ -221,6 +276,38 @@ of distinct defects.
   A script that privately clips the prompt, reuses prior answers or rubber
   stamps a judgment violates the contract. The host cannot measure attention,
   prove an explanation true, or enumerate questions nobody identified.
+
+## Delivery and overhead
+
+Ordinary replies need no proof fields. The coordinator records each
+handoff in `calls[].dispatch`, including source ranges, packet digest,
+channel, outcome and any observed fresh worker process. The host can wrap
+a normal reply in an optional envelope at the model input boundary.
+
+```json
+{
+  "reply": { "requestId": "<from request>", "text": "<normal response>" },
+  "receipt": {
+    "contextId": "<fresh context identifier>",
+    "inheritedHistory": false,
+    "truncated": false,
+    "packetDigest": "<lowercase SHA-256 of UTF-8 JSON.stringify(request)>"
+  }
+}
+```
+
+The trusted host supplies these fields outside the model’s output. Report
+only what the host observed. A clipped, inherited, reused, malformed or
+mismatched receipt leaves the phase unfinished and records a failed attempt.
+`delivery` counts host reports, unknowns, manual and automatic handoffs and
+observed fresh processes. A fresh process cannot attest to model history.
+Missing receipts stay unknown. Submit actual worker failures so they remain
+in the record. A rejected manual edit without a receipt is not a dispatch.
+
+`responseBytes.readers` measures UTF-8 text from completed readings.
+`assessments` measures the compact JSON facts arrays. `selections` is the
+portion attributable to paragraph indexes and line and slot fields. These
+are transport diagnostics. Use provider `usage` for token comparisons.
 
 ## Benchmark participant
 

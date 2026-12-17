@@ -77,8 +77,10 @@ test('mix grammars and keep both recovered syntax and mandatory review on parse 
   assert.ok(units.some(u => u.path === 'c.cjs' && u.kind === 'function'));
 });
 
-test('version 1 replay retains the old unsupported-format gap and unit order', async () => {
-  const { units, gaps } = await inventory([{ path: 'a.py', text: 'def total(): return 1' }], { legacy: true });
-  assert.deepEqual(gaps, ['No JS/TS syntax inventory for a.py']);
-  assert.deepEqual(units.map(u => [u.id, u.kind]), [['u0', 'module'], ['u1', 'line']]);
+test('Python bodies and expressions join the same inventory as physical lines', async () => {
+  const { units, gaps } = await inventory([{ path: 'a.py', text: 'def total(): return 1' }]);
+  assert.deepEqual(gaps, []);
+  assert.deepEqual(units.slice(0, 2).map(u => [u.id, u.kind]), [['u0', 'module'], ['u1', 'line']]);
+  assert.ok(units.some(u => u.kind === 'function'));
+  assert.ok(units.some(u => u.kind === 'expression'));
 });

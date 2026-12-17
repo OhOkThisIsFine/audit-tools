@@ -2,7 +2,7 @@ import ts from 'typescript';
 import { isScriptFile } from '../snapshot.mjs';
 import { grammarFor, scanGrammar } from './grammars.mjs';
 
-function physicalLines(text) {
+export function physicalLines(text) {
   if (!text) return 0;
   const parts = text.split(/\r\n|[\r\n\u2028\u2029]/);
   return parts.length - Number(parts.at(-1) === '');
@@ -61,7 +61,7 @@ function scanScript({ path, text }, add, gaps) {
 }
 
 // IDs are local to one immutable snapshot. Sorting paths makes assignment order immaterial.
-export async function inventory(files, { legacy = false } = {}) {
+export async function inventory(files) {
   const units = [];
   const gaps = [];
   const syntax = [];
@@ -86,17 +86,11 @@ export async function inventory(files, { legacy = false } = {}) {
     const diagnostics = [];
     try {
       if (script) scanScript(file, add, diagnostics);
-      else if (legacy) diagnostics.push('No JS/TS syntax inventory for ' + path);
       else if (language) {
         for (const issue of await scanGrammar(language, file, add)) diagnostics.push(issue);
       }
     } catch (error) {
       diagnostics.push('Incomplete syntax inventory for ' + path + ': ' + error.message);
-    }
-    if (legacy) {
-      // Keep the original inventory and journal IDs for existing v1 sessions.
-      for (const issue of diagnostics) gaps.push(issue);
-      continue;
     }
     // No file type is implicitly inert. Any unparsed structure must be
     // identified independently from the original text before closing it.
