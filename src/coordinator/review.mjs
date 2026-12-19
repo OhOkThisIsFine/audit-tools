@@ -1,7 +1,8 @@
 import { inventory, physicalLines } from './inventory.mjs';
 import { planScope } from './scope.mjs';
 import { clarifications } from './clarifications.mjs';
-import { assessment, answerGuide, brief, links, onlyFields, paragraphs, requireValue, sharedEvidence } from './evidence.mjs';
+import { assessment, answerGuide, brief, caseGuide, links, onlyFields, paragraphs, requireValue,
+  sharedEvidence, validateCaseParagraphs } from './evidence.mjs';
 import { additions, identify, reconcile, supplement, validateStructure, validateUnits } from './structure.mjs';
 import { job, residual, splitLines, targets } from './assignments.mjs';
 import { boundaries } from './boundaries.mjs';
@@ -93,7 +94,7 @@ export async function review(snapshot) {
       ...user.context(current, phase),
       ...(retired.has(focus) ? { retirementCandidate: true } : {}),
       excerpts: paths.has(focus) ? [] : current.excerpts,
-      ...(lead ? { assigned: current.paths } : {}),
+      ...(lead ? { assigned: current.paths, cases: (lead.batch ?? [lead]).map(q => q.question) } : {}),
     };
     if (comparing) {
       return {
@@ -101,7 +102,7 @@ export async function review(snapshot) {
           current.reconsider.length && 'Reassess changed premises against each new answer before restoring credit.',
         ].filter(Boolean).join('\n'),
         ...targets(current.units),
-        ...(lead ? comparison(lead) : {}),
+        ...(lead ? { ...comparison(lead), caseParagraphs: current.caseParagraphs } : {}),
         ...(current.reconsider.length ? { reconsider: current.reconsider } : {}),
         ...(current.raised.length ? { raised: current.raised.map(q => q.question),
           raisedPaths: current.raised.map(q => q.paths) } : {}),
@@ -117,7 +118,7 @@ export async function review(snapshot) {
     const guidance = manual ? identify : canSupplement(current) ? supplement : '';
     const connections = current.units.filter(u => u.kind === 'interaction').map(u => [u.start, u.target]);
     return {
-      ...packet, instructions: [brief, perspective, guidance].filter(Boolean).join('\n'),
+      ...packet, instructions: [brief, perspective, guidance, lead && caseGuide].filter(Boolean).join('\n'),
       ...(manual ? { structureRequired: true, grammar: syntaxInfo.grammar,
         diagnosticCount: syntaxInfo.diagnostics.length } : {}),
       ...(connections.length ? { connections } : {}),
@@ -147,6 +148,7 @@ export async function review(snapshot) {
     const structure = current.units.find(u => u.kind === 'structure');
     const fields = phase === 'assess' ? ['facts'] : ['text'];
     if (phase !== 'assess') {
+      if (current.lead) fields.push('caseParagraphs');
       if (structure) fields.push('structure');
       else if (canSupplement(current)) fields.push('extraUnits');
     }
@@ -154,12 +156,14 @@ export async function review(snapshot) {
     const proposed = questions(reply, current, index, phase);
     if (phase !== 'assess') {
       const delivered = new Set([...sources[phase], ...consulted]);
-      const parts = paragraphs(reply.text, delivered, counts, current.excerpts);
+      const parts = paragraphs(reply.text, delivered, counts, current.excerpts, sourceLines);
+      if (current.lead) validateCaseParagraphs(reply.caseParagraphs, current, parts, sourceLines);
       if (structure) validateStructure(reply.structure, counts.get(focus));
       if (reply.extraUnits !== undefined) validateUnits(reply.extraUnits, counts.get(focus));
       return () => {
         sources[phase] = delivered;
         readings[phase] = parts;
+        if (current.lead) current.caseParagraphs[phase] = reply.caseParagraphs;
         current.receipts[phase] = requestId;
         if (structure) current.structures[phase] = reply.structure;
         if (reply.extraUnits?.length) current.structures[phase] = { units: reply.extraUnits };

@@ -217,8 +217,11 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-Use a new directory for this protocol (journal version 4). Earlier journals
-are rejected before replay. Keep the original tool version with old records.
+Use a new directory for this protocol (journal version 5). Packet hashes
+include the instructions. Replay older records with the original package,
+for example `npx audit-tools@0.62.0 coordinate status --state review-dir`.
+Replay preserves the original decisions. A previously accepted compound
+question may still lack independent evidence for one of its cases.
 
 **When a reader receives `structureRequired: true`**, include a short
 `structure` object alongside the usual text. This applies to unrecognized
@@ -263,7 +266,7 @@ The coordinator binds it to the session and the role's current attempt.
 to the last observable effect and try a case that could disprove the result.
 Use one explanation for related lines. Cite the relevant source in the same
 paragraph. Write the calculation once as `case => effect` or use a right arrow.
-Include a short verbatim term from the cited lines in backticks. Whitespace,
+Include a short verbatim term in backticks from the cited lines of each file. Whitespace,
 empty files and lines made entirely of backticks need no quoted term.
 One accurate calculation may cover a group. Leave a question when a
 required premise is unclear. You never need to produce a per-line receipt.
@@ -277,8 +280,19 @@ required premise is unclear. You never need to produce a per-line receipt.
 
 Use one-based inclusive lines, `[path:line]` or `[path:first-last]`.
 Use line 0 only for an empty file. Separate paragraphs by blank lines.
-Name any new leads in an optional `leads` array of objects with a neutral
-`question` and optional `paths` from the frozen tree. If private lookup
+The coordinator checks each paragraph before accepting the reading. It
+reports zero-based paragraph indexes and reasons together. Return errors
+to the same reader and resubmit the full corrected manual reply under the
+same request ID. The reservation stays open. Automatic attempts and replies
+with host receipts still record failures and usage. For a genuine uncertainty,
+begin a paragraph with `Open:` and describe what needs investigation. The
+assessor must link an unassigned observation to a lead. It cannot earn credit or
+serve as a reused calculation.
+
+Name new leads in an optional `leads` array. Each lead has a nonempty
+`cases` array of standalone questions and optional `paths` from the frozen
+tree. Use an array even for a single question. Split inputs, exits or
+outcomes that could be decided independently. If private lookup
 is unavailable, send `{"requestId":"…","need":["other.js"]}` instead of an
 answer. The same phase then receives an expanded packet. No work is
 credited for that request. Use the original line numbers in `excerpts`.
@@ -321,7 +335,7 @@ arrays `read` and `check`, remaining line ranges and `units` in the form
     "slots": [[2, 4]],
     "finding": "Requesting zero entries returns the entire array."
   }],
-  "leads": [{ "question": "What happens when count exceeds length?", "read": 0 }]
+  "leads": [{ "cases": ["What happens when count exceeds length?"], "read": 0 }]
 }
 ```
 
@@ -330,7 +344,8 @@ Use inclusive one-based `lines` and inclusive zero-based `slots` from
 disjoint ranges. The next assignment can renumber them. Omission leaves
 the item open. The host validates each member before granting any credit.
 A function needs its whole span cited by both readers. Parent credit
-never fills child slots. Each paragraph must appear in a fact or lead.
+never fills child slots. Account for every paragraph in a fact, lead or
+assigned case.
 Separate independently correctable claims.
 
 The two accounts and the assessor’s conclusion must give a concrete
@@ -348,17 +363,46 @@ First decide what the paired evidence already settles. Escalate only
 distinctions that could change the outcome, expose another defect or leave
 behavior unchecked. Shared citations alone cannot establish an answer.
 
+For example, either a reader or an assessor can raise this lead.
+
+```json
+{
+  "cases": [
+    "What does closing the prompt return with a usable line?",
+    "What does closing the prompt return with no lines?"
+  ],
+  "paths": ["prompt.js"]
+}
+```
+
+These cases share one investigation. Each reader receives the same neutral
+`cases` list and returns `caseParagraphs` in that order. Give the zero-based
+index of a distinct calculation citing every assigned path for each case,
+or `null` for a case without a paragraph. To explain uncertainty, supply
+the index of an `Open:` paragraph. The case then remains open without
+creating a new question. This also applies to single-case follow-ups.
+Only the assessor sees both mappings. If one reports `[0,1]` and the other
+`[0,null]`, a fact with `"read":0,"check":0,"answers":0,"impact":"holds"`
+and a supported conclusion can settle the usable case. The empty case stays
+open, even if both paragraphs cite the same lines. Only matching case
+paragraphs can support a fact. A retry asks only about
+the unanswered case. Reviewers must still identify the cases and check
+what the prose establishes. The coordinator cannot infer omitted cases.
+
 - A grounded fact with `"resolves":[0,2]` settles those indexed reader
-  questions in `raised`. It needs common citations and source terms on every
-  corresponding `raisedPaths` file. Include repeated identical origins
-  together. Unresolved reader questions stay open automatically.
+  questions in `raised` only when they are identical origins of one case.
+  Include all identical origins together. Each distinct case needs a separate
+  fact and pair of paragraphs with common citations and source terms on
+  every corresponding `raisedPaths` file. Unresolved cases stay open.
 - If only one paragraph establishes the precise case, use a lead such as
-  `{"question":"What does zero return?","read":1,"reuse":true}`.
-  Choose exactly one unpaired paragraph from `read` or `check` with a
+  `{"cases":["What does zero return?"],"read":1,"reuse":true}`.
+  Give that case its own lead. A paragraph can seed only one case.
+  Choose exactly one unpaired, unassigned paragraph from `read` or `check` with a
   calculation grounded on every assigned path. A fresh independent reader
   sees the neutral question. The assessor compares both accounts. Request
   a full pair when the existing observation is speculative or disputed.
-- Questions from one assessment with identical source sets can share one
+- Cases on one lead share an investigation. Separate leads from one
+  assessment with identical source sets can also share one
   investigation if they cite the same paragraph pair or have the same
   explicit `group` label. Keep different cases distinct. For an assessor
   packet with `batch`, use separate facts with `"answers":0`, `"answers":1`

@@ -18,14 +18,16 @@ function cover(s) {
   return { ...fact, lines, slots: [[0, units.length - 1]] };
 }
 function pair(s, leads = []) {
-  submit(s, { text, leads });
-  submit(s, { text, leads });
+  const request = s.next();
+  const reply = { text, leads, ...('cases' in request ? { caseParagraphs: request.cases.map((_, i) => i ? null : 0) } : {}) };
+  submit(s, reply);
+  submit(s, reply);
 }
 
 test('existing paired evidence resolves specific raised questions and retains every origin', async () => {
   const s = await openSession(null, input);
   const q = 'What happens for input 1?';
-  pair(s, [{ question: q }]);
+  pair(s, [{ cases: [q] }]);
   const p = s.next();
   assert.ok('raised' in p && 'raisedPaths' in p);
   assert.deepEqual(p.raised, [q, q]);
@@ -46,11 +48,12 @@ test('existing paired evidence resolves specific raised questions and retains ev
 });
 
 test('a local answer needs overlapping line evidence and source terms on every named path', async () => {
-  const s = await openSession(null, { ...input, files: [source, { path: 'terms', text: 'other' }] });
+  const s = await openSession(null, { ...input, files: [source, { path: 'terms', text: 'other\nshared' }] });
   const paths = ['step.py', 'terms'];
   for (const role of ['read', 'check']) {
     submit(s, { need: ['terms'] });
-    submit(s, { text: text + '\n\n' + text + ' Also see [terms:1]', leads: role === 'read' ? [{ question, paths }] : [] });
+    const reference = role === 'read' ? '`other` [terms:1-2]' : '`shared` [terms:2]';
+    submit(s, { text: text + '\n\n' + text + ' Also see ' + reference, leads: role === 'read' ? [{ cases: [question], paths }] : [] });
   }
   assert.throws(() => assess(s, [{ ...fact, resolves: [0] }]), /every raised path/);
   assert.throws(() => assess(s, [{ ...fact, read: 1, check: 1, resolves: [0] }]), /source term for terms/);
@@ -63,8 +66,8 @@ test('withdrawing a local answer requires fresh evidence before the review can f
   const dir = join(root, 'journal');
   const s = await openSession(dir, input);
   const local = 'What happens for input 1?';
-  pair(s, [{ question: local }]);
-  assess(s, [cover(s), { ...fact, resolves: [0, 1] }], [{ question }]);
+  pair(s, [{ cases: [local] }]);
+  assess(s, [cover(s), { ...fact, resolves: [0, 1] }], [{ cases: [question] }]);
   pair(s);
   assess(s, [{ ...fact, answers: true, impact: { reopen: [1] } }]);
   const r = s.report();
@@ -85,7 +88,7 @@ test('one exact calculation can be reused privately in either role while the opp
   for (const role of ['read', 'check']) {
     const s = await openSession(null, input);
     for (const phase of ['read', 'check']) submit(s, { text: phase === role ? text + '\n\n' + offset : text });
-    const lead = { question, [role]: 1, reuse: true };
+    const lead = { cases: [question], [role]: 1, reuse: true };
     assert.throws(() => assess(s, [cover(s)], [{ ...lead, [role]: 0 }]), /unpaired paragraph/);
     assert.throws(() => assess(s, [cover(s)], [{ ...lead, read: 1, check: 0 }]), /paragraph/);
     assess(s, [cover(s)], [lead]);
@@ -93,7 +96,7 @@ test('one exact calculation can be reused privately in either role while the opp
     assert.equal(blind.phase, role === 'read' ? 'check' : 'read');
     assert.equal(blind.question, question);
     assert.ok(!JSON.stringify(blind).includes('gives exactly'));
-    submit(s, { text: 'Input -1 => `x + 1` yields zero. [step.py:1]' });
+    submit(s, { text: 'Input -1 => `x + 1` yields zero. [step.py:1]', caseParagraphs: [0] });
     const p = s.next();
     assert.equal(p.phase, 'assess');
     assert.deepEqual(p[role], [offset]);
@@ -108,17 +111,17 @@ test('one exact calculation can be reused privately in either role while the opp
 
 test('an unanswered speculation cannot be reused as an independent calculation', async () => {
   const s = await openSession(null, input);
-  submit(s, { text: text + '\n\nWhat happens for -1? [step.py:1]' });
+  submit(s, { text: text + '\n\nOpen: What happens for -1? [step.py:1]' });
   submit(s, { text });
-  assert.throws(() => assess(s, [cover(s)], [{ question, read: 1, reuse: true }]), /case => effect/);
-  assess(s, [cover(s)], [{ question, read: 1 }]);
+  assert.throws(() => assess(s, [cover(s)], [{ cases: [question], read: 1, reuse: true }]), /open observation/i);
+  assess(s, [cover(s)], [{ cases: [question], read: 1 }]);
   pair(s);
   assert.equal(s.next().phase, 'assess');
   assert.equal(s.report().calls.length, 5);
   assert.equal(s.report().complete, false);
 });
 
-const related = [{ question, read: 0, check: 0 }, { question: 'Which input yields zero?', read: 0, check: 0 }];
+const related = [{ cases: [question], read: 0, check: 0 }, { cases: ['Which input yields zero?'], read: 0, check: 0 }];
 const settle = { ...fact, conclusion: 'Input -1 => output 0.', impact: 'holds' };
 
 test('related cases share one blind investigation but require independent verdicts and survive replay', async t => {
@@ -129,20 +132,22 @@ test('related cases share one blind investigation but require independent verdic
   pair(s);
   assess(s, [cover(s)], related);
   assert.equal(s.report().pending, 1);
-  for (const { question } of related) assert.ok(s.next().question.includes(question));
+  for (const { cases } of related) assert.ok(s.next().question.includes(cases[0]));
   assert.ok(!('batch' in s.next()));
-  submit(s, { text: offset });
-  submit(s, { text: offset });
+  const zero = 'Solving `x + 1` = 0 => only -1 works. [step.py:1]';
+  submit(s, { text: offset + '\n\n' + zero, caseParagraphs: [0, 1] });
+  submit(s, { text: zero + '\n\n' + offset, caseParagraphs: [1, 0] });
   const p = s.next();
   assert.ok('batch' in p);
-  assert.deepEqual(p.batch.map(q => q.question), related.map(q => q.question));
-  assert.throws(() => assess(s, [{ ...settle, answers: true }]), /question index/);
-  assert.throws(() => assess(s, [{ ...settle, answers: 2 }]), /question index/);
-  const first = { ...settle, answers: 0 };
+  assert.deepEqual(p.batch.map(q => q.question), related.flatMap(q => q.cases));
+  const first = { ...settle, answers: 0, check: 1 };
+  const second = { ...settle, answers: 1, read: 1 };
+  assert.throws(() => assess(s, [{ ...first, answers: true }]), /question index/);
+  assert.throws(() => assess(s, [{ ...first, answers: 2 }]), /question index/);
   assert.throws(() => assess(s, [first, first]), /one decisive answer/);
-  assert.throws(() => assess(s, [first, { ...settle, answers: 1, impact: { reopen: [1] } }]), /premises/);
+  assert.throws(() => assess(s, [first, { ...second, impact: { reopen: [1] } }]), /premises/);
   assert.deepEqual((await openSession(dir)).next(), p);
-  assess(s, [first, { ...settle, answers: 1, impact: { reopen: [0] } }]);
+  assess(s, [first, { ...second, impact: { reopen: [0] } }]);
   const r = s.report();
   assert.deepEqual(r.leads.map(q => q.answerFact), [0, 1]);
   assert.equal(r.reopened.length, 1);
@@ -159,19 +164,19 @@ test('related cases share one blind investigation but require independent verdic
 test('a prerequisite for one question leaves its sibling free to close', async () => {
   const s = await openSession(null, input);
   pair(s);
-  const leads = related.map(({ question }) => ({ question, group: 'negative cases' }));
+  const leads = related.map(({ cases }) => ({ cases, group: 'negative cases' }));
   assess(s, [cover(s)], leads);
   pair(s);
-  const child = { question: 'Is the input constrained?' };
+  const child = { cases: ['Is the input constrained?'] };
   assert.throws(() => assess(s, [{ ...settle, answers: 0 }], [child]), /subquestions/);
   assess(s, [{ ...settle, answers: 0 }], [{ ...child, forQuestion: 1 }]);
   const [first, second] = s.report().leads;
   assert.ok(first.answer);
   assert.equal(second.answer, '');
-  assert.equal(s.next().question, child.question);
+  assert.equal(s.next().question, child.cases[0]);
   pair(s);
   assess(s, [{ ...settle, answers: true }]);
-  assert.equal(s.next().question, leads[1].question);
+  assert.equal(s.next().question, leads[1].cases[0]);
   pair(s, [child]);
   const p = s.next();
   assert.ok('children' in p);
@@ -185,17 +190,17 @@ test('a scoped prerequisite cannot revoke another answer or a shared child decis
   const s = await openSession(null, input);
   pair(s);
   assess(s, [cover(s)], related);
-  submit(s, { text, leads: [
-    { question: 'Is zero representable?' },
-    { question: 'Which inputs are allowed?', forQuestion: 1 },
+  submit(s, { text: offset + '\n\n' + text, caseParagraphs: [0, null], leads: [
+    { cases: ['Is zero representable?'] },
+    { cases: ['Which inputs are allowed?'], forQuestion: 1 },
   ] });
-  submit(s, { text });
+  submit(s, { text: offset + '\n\n' + text, caseParagraphs: [0, null] });
   const batch = s.next();
   assert.ok('raisedForQuestion' in batch);
   assert.deepEqual(batch.raisedForQuestion, [null, 1]);
   assess(s, [
     { ...settle, answers: 0, finding: 'Zero produces a surprising result.' },
-    { ...fact, resolves: [0] }, fact,
+    { ...fact, read: 1, check: 1, resolves: [0] }, fact,
   ]);
   pair(s);
   const p = s.next();
@@ -204,7 +209,7 @@ test('a scoped prerequisite cannot revoke another answer or a shared child decis
   assess(s, [{ ...settle, answers: true, impact: { reopen: [0] } }]);
   assert.deepEqual(s.report().reopened[0].facts, [2]);
   assert.equal(s.report().findings.length, 1);
-  assert.equal(s.next().question, related[1].question);
+  assert.equal(s.next().question, related[1].cases[0]);
   pair(s);
   assess(s, [{ ...settle, answers: true }]);
   assert.equal(s.report().complete, true);
@@ -214,10 +219,12 @@ test('locally decided children do not restart a batch or suppress an unanswered 
   const s = await openSession(null, input);
   pair(s);
   assess(s, [cover(s)], related);
-  const child = { question: 'Is zero representable?' };
-  submit(s, { text: offset, leads: [child] });
-  submit(s, { text: offset });
-  assess(s, [{ ...settle, answers: 0, resolves: [0] }]);
+  const child = { cases: ['Is zero representable?'] };
+  const evidence = { text: offset + '\n\n' + text, caseParagraphs: [0, null] };
+  submit(s, { ...evidence, leads: [child] });
+  submit(s, evidence);
+  assert.throws(() => assess(s, [{ ...settle, answers: 0, resolves: [0] }]), /separate evidence/);
+  assess(s, [{ ...settle, answers: 0 }, { ...fact, read: 1, check: 1, resolves: [0] }]);
   const interim = s.report();
   assert.equal(interim.pending, 0);
   assert.equal(interim.parked.length, 1);
@@ -227,7 +234,7 @@ test('locally decided children do not restart a batch or suppress an unanswered 
   assert.equal(interim.leads[1].answer, '');
   assert.equal(interim.leads[2].answer, interim.leads[2].decision);
   s.retry();
-  assert.equal(s.next().question, related[1].question);
+  assert.equal(s.next().question, related[1].cases[0]);
   pair(s);
   const p = s.next();
   assert.ok('children' in p);
