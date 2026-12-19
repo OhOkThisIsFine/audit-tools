@@ -72,8 +72,14 @@ the private records.
 node src/cli.mjs coordinate start examples/coordinator.json --state .audit-tools-review --worker examples/coordinator-worker.mjs
 ```
 
-For actual work, use independent readers or supply your own Node worker. The
-example only accepts its public fixture. No provider is configured by default.
+For in-session review, use `coordinate start input.json --state DIR --jobs N`
+with the host's reviewer capacity. Dispatch new packets independently and
+submit results as they finish. Readers can ask for frozen source in their
+own context. Related questions can share an investigation while keeping
+separate decisions. Automatic Node workers also run concurrently.
+See [parallel review and scope](docs/coordinator.md#parallel-review-and-scope)
+for recovery and explicitly narrowing a review to active files. Full coverage
+is the default. The example handles only its fixture. No provider is configured.
 
 ## Inspect one repository
 

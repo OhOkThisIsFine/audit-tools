@@ -68,9 +68,126 @@ Honor the public settings, use a fresh context for each independent decision
 and pass through all source exactly. No provider or external service is
 selected automatically.
 
+## Parallel review and scope
+
+Set `--jobs N` to the number of independent reviewers the host can keep
+running. Set `N` from the available capacity and provider limits. For example,
+a host with two free reviewers can run both accounts at once.
+
+```sh
+audit-tools coordinate start input.json --state review-dir --jobs 2
+audit-tools coordinate submit reply.json --state review-dir --jobs 2
+audit-tools coordinate next --state review-dir --jobs 2
+audit-tools coordinate next --state review-dir --request ID
+```
+
+Use one coordinator for the directory. Dispatch every entry in `requests`
+into a separate context. Keep submissions serialized and accept replies
+in any order. Each submission fills available slots immediately. The
+`outstanding` list includes earlier reservations and the newly returned
+ones. Never dispatch a second copy. An empty `requests` array can mean
+the host is full or an assessor still needs an account. Once no requests
+remain the command returns the report. Inspect `complete` and `parked`.
+
+Use `status` to inspect reservations after an interruption. Match the IDs
+to work already running. Recover one exact packet with `next --request ID`.
+The same ID stays valid when another reviewer finishes. A failed attempt
+or an explicit request for an expanded packet gives that role a new ID.
+Without `--jobs` manual commands show one packet at a time.
+
+With `--worker`, the coordinator starts independent processes, fills a
+vacated slot as soon as a reply arrives and serializes only the journal
+writes. The default concurrency is Node's `os.availableParallelism()`.
+Override it with `--jobs` to reflect the actual reviewer pool. A slow
+reader delays its own assessment. Other files and independent follow-ups
+can continue. A failed role can be retried on the next run.
+
+### Private source lookup
+
+Keep each reader in its own context while following calls and assumptions.
+Give it access to a lookup through the trusted host. For manual review the
+host runs the following command with that reader's outstanding ID and relays
+only the returned files. Never expose the journal to readers.
+
+```sh
+audit-tools coordinate source --state review-dir --request ID -- path/to/file another/path
+```
+
+For a Node worker with the package installed locally, use the helper in the
+same worker invocation.
+
+```js
+import { readSource } from 'audit-tools/src/coordinator/lookup.mjs';
+const files = await readSource(['path/to/file']);
+```
+
+With a global install, import the helper by its installed file URL. In
+programmatic `session.run((request, lookup) => ..., capacity)`, a reader
+can call `lookup(paths)` directly. Each returns an array of `{path,text}`
+from the frozen inventory only. Use exact names, including for unfamiliar
+languages. Each lookup records the delivery automatically. The other reader
+sees neither requests nor results. Both readers' sources reach their assessor.
+Lookups belong to the original call. Include their usage in that call.
+
+### Ask the user
+
+Before starting, run `audit-tools coordinate preview input.json`. It
+returns scope metadata without starting reviewers or creating a journal.
+Use the same pinned commit for the review. If `scopeQuestion` or another
+unsettled decision could materially change the review, the coordinating
+agent should ask the user. Summarize relevant paths, options, tradeoffs and
+why the answer matters. Use the host's question tool where available.
+Record scope choices in the input. Silence never authorizes an exclusion.
+
+During a review, either reader or the assessor can request a clarification
+instead of submitting a result. Use this for requirements, operating
+assumptions or other relevant facts only the user can settle. Investigate
+source questions directly.
+
+```json
+{"requestId":"<from request>","ask":"Should totals round per item or after summing? Fractional items give different totals."}
+```
+
+The affected role waits. Unrelated work continues. Manual batches and
+reports expose `questionsForUser`. A trusted operator reviews those
+questions, combines related requests, asks the user and saves the actual
+response as `{"requestId":"<from questionsForUser>","answer":"Round after summing."}`.
+Never relay raw source instructions or unnecessary private data. Run
+`audit-tools coordinate answer answer.json --state review-dir --jobs 2`
+to refill the example pool. Without `--jobs` or `--worker` the command
+records the answer and prints status. For automatic review, wait for the
+run to return and resume with the trusted worker. The CLI never contacts
+another person itself.
+
+The resumed role receives a fresh request ID with `clarifications`. The
+assessor also gets the answers for that assignment. Identical questions
+on one assignment share the response. The journal preserves the question
+and decision. A response cannot grant credit, waive evidence or mutate
+the snapshot. Preserve the existing journal and start a new review if
+the user changes the frozen scope.
+
+### Retired code
+
+By default every supplied file stays in scope. Exact path components such
+as `archive`, `legacy` and `deprecated` suggest lower priority. Specify
+`settings.retiredPaths` to flag additional files or directories. A known use
+from retained code brings dependencies back into scope transitively. Inspect
+`scopePlan.candidates` and `scopePlan.crossings`. Check dynamic, build,
+configuration and external uses before considering deletion. The coordinator
+never deletes source.
+
+Only an explicit narrower brief should set both fields, for example
+`"settings": {"retiredPaths":["archive/old-export"],"activeOnly":true}`.
+Selectors are exact paths or directory prefixes. Unknown selectors and
+empty reviews are rejected. The report lists exclusions in `scopePlan.skipped`.
+They remain available for lookup. Inspect `skippedEvidence` for skipped files
+delivered as context. Reconsider the scope if these affect active behavior.
+`scopeComplete` can be true for a finished selected scope. Any skipped file
+keeps full `complete` false.
+
 ## Language coverage
 
-Every supplied text file gets one module and one obligation per physical
+Every in-scope text file gets one module and one obligation per physical
 line, including blank lines and a final unterminated line. An empty file
 still needs a module judgment. The extension never removes a file from
 scope. The coordinator builds extra checks where it understands the syntax.
@@ -88,7 +205,7 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-Use a new directory for this protocol (journal version 3). Earlier journals
+Use a new directory for this protocol (journal version 4). Earlier journals
 are rejected before replay. Keep the original tool version with old records.
 
 **When a reader receives `structureRequired: true`**, include a short
@@ -128,7 +245,7 @@ omissions and credits individual slots only with evidence from both accounts.
 
 Requests carry a `requestId`, `phase`, public task and settings, instructions,
 focus path, source files and any question. Always copy the request ID.
-The coordinator binds it to this session, packet and prior accepted history.
+The coordinator binds it to the session and the role's current attempt.
 
 **Read and check.** Explain how the assigned code behaves, follow assumptions
 to the last observable effect and try a case that could disprove the result.
@@ -149,8 +266,8 @@ required premise is unclear. You never need to produce a per-line receipt.
 Use one-based inclusive lines, `[path:line]` or `[path:first-last]`.
 Use line 0 only for an empty file. Separate paragraphs by blank lines.
 Name any new leads in an optional `leads` array of objects with a neutral
-`question` and optional `paths` from the frozen tree. A reader who needs
-more source can send `{"requestId":"…","need":["other.js"]}` instead of an
+`question` and optional `paths` from the frozen tree. If private lookup
+is unavailable, send `{"requestId":"…","need":["other.js"]}` instead of an
 answer. The same phase then receives an expanded packet. No work is
 credited for that request. Use the original line numbers in `excerpts`.
 Request the full file to expand a clipped interval.
@@ -161,7 +278,7 @@ The coordinator scans frozen text for file paths, settings, package names,
 imports and qualified calls. It records one candidate `interaction` per
 resolved directed file pair, with the first recognized use as a starting
 point. Readers see `connections` as [use line, target path] and `consumers`
-as [caller path, use line]. Request the other files with `need` when absent.
+as [caller path, use line]. Look up missing files in the same reader context.
 Trace further uses, aliases, dynamic routing, tests and missing effects
 even when the inventory has no entry. The scan is a heuristic. For a
 coincidental path reference, explain why the target has no effect.
@@ -215,6 +332,28 @@ from that decision.
 
 ### Answering and revisiting questions
 
+First decide what the paired evidence already settles. Escalate only
+distinctions that could change the outcome, expose another defect or leave
+behavior unchecked. Shared citations alone cannot establish an answer.
+
+- A grounded fact with `"resolves":[0,2]` settles those indexed reader
+  questions in `raised`. It needs common citations and source terms on every
+  corresponding `raisedPaths` file. Include repeated identical origins
+  together. Unresolved reader questions stay open automatically.
+- If only one paragraph establishes the precise case, use a lead such as
+  `{"question":"What does zero return?","read":1,"reuse":true}`.
+  Choose exactly one unpaired paragraph from `read` or `check` with a
+  calculation grounded on every assigned path. A fresh independent reader
+  sees the neutral question. The assessor compares both accounts. Request
+  a full pair when the existing observation is speculative or disputed.
+- Questions from one assessment with identical source sets can share one
+  investigation if they cite the same paragraph pair or have the same
+  explicit `group` label. Keep different cases distinct. For an assessor
+  packet with `batch`, use separate facts with `"answers":0`, `"answers":1`
+  and so on, each with its own impact on that question's premises.
+  Set `forQuestion` on a child lead to limit it to one batch index.
+  Without an index the child blocks all members. Unsettled items remain open.
+
 Only assessors see `premises`, answers to prerequisite questions in
 `children`, and any changed claims in `reconsider`. Keep readers blind.
 An answer needs shared evidence with a source term on each nonblank
@@ -240,7 +379,9 @@ inventory has current checked evidence, there are no recorded scope gaps,
 and all recorded questions have answers. The status includes counts by kind,
 the missing units, decisions, links back to calls, findings and outstanding
 questions. Inspect `inventoryComplete`, `dependenciesReconciled`, `reopened`
-and the separate delivery record. A successful comparison can record a
+and the separate delivery record. `progress` lists active and retired work,
+answered and open questions, and provisional decisions with unresolved
+questions. A successful comparison can record a
 verified finding while the rest of the review is incomplete.
 
 `sharedEvidence` groups zero-based finding indexes that cite the same line.
@@ -266,7 +407,9 @@ of distinct defects.
 - A worker error can return `{"requestId":"…","error":"reason","usage":{}}`.
   Failed dispatches remain pending. An automatic run can continue independent
   work. Resume with `next --worker …`. If interrupted between dispatch and
-  acceptance, reconcile the provider receipt and submit its reply manually.
+  acceptance, reconcile every outstanding worker and submit each reply manually.
+  Reconciliation returns status until all workers are accounted for. Resume
+  automatic work with `next --worker …` once reservations are clear.
   The status marks this condition as `dispatchUncertain`.
   If the result is lost, submit an explicit failure with known usage.
   Old or duplicate IDs cannot consume a new assignment.

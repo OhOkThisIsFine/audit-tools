@@ -1,13 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { availableParallelism } from 'node:os';
 import { freezeCases, validateCases } from '../corpus.mjs';
 import { nonempty, onlyFields, requireValue } from './evidence.mjs';
 import { physicalLines } from './inventory.mjs';
 import { review } from './review.mjs';
 import { isEnvelope, isNodeWorker, usageSummary, validateUsage } from './worker.mjs';
+import { createLookup, consulted, readFrozen } from './lookup.mjs';
+import { previewScope } from './scope.mjs';
 
-const version = 3;
+const version = 4;
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -24,6 +27,11 @@ async function freeze(input) {
   requireValue(settings && typeof settings === 'object' && !Array.isArray(settings), 'Expected settings object');
   const [item] = await freezeCases([{ ...source, task, id: 'packet', split: 'development' }]);
   return { version, session: randomUUID(), item, settings };
+}
+
+export async function preview(input) {
+  const { item, settings } = await freeze(structuredClone(input));
+  return previewScope(item, settings);
 }
 
 // Dispatch identifies the coordinator's handoff, not a model context. Only
@@ -44,6 +52,18 @@ function hostReceipt(value) {
   return structuredClone(value);
 }
 
+// Readers get a specific lookup capability, never other accounts or a live
+// checkout. A lookup does not need to reconstruct the entire review journal.
+export function sourceFor(dir, requestId, paths) {
+  requireValue(typeof requestId === 'string' && /^[a-f0-9]{64}$/.test(requestId), 'Invalid requestId');
+  const marker = join(dir, 'sent-' + requestId + '.json');
+  requireValue(existsSync(marker), 'No outstanding reservation for this requestId');
+  const sent = read(marker);
+  requireValue(sent.requestId === requestId && ['read', 'check'].includes(sent.phase) &&
+    sent.dispatch.channel === 'manual' && nonempty(sent.snapshot), 'Expected a reserved manual reader');
+  return readFrozen(dir, requestId, paths, sent.snapshot);
+}
+
 // Omit dir for an ephemeral benchmark attempt. A durable run stores the
 // snapshot once and regenerates requests from its accepted journal on resume.
 export async function openSession(dir, input = undefined) {
@@ -51,10 +71,6 @@ export async function openSession(dir, input = undefined) {
   let frozen;
   if (input !== undefined) {
     frozen = await freeze(structuredClone(input));
-    if (dir) {
-      mkdirSync(dir);
-      create(file('snapshot'), { frozen, hash: hash(frozen) });
-    }
   } else {
     const stored = read(file('snapshot'));
     frozen = stored.frozen;
@@ -63,17 +79,48 @@ export async function openSession(dir, input = undefined) {
     validateCases([frozen.item]);
   }
   const state = await review({ ...frozen.item, settings: frozen.settings });
+  if (dir && input !== undefined) {
+    mkdirSync(dir);
+    create(file('snapshot'), { frozen, hash: hash(frozen) });
+  }
   const calls = [];
   const contexts = new Set();
   const responseBytes = { readers: 0, assessments: 0, selections: 0 };
   const lengths = new Map(frozen.item.files.map(({ path, text }) => [path, physicalLines(text)]));
-  let chain = hash(frozen);
+  const snapshot = hash(frozen);
+  let chain = snapshot;
   let ordinal = 0;
 
-  function next() {
-    const payload = state.request();
-    if (!payload) return null;
-    return { requestId: hash([chain, payload]), ...structuredClone(payload) };
+  // IDs are fixed when a role first becomes ready. Independent replies may
+  // advance the journal while this particular packet is still outstanding.
+  const roles = new WeakMap();
+  const reservations = new Map();
+  const ready = new Map();
+  let automatic = false;
+  function refresh(completed = undefined) {
+    if (completed) roles.get(completed.work).delete(completed.phase);
+    ready.clear();
+    for (const { work, phase } of state.ready()) {
+      if (!roles.has(work)) roles.set(work, new Map());
+      const slots = roles.get(work);
+      if (!slots.has(phase)) {
+        const requestId = hash([chain, ready.size, work.focus, phase]);
+        slots.set(phase, { requestId, work, phase });
+      }
+      const slot = slots.get(phase);
+      ready.set(slot.requestId, slot);
+    }
+  }
+  refresh();
+
+  function packet(slot) {
+    return { requestId: slot.requestId, ...structuredClone(state.request(slot.work, slot.phase)) };
+  }
+
+  function next(id = undefined) {
+    const slot = id === undefined ? ready.values().next().value : ready.get(id);
+    if (id !== undefined) requireValue(slot, 'Stale or unexpected requestId');
+    return slot ? packet(slot) : null;
   }
 
   function record(entry, replay) {
@@ -85,14 +132,24 @@ export async function openSession(dir, input = undefined) {
 
   function retry(replay = false) {
     requireValue(state.report().parked.length, 'No parked work to retry');
-    requireValue(!state.current(), 'Resolve pending dispatches before retrying parked work');
+    requireValue(!ready.size, 'Resolve pending dispatches before retrying parked work');
     record({ action: 'retry' }, replay);
     state.retry();
+    refresh();
+  }
+
+  function answer(value, replay = false) {
+    requireValue(!automatic, 'Wait for automatic dispatch to return before answering');
+    const apply = state.user.prepareAnswer(value);
+    record({ action: 'answer', value }, replay);
+    apply();
+    refresh();
   }
 
   function accept(reply, dispatch, replay = false) {
-    const request = next();
-    requireValue(request && request.requestId === reply?.requestId, 'Stale or unexpected requestId');
+    const slot = ready.get(reply?.requestId);
+    requireValue(slot, 'Stale or unexpected requestId');
+    const request = packet(slot);
     requireValue(dispatch?.packetDigest === hash(request), 'Dispatch does not match the current packet');
     validateUsage(reply.usage);
     const failed = reply.error !== undefined;
@@ -106,11 +163,15 @@ export async function openSession(dir, input = undefined) {
       requireValue(!receipt.inheritedHistory, 'Host reported inherited history');
       requireValue(!contexts.has(receipt.contextId), 'Host reused a review context');
     }
-    const apply = failed ? state.defer : state.prepare(reply);
+    const extra = dispatch.consulted ?? [];
+    requireValue(Array.isArray(extra) && (!extra.length || slot.phase !== 'assess') &&
+      extra.every(p => lengths.has(p)), 'Invalid lookup paths');
+    const apply = failed ? () => state.defer(slot.work) : state.prepare(slot.work, slot.phase, reply, extra);
     record({ reply, dispatch }, replay);
     apply();
+    refresh(slot);
     // Measure the wire cost of selection fields, never infer billed tokens.
-    if (!failed && request.phase === 'assess') {
+    if (request.phase === 'assess' && reply.facts) {
       responseBytes.assessments += bytes(reply.facts);
       for (const fact of reply.facts) {
         const { read, check, slots, lines, ...analysis } = fact;
@@ -119,53 +180,101 @@ export async function openSession(dir, input = undefined) {
     } else if (reply.text) responseBytes.readers += Buffer.byteLength(reply.text);
     if (receipt) contexts.add(receipt.contextId);
     const excerpts = request.excerpts.map(({ path, start, end }) => ({ path, start, end }));
-    const full = request.files.map(({ path }) => {
+    const paths = [...new Set([...request.files.map(f => f.path), ...extra])];
+    const full = paths.map(path => {
       const end = lengths.get(path);
       return { path, start: end ? 1 : 0, end };
     });
     calls.push({
       requestId: request.requestId, phase: request.phase, focus: request.focus,
-      paths: request.files.map(f => f.path), usage: reply.usage, excerpts,
+      paths, usage: reply.usage, excerpts,
       dispatch: { ...dispatch, ranges: [...full, ...excerpts], outcome: failed ? 'failed' : 'accepted' },
       ...(failed ? { error: String(reply.error) } : {}),
     });
-  }
-
-  if (dir && input === undefined) {
-    const entries = readdirSync(dir).filter(f => /^\d+\.json$/.test(f));
-    for (let i = 0; i < entries.length; i++) {
-      const { digest, ...entry } = read(file(i));
-      requireValue(digest === hash([chain, entry]), 'Changed journal entry ' + i);
-      if (entry.action === 'retry') retry(true);
-      else accept(entry.reply, entry.dispatch, true);
+    if (reservations.delete(request.requestId) && dir) {
+      // The entry already retired this ID. Recovery ignores a leftover marker.
+      try { unlinkSync(file('sent-' + request.requestId)); } catch { /* best effort */ }
     }
   }
 
-  function interrupted(request) {
-    const path = dir && request && file('sent-' + request.requestId);
-    if (!path || !existsSync(path)) return null;
-    const { requestId, dispatch } = read(path);
-    requireValue(requestId === request.requestId && dispatch?.packetDigest === hash(request) &&
-      ['node', 'callback'].includes(dispatch.channel) && nonempty(dispatch.invocationId) &&
-      dispatch.receipt === null && dispatch.freshProcess === null && dispatch.reconciled === false,
-      'Changed dispatch marker');
-    return dispatch;
+  if (dir && input === undefined) {
+    const entries = readdirSync(dir);
+    const count = entries.filter(f => /^\d+\.json$/.test(f)).length;
+    for (let i = 0; i < count; i++) {
+      const { digest, ...entry } = read(file(i));
+      requireValue(digest === hash([chain, entry]), 'Changed journal entry ' + i);
+      if (entry.action === 'retry') retry(true);
+      else if (entry.action === 'answer') answer(entry.value, true);
+      else accept(entry.reply, entry.dispatch, true);
+    }
+    // A crash between append and marker cleanup leaves a retired marker.
+    // Only a still-live role can be uncertain or accept a recovered result.
+    for (const name of entries) {
+      const id = /^sent-([a-f0-9]{64})\.json$/.exec(name)?.[1];
+      if (!ready.has(id)) continue;
+      const sent = read(join(dir, name));
+      const { dispatch } = sent;
+      requireValue(sent.requestId === id && sent.snapshot === snapshot && sent.phase === ready.get(id).phase &&
+        dispatch?.packetDigest === hash(next(id)) && ['manual', 'node', 'callback'].includes(dispatch.channel) &&
+        (dispatch.channel === 'manual' || nonempty(dispatch.invocationId)) &&
+        dispatch.receipt === null && dispatch.freshProcess === null && dispatch.reconciled === false,
+        'Changed dispatch marker');
+      reservations.set(id, dispatch);
+    }
+  }
+
+  function outstanding() {
+    const rows = [];
+    for (const [requestId, { work, phase }] of ready) {
+      const dispatch = reservations.get(requestId);
+      if (dispatch) rows.push({ requestId, phase, focus: work.focus, channel: dispatch.channel });
+    }
+    return rows;
   }
 
   function report() {
-    const pending = interrupted(dir && next());
+    const pending = [...reservations.values()].find(d => d.channel !== 'manual') ?? null;
     const manual = calls.filter(c => c.dispatch.channel === 'manual').length;
     const reported = calls.filter(c => c.dispatch.receipt).length;
+    const reviewReport = state.report();
+    const delivered = new Set(calls.flatMap(c => c.paths));
+    const skippedEvidence = reviewReport.scopePlan.skipped.filter(p => delivered.has(p));
     return structuredClone({
-      snapshot: frozen.item.digest, scope: 'supplied files', commit: frozen.item.commit,
-      dispatchUncertain: Boolean(pending),
+      snapshot: frozen.item.digest, scope: reviewReport.scopePlan.limited ? 'selected files' : 'supplied files',
+      commit: frozen.item.commit, outstanding: outstanding(), dispatchUncertain: Boolean(pending),
       delivery: {
         manual, automatic: calls.length - manual, pending,
         freshProcesses: calls.filter(c => c.dispatch.freshProcess).length,
         reported, unknown: calls.length - reported,
       },
-      ...state.report(), calls, metering: usageSummary(calls), responseBytes,
+      ...reviewReport, skippedEvidence, calls, metering: usageSummary(calls), responseBytes,
     });
+  }
+
+  function reserve(slot, channel) {
+    const request = packet(slot);
+    const dispatch = dispatchFor(request, channel);
+    const { requestId, phase } = request;
+    if (dir) {
+      requireValue(!existsSync(file(ordinal)), 'Journal advanced. Reopen the session.');
+      create(file('sent-' + requestId), { requestId, phase, snapshot, dispatch });
+    }
+    reservations.set(requestId, dispatch);
+    return request;
+  }
+
+  // Capacity is total host capacity, including already issued work. A repeated
+  // poll cannot return a second copy of an outstanding paid assignment.
+  function claim(capacity) {
+    requireValue(!automatic && outstanding().every(r => r.channel === 'manual'),
+      'Reconcile automatic dispatches before claiming manual work');
+    requireValue(Number.isSafeInteger(capacity) && capacity > 0, 'Expected positive review capacity');
+    const requests = [];
+    for (const slot of ready.values()) {
+      if (reservations.size >= capacity) break;
+      if (!reservations.has(slot.requestId)) requests.push(reserve(slot, 'manual'));
+    }
+    return { requests, outstanding: outstanding(), questionsForUser: structuredClone(state.user.pending()) };
   }
 
   // A worker attempt or a host delivery receipt represents actual work, even
@@ -173,6 +282,7 @@ export async function openSession(dir, input = undefined) {
   function receive(requestId, dispatch, result) {
     const wrapped = isEnvelope(result);
     const reply = wrapped ? result.reply : result;
+    const before = ordinal;
     try {
       if (wrapped) {
         onlyFields(result, ['reply', 'receipt']);
@@ -182,6 +292,7 @@ export async function openSession(dir, input = undefined) {
       accept(structuredClone(reply), dispatch);
       return true;
     } catch (error) {
+      if (ordinal !== before || error.code) throw error;
       let usage;
       try { validateUsage(reply?.usage); usage = structuredClone(reply?.usage); } catch { /* Unknown bill. */ }
       const reason = nonempty(error?.message) ? error.message : 'Worker failed';
@@ -191,41 +302,64 @@ export async function openSession(dir, input = undefined) {
   }
 
   function submit(value) {
-    const request = next();
+    requireValue(!automatic, 'Cannot submit while automatic review is running');
     const wrapped = isEnvelope(value);
-    requireValue(request && request.requestId === (wrapped ? value.reply : value)?.requestId,
-      'Stale or unexpected requestId');
-    const pending = interrupted(request);
-    const dispatch = pending ? { ...pending, reconciled: true } : dispatchFor(request, 'manual');
-    if (wrapped) receive(request.requestId, dispatch, value);
+    const id = (wrapped ? value.reply : value)?.requestId;
+    requireValue(ready.has(id), 'Stale or unexpected requestId');
+    const pending = reservations.get(id);
+    requireValue(pending || !reservations.size, 'Reply is not for a reserved requestId');
+    const dispatch = pending ? { ...pending, reconciled: pending.channel !== 'manual' } : dispatchFor(next(id), 'manual');
+    if (dir && pending) {
+      const paths = consulted(dir, id);
+      if (paths.length) dispatch.consulted = paths;
+    }
+    if (wrapped) receive(id, dispatch, value);
     else accept(structuredClone(value), dispatch);
+    return dispatch.reconciled;
   }
 
-  async function run(worker) {
-    const failed = new Set();
-    while (state.current() && !failed.has(state.current())) {
-      const job = state.current();
-      const request = next();
-      const { requestId } = request;
-      const dispatch = dispatchFor(request, isNodeWorker(worker) ? 'node' : 'callback');
-      // If interrupted after dispatch, require explicit reconciliation before
-      // sending again. A manual submission can supply the recovered response.
-      const sent = dir && file('sent-' + requestId);
-      if (sent) {
-        requireValue(!existsSync(sent), 'Dispatch uncertain. Reconcile and submit the pending requestId manually.');
-        create(sent, { requestId, dispatch });
-      }
+  async function run(worker, capacity = availableParallelism()) {
+    requireValue(Number.isSafeInteger(capacity) && capacity > 0, 'Expected positive review capacity');
+    requireValue(!automatic && !reservations.size, 'Dispatch uncertain. Reconcile and submit reserved requests before automatic review.');
+    automatic = true;
+    try { return await drain(worker, capacity); }
+    finally { automatic = false; }
+  }
+
+  async function drain(worker, capacity) {
+    const failed = new Set(), running = new Map();
+    const channel = isNodeWorker(worker) ? 'node' : 'callback';
+
+    async function invoke(slot, request) {
+      const id = slot.requestId;
+      const dispatch = { ...reservations.get(id) };
+      const lookup = slot.phase === 'assess' ? undefined : createLookup(frozen.item.files, dir, id);
       let result;
       try {
-        result = dispatch.channel === 'node'
-          ? await worker(request, () => { dispatch.freshProcess = true; })
-          : await worker(request);
+        result = channel === 'node'
+          ? await worker(request, () => { dispatch.freshProcess = true; }, lookup)
+          : await worker(request, lookup);
       } catch (error) {
         result = { error: error?.message || 'Worker failed', usage: error?.usage };
       }
-      if (!receive(requestId, dispatch, result)) failed.add(job);
+      if (lookup?.paths.length) dispatch.consulted = lookup.paths;
+      return { slot, dispatch, result };
     }
-    return report();
+
+    while (true) {
+      for (const slot of ready.values()) {
+        if (running.size >= capacity) break;
+        if (running.has(slot.requestId) || failed.has(slot.work)) continue;
+        const request = reserve(slot, channel);
+        running.set(slot.requestId, invoke(slot, request));
+      }
+      if (!running.size) return report();
+      // The coordinator is the sole writer. One completion frees a lane
+      // immediately, without waiting for a batch or an unrelated slow file.
+      const { slot, dispatch, result } = await Promise.race(running.values());
+      running.delete(slot.requestId);
+      if (!receive(slot.requestId, dispatch, result)) failed.add(slot.work);
+    }
   }
-  return { next, submit, report, retry: () => retry(), run };
+  return { next, submit, report, claim, outstanding, answer: value => answer(value), retry: () => retry(), run };
 }

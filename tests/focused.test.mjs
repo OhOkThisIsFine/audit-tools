@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { openSession } from '../src/coordinator/session.mjs';
+
+const source = { path: 'step.py', text: 'def step(x): return x + 1' };
+const input = { task: 'Compare the increments.', files: [source] };
+const text = 'Input 1 => `x + 1` gives 2. [step.py:1]';
+const offset = 'Input -1 => `step` gives exactly 0. [step.py:1]';
+const fact = { read: 0, check: 0, conclusion: 'Input 1 => output 2.' };
+const question = 'What does a negative input of -1 produce?';
+const submit = (s, reply) => s.submit({ requestId: s.next().requestId, ...reply });
+const assess = (s, facts, leads = []) => submit(s, { facts, leads });
+function cover(s) {
+  const { lines, units } = s.next();
+  return { ...fact, lines, slots: [[0, units.length - 1]] };
+}
+function pair(s, leads = []) {
+  submit(s, { text, leads });
+  submit(s, { text, leads });
+}
+
+test('existing paired evidence resolves specific raised questions and retains every origin', async () => {
+  const s = await openSession(null, input);
+  const q = 'What happens for input 1?';
+  pair(s, [{ question: q }]);
+  const p = s.next();
+  assert.ok('raised' in p && 'raisedPaths' in p);
+  assert.deepEqual(p.raised, [q, q]);
+  assert.deepEqual(p.raisedPaths, [['step.py'], ['step.py']]);
+  for (const resolves of [[0], [1, 1], [2], [-1], ['0']]) {
+    assert.throws(() => assess(s, [{ ...cover(s), resolves }]), /identical origins|raised question/);
+  }
+  assert.throws(() => assess(s, [{ ...fact, resolves: [0, 1], conclusion: 'Fine.' }]), /case => effect/);
+  assert.deepEqual(s.next(), p);
+  assess(s, [{ ...cover(s), resolves: [0, 1] }]);
+  const result = s.report();
+  assert.equal(result.complete, true);
+  assert.equal(result.calls.length, 3);
+  assert.equal(result.leads.length, 1);
+  assert.equal(result.leads[0].origins.length, 2);
+  assert.equal(result.leads[0].answerFact, 0);
+  assert.equal(result.leads[0].answer, result.decisions[0].requestId);
+});
+
+test('a local answer needs overlapping line evidence and source terms on every named path', async () => {
+  const s = await openSession(null, { ...input, files: [source, { path: 'terms', text: 'other' }] });
+  const paths = ['step.py', 'terms'];
+  for (const role of ['read', 'check']) {
+    submit(s, { need: ['terms'] });
+    submit(s, { text: text + '\n\n' + text + ' Also see [terms:1]', leads: role === 'read' ? [{ question, paths }] : [] });
+  }
+  assert.throws(() => assess(s, [{ ...fact, resolves: [0] }]), /every raised path/);
+  assert.throws(() => assess(s, [{ ...fact, read: 1, check: 1, resolves: [0] }]), /source term for terms/);
+  assert.equal(s.report().calls.length, 4);
+});
+
+test('one exact calculation can be reused privately in either role while the opposite account stays blind', async () => {
+  for (const role of ['read', 'check']) {
+    const s = await openSession(null, input);
+    for (const phase of ['read', 'check']) submit(s, { text: phase === role ? text + '\n\n' + offset : text });
+    const lead = { question, [role]: 1, reuse: true };
+    assert.throws(() => assess(s, [cover(s)], [{ ...lead, [role]: 0 }]), /unpaired paragraph/);
+    assert.throws(() => assess(s, [cover(s)], [{ ...lead, read: 1, check: 0 }]), /paragraph/);
+    assess(s, [cover(s)], [lead]);
+    const blind = s.next();
+    assert.equal(blind.phase, role === 'read' ? 'check' : 'read');
+    assert.equal(blind.question, question);
+    assert.ok(!JSON.stringify(blind).includes('gives exactly'));
+    submit(s, { text: 'Input -1 => `x + 1` yields zero. [step.py:1]' });
+    const p = s.next();
+    assert.equal(p.phase, 'assess');
+    assert.deepEqual(p[role], [offset]);
+    assess(s, [{ ...fact, conclusion: 'Input -1 => output 0.', answers: true, impact: 'holds' }]);
+    const r = s.report();
+    assert.equal(r.complete, true);
+    assert.equal(r.calls.length, 5);
+    assert.deepEqual(r.leads[0].reused, { role, index: 1 });
+    assert.equal(r.decisions[1].sources[role], r.decisions[0].sources[role]);
+  }
+});
+
+test('an unanswered speculation cannot be reused as an independent calculation', async () => {
+  const s = await openSession(null, input);
+  submit(s, { text: text + '\n\nWhat happens for -1? [step.py:1]' });
+  submit(s, { text });
+  assert.throws(() => assess(s, [cover(s)], [{ question, read: 1, reuse: true }]), /case => effect/);
+  assess(s, [cover(s)], [{ question, read: 1 }]);
+  pair(s);
+  assert.equal(s.next().phase, 'assess');
+  assert.equal(s.report().calls.length, 5);
+  assert.equal(s.report().complete, false);
+});
+
+const related = [{ question, read: 0, check: 0 }, { question: 'Which input yields zero?', read: 0, check: 0 }];
+const settle = { ...fact, conclusion: 'Input -1 => output 0.', impact: 'holds' };
+
+test('related cases share one blind investigation but require independent verdicts and survive replay', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'focused-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'journal');
+  const s = await openSession(dir, input);
+  pair(s);
+  assess(s, [cover(s)], related);
+  assert.equal(s.report().pending, 1);
+  for (const { question } of related) assert.ok(s.next().question.includes(question));
+  assert.ok(!('batch' in s.next()));
+  submit(s, { text: offset });
+  submit(s, { text: offset });
+  const p = s.next();
+  assert.ok('batch' in p);
+  assert.deepEqual(p.batch.map(q => q.question), related.map(q => q.question));
+  assert.throws(() => assess(s, [{ ...settle, answers: true }]), /question index/);
+  assert.throws(() => assess(s, [{ ...settle, answers: 2 }]), /question index/);
+  const first = { ...settle, answers: 0 };
+  assert.throws(() => assess(s, [first, first]), /one decisive answer/);
+  assert.throws(() => assess(s, [first, { ...settle, answers: 1, impact: { reopen: [1] } }]), /premises/);
+  assert.deepEqual((await openSession(dir)).next(), p);
+  assess(s, [first, { ...settle, answers: 1, impact: { reopen: [0] } }]);
+  const r = s.report();
+  assert.deepEqual(r.leads.map(q => q.answerFact), [0, 1]);
+  assert.equal(r.reopened.length, 1);
+  assert.equal(r.pending, 1);
+  assert.equal(r.coverage.line.checked, 0);
+  assert.equal(r.calls.length, 6);
+  const resumed = await openSession(dir);
+  assert.deepEqual(resumed.report(), r);
+  pair(resumed);
+  assess(resumed, [cover(resumed)]);
+  assert.equal(resumed.report().complete, true);
+});
+
+test('a prerequisite for one question leaves its sibling free to close', async () => {
+  const s = await openSession(null, input);
+  pair(s);
+  const leads = related.map(({ question }) => ({ question, group: 'negative cases' }));
+  assess(s, [cover(s)], leads);
+  pair(s);
+  const child = { question: 'Is the input constrained?' };
+  assert.throws(() => assess(s, [{ ...settle, answers: 0 }], [child]), /subquestions/);
+  assess(s, [{ ...settle, answers: 0 }], [{ ...child, forQuestion: 1 }]);
+  const [first, second] = s.report().leads;
+  assert.ok(first.answer);
+  assert.equal(second.answer, '');
+  assert.equal(s.next().question, child.question);
+  pair(s);
+  assess(s, [{ ...settle, answers: true }]);
+  assert.equal(s.next().question, leads[1].question);
+  pair(s, [child]);
+  const p = s.next();
+  assert.ok('children' in p);
+  assert.equal(p.children.length, 1);
+  assess(s, [{ ...settle, answers: true }]);
+  assert.equal(s.report().complete, true);
+  assert.equal(s.report().leads[2].origins.length, 3);
+});
+
+test('locally decided children do not restart a batch or suppress an unanswered sibling', async () => {
+  const s = await openSession(null, input);
+  pair(s);
+  assess(s, [cover(s)], related);
+  const child = { question: 'Is zero representable?' };
+  submit(s, { text: offset, leads: [child] });
+  submit(s, { text: offset });
+  assess(s, [{ ...settle, answers: 0, resolves: [0] }]);
+  const interim = s.report();
+  assert.equal(interim.pending, 0);
+  assert.equal(interim.parked.length, 1);
+  assert.equal(interim.complete, false);
+  assert.equal(interim.leads.length, 3);
+  assert.ok(interim.leads[0].answer);
+  assert.equal(interim.leads[1].answer, '');
+  assert.equal(interim.leads[2].answer, interim.leads[2].decision);
+  s.retry();
+  assert.equal(s.next().question, related[1].question);
+  pair(s);
+  const p = s.next();
+  assert.ok('children' in p);
+  assert.equal(p.children.length, 1);
+  assess(s, [{ ...settle, answers: true }]);
+  assert.equal(s.report().complete, true);
+});

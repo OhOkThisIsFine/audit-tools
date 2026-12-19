@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -54,25 +54,49 @@ export function usageSummary(calls) {
 const subprocesses = new WeakSet();
 export const isNodeWorker = worker => subprocesses.has(worker);
 
+function invoke(script, cwd, request, onSpawn, lookup) {
+  const input = JSON.stringify(request);
+  const child = spawn(process.execPath, [script], {
+    cwd, windowsHide: true,
+    stdio: lookup ? ['pipe', 'pipe', 'ignore', 'ipc'] : ['pipe', 'pipe', 'ignore'],
+  });
+  return new Promise(resolve => {
+    let stdout = '', error;
+    const failed = reason => { error ??= reason; };
+    child.on('error', failed);
+    child.stdin.on('error', failed);
+    child.stdout.on('error', failed);
+    child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+    child.once('close', (status, signal) => resolve({ stdout, error, status, signal }));
+    function respond(message) {
+      const { id, paths } = message ?? {};
+      let response;
+      try { response = { id, files: lookup(paths) }; }
+      catch (err) { response = { id, error: err.message }; }
+      child.send(response, err => { if (err) failed(err); });
+    }
+    if (lookup) child.on('message', respond);
+    try { if (child.pid) onSpawn?.(); }
+    catch (err) { failed(err); child.kill(); }
+    child.stdin.end(input);
+  });
+}
+
 // The operator supplies a trusted entry point. Only the request crosses stdin.
 // Each invocation gets a fresh process and working directory, as in the benchmark.
 export function nodeWorker(entry) {
   const script = entry instanceof URL ? fileURLToPath(entry) : resolve(entry);
-  const worker = async (request, onSpawn = undefined) => {
+  const worker = async (request, onSpawn = undefined, lookup = undefined) => {
     let usage, cwd, envelope;
     try {
       cwd = mkdtempSync(join(tmpdir(), 'review-worker-'));
-      const child = spawnSync(process.execPath, [script], {
-        cwd, input: JSON.stringify(request), encoding: 'utf8',
-        stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: Infinity, windowsHide: true,
-      });
-      if (child.pid) onSpawn?.();
-      if (child.error) throw child.error;
+      const child = await invoke(script, cwd, request, onSpawn, lookup);
       const result = child.stdout.trim() ? JSON.parse(child.stdout) : null;
       if (isEnvelope(result)) envelope = result;
       const reply = envelope ? envelope.reply : result;
       validateUsage(reply?.usage);
       usage = reply?.usage;
+      if (child.error) throw child.error;
       if (envelope && child.status === 0) return envelope;
       if (reply?.error !== undefined) throw new Error(String(reply.error ?? '').trim() || 'Worker failed');
       if (child.status !== 0) throw new Error('Worker exited with ' + (child.signal ?? child.status));

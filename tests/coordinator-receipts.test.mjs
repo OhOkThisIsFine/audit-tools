@@ -98,8 +98,8 @@ test('callback attempts are distinct, preserve bills on failure, and never imply
   await session.run(request => {
     request.files[0].text = 'edited locally';
     throw Object.assign(new Error('provider failed'), { usage: { outputTokens: 11 } });
-  });
-  const report = await session.run(() => ({ usage: { inputTokens: -1 } }));
+  }, 1);
+  const report = await session.run(() => ({ usage: { inputTokens: -1 } }), 1);
   const [first, second] = report.calls.map(c => c.dispatch);
   assert.equal(first.packetDigest, digest(initial));
   assert.equal(first.channel, 'callback');
@@ -128,7 +128,7 @@ test('a fresh Node process is separate from host-reported model isolation', asyn
     process.exitCode = ${status};`);
   install({ error: 'provider unavailable' }, 0);
   const session = await openSession(null, input);
-  const report = await session.run(nodeWorker(entry));
+  const report = await session.run(nodeWorker(entry), 1);
   const call = report.calls[0];
   assert.equal(call.error, 'provider unavailable');
   assert.equal(call.dispatch.channel, 'node');
@@ -137,7 +137,7 @@ test('a fresh Node process is separate from host-reported model isolation', asyn
   assert.equal(report.delivery.freshProcesses, 1);
   assert.equal(report.metering.usage.costUSD, 1);
   install({ text: 'partial response' }, 1);
-  const retry = await session.run(nodeWorker(entry));
+  const retry = await session.run(nodeWorker(entry), 1);
   assert.match(retry.calls[1].error, /exited with 1/);
   assert.equal(retry.calls[1].dispatch.receipt.contextId, 'node-one');
   assert.equal(retry.delivery.reported, 2);
@@ -149,8 +149,8 @@ test('older journals are rejected explicitly before replay', async t => {
   await openSession(dir, input);
   const path = join(dir, 'snapshot.json');
   const { frozen } = JSON.parse(readFileSync(path, 'utf8'));
-  assert.equal(frozen.version, 3);
-  for (const version of [1, 2]) {
+  assert.equal(frozen.version, 4);
+  for (const version of [1, 2, 3]) {
     frozen.version = version;
     writeFileSync(path, JSON.stringify({ frozen, hash: digest(frozen) }));
     await assert.rejects(openSession(dir), /Unsupported journal version/);
