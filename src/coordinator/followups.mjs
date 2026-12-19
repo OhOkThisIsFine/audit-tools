@@ -35,7 +35,8 @@ export function questions(reply, work, index, phase) {
     // common filename alone does not imply the same investigation.
     const together = group !== undefined ? JSON.stringify([scope, group.trim()]) :
       read !== undefined && check !== undefined ? JSON.stringify([scope, read, check]) : undefined;
-    return { key, question, paths: scope, origin: reply.requestId, parents, read, check, together, reuse };
+    return { key, question, paths: scope, origin: reply.requestId, parents, forQuestion: lead.forQuestion,
+      read, check, together, reuse };
   });
 }
 
@@ -82,6 +83,15 @@ export function pendingQuestions(work, proposed, result) {
       const relevant = answerFact !== undefined ? answerFact === item.index :
         (read === undefined && check === undefined) || read === item.fact.read || check === item.fact.check;
       if (relevant && !lead.premises.includes(item)) lead.premises.push(item);
+    }
+  }
+  // A prerequisite can only change decisions for parents waiting on it.
+  // Check after deduplication because repeated origins may add more parents.
+  if (work.lead?.batch) {
+    for (const lead of pending.values()) {
+      if (lead.answerFact !== undefined) continue;
+      lead.premises = lead.premises.filter(({ fact }) => fact.answers === undefined &&
+        (fact.resolves ?? []).every(i => work.raised[i].parents.every(p => lead.parents.includes(p))));
     }
   }
   return { pending: [...pending.values()], repeats };
@@ -158,7 +168,16 @@ export function followups(queue, parked, revoke) {
       }
       Object.assign(lead, { answer: requestId, ...answer });
       const siblings = leads.filter(other => other.initial === lead.initial);
-      revoke(lead, siblings, requestId);
+      const changed = answer.impact === 'holds' ? [] : answer.impact.reopen.map(i => lead.premises[i]);
+      // A local answer depends on its resolving fact, even if that fact
+      // credited no units. Reopen it before testing the sibling barrier.
+      for (const sibling of siblings) {
+        if (sibling.answer !== lead.initial || !changed.some(item => item.index === sibling.answerFact)) continue;
+        Object.assign(sibling, { last: requestId, answer: '', answerFact: undefined,
+          conclusion: undefined, impact: undefined });
+        schedule([sibling], queue);
+      }
+      revoke(lead, siblings, requestId, changed);
       for (const parent of lead.parents) {
         if (parent.children.every(child => child.answer)) schedule([parent], queue);
       }

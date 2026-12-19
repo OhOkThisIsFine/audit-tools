@@ -61,6 +61,15 @@ export function sourceFor(dir, requestId, paths) {
   const sent = read(marker);
   requireValue(sent.requestId === requestId && ['read', 'check'].includes(sent.phase) &&
     sent.dispatch.channel === 'manual' && nonempty(sent.snapshot), 'Expected a reserved manual reader');
+  // An accepted reply retires the ID even if cleanup left the marker behind.
+  // Earlier version 4 markers lack an offset, so check from the first entry.
+  const { ordinal = 0 } = sent;
+  requireValue(Number.isSafeInteger(ordinal) && ordinal >= 0, 'Invalid reservation offset');
+  for (let i = ordinal; ; i++) {
+    const path = join(dir, i + '.json');
+    if (!existsSync(path)) break;
+    requireValue(read(path).reply?.requestId !== requestId, 'No outstanding reservation for this requestId');
+  }
   return readFrozen(dir, requestId, paths, sent.snapshot);
 }
 
@@ -257,7 +266,7 @@ export async function openSession(dir, input = undefined) {
     const { requestId, phase } = request;
     if (dir) {
       requireValue(!existsSync(file(ordinal)), 'Journal advanced. Reopen the session.');
-      create(file('sent-' + requestId), { requestId, phase, snapshot, dispatch });
+      create(file('sent-' + requestId), { requestId, phase, snapshot, ordinal, dispatch });
     }
     reservations.set(requestId, dispatch);
     return request;
@@ -292,7 +301,9 @@ export async function openSession(dir, input = undefined) {
       accept(structuredClone(reply), dispatch);
       return true;
     } catch (error) {
-      if (ordinal !== before || error.code) throw error;
+      // A callback can return an uncloneable reply. Its DataCloneError also
+      // has a code, but the attempt still needs to be recorded and billed.
+      if (ordinal !== before || (error.code && error.name !== 'DataCloneError')) throw error;
       let usage;
       try { validateUsage(reply?.usage); usage = structuredClone(reply?.usage); } catch { /* Unknown bill. */ }
       const reason = nonempty(error?.message) ? error.message : 'Worker failed';

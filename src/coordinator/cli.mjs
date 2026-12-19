@@ -28,6 +28,8 @@ file lookup within the same reader invocation, without submitting a reply.
 answer records {requestId,answer} for an open question in questionsForUser.
 retry reopens parked questions and coverage gaps for fresh review.
 --worker runs a trusted Node script for each request and prints the report.
+When reservations prevent a mode switch, submit and answer save progress
+and print status. Finish outstanding replies before switching with next.
 status prints the report without dispatching work. Inspect complete for gaps.`;
 
 export async function coordinateCLI(args) {
@@ -76,8 +78,11 @@ export async function coordinateCLI(args) {
   const recovered = action === 'submit' && session.submit(data);
   if (action === 'answer') session.answer(data);
   if (action === 'retry') session.retry();
+  // A recorded reply or answer succeeds even when other reservations prevent switching modes.
+  const blocked = (action === 'submit' || action === 'answer') &&
+    session.outstanding().some(r => values.worker !== undefined || r.channel !== 'manual');
   let output;
-  if (action === 'status' || (recovered && (!values.worker || session.outstanding().length)) ||
+  if (action === 'status' || blocked || (recovered && !values.worker) ||
       (action === 'answer' && !values.worker && jobs === undefined)) {
     output = session.report();
   } else if (values.worker) output = await session.run(nodeWorker(resolve(values.worker)), jobs);

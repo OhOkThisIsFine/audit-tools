@@ -84,6 +84,26 @@ test('manual batches reserve once, accept out of order and allow private source 
   assert.deepEqual(status.calls[0].paths, ['amount.py', 'other.rule']);
 });
 
+test('submit and answer record progress while an outstanding manual reader prevents automatic review', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'manual handoff '));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const state = ['--state', 'journal'];
+  const automatic = [...state, '--worker', 'unused.mjs'];
+  const save = data => writeFileSync(join(dir, 'message.json'), JSON.stringify(data));
+  save({ task: 'Check units.', files: [{ path: 'distance.js', text: 'const distance = 5' }] });
+  const { requests, outstanding } = coordinate(dir, ['start', 'message.json', ...state, '--jobs', '2']);
+  const { requestId } = requests[0];
+  save({ requestId, ask: 'Which unit?' });
+  const asked = coordinate(dir, ['submit', 'message.json', ...automatic]);
+  assert.equal(asked.calls.length, 1);
+  assert.deepEqual(asked.outstanding, [outstanding[1]]);
+  save({ requestId, answer: 'Miles' });
+  const answered = coordinate(dir, ['answer', 'message.json', ...automatic]);
+  assert.equal(answered.clarifications[0].answer, 'Miles');
+  assert.deepEqual(answered.outstanding, asked.outstanding);
+  assert.match(coordinate(dir, ['next', ...automatic], 2), /Reconcile/);
+});
+
 test('reconciling interrupted parallel workers never reserves another copy or switches to manual work', t => {
   const dir = mkdtempSync(join(tmpdir(), 'parallel recovery '));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -106,12 +126,19 @@ test('reconciling interrupted parallel workers never reserves another copy or sw
   for (const [i, { requestId }] of outstanding.entries()) {
     const packet = coordinate(dir, ['next', ...state, '--request', requestId]);
     assert.equal(packet.focus, 'a.py');
-    writeFileSync(join(dir, 'recovered.json'), JSON.stringify({ requestId,
-      text: 'Reading `n` => 1, matching `same`. [a.py:1] [b.py:1]' }));
+    const reply = i ? { requestId, text: 'Reading `n` => 1, matching `same`. [a.py:1] [b.py:1]' }
+      : { requestId, ask: 'Which unit?' };
+    writeFileSync(join(dir, 'recovered.json'), JSON.stringify(reply));
     const result = coordinate(dir, ['submit', 'recovered.json', ...state, ...(i ? [] : ['--worker', 'unused.mjs'])]);
     assert.equal(result.outstanding.length, 1 - i);
     assert.equal(result.dispatchUncertain, !i);
     assert.equal(result.calls[i].dispatch.reconciled, true);
+    if (!i) {
+      writeFileSync(join(dir, 'answer.json'), JSON.stringify({ requestId, answer: 'Miles' }));
+      const answered = coordinate(dir, ['answer', 'answer.json', ...state, '--jobs', '3']);
+      assert.equal(answered.clarifications[0].answer, 'Miles');
+      assert.deepEqual(answered.outstanding, result.outstanding);
+    }
   }
   assert.equal(coordinate(dir, ['next', ...state, '--jobs', '3']).requests.length, 3);
 });
