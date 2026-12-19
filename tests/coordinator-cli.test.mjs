@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -56,4 +56,85 @@ test('manual review resumes the same request and keeps the independent check bli
   const report = coordinate(dir, ['submit', 'reply.json', ...state]);
   assert.equal(report.complete, true);
   assert.deepEqual(report.coverage.function, { required: 1, checked: 1 });
+});
+
+test('manual batches reserve once, accept out of order and allow private source without another review', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'parallel manual '));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const state = ['--state', 'journal'];
+  const slots = [...state, '--jobs', '2'];
+  const files = [{ path: 'amount.py', text: 'total = 5' }, { path: 'other.rule', text: 'five' }];
+  writeFileSync(join(dir, 'input.json'), JSON.stringify({ task: 'Check totals.', files }));
+  coordinate(dir, ['start', 'input.json', ...state, '--jobs', '0'], 2);
+  const batch = coordinate(dir, ['start', 'input.json', ...slots]);
+  const [left, right] = batch.requests;
+  assert.equal(right.focus, files[0].path);
+  assert.deepEqual(batch.outstanding.map(p => p.phase), ['read', 'check']);
+  assert.deepEqual(coordinate(dir, ['next', ...slots]).requests, []);
+  assert.deepEqual(coordinate(dir, ['source', ...state, '--request', right.requestId, 'other.rule']), [files[1]]);
+  writeFileSync(join(dir, 'result.json'), JSON.stringify({ requestId: right.requestId,
+    text: 'Reading `total` => `five`. [amount.py:1] [other.rule:1]' }));
+  const refill = coordinate(dir, ['submit', 'result.json', ...slots]);
+  assert.equal(refill.requests.length, 1);
+  assert.equal(refill.requests[0].focus, 'other.rule');
+  assert.deepEqual(coordinate(dir, ['next', ...state, '--request', left.requestId]), left);
+  coordinate(dir, ['source', ...state, '--request', right.requestId, 'amount.py'], 2);
+  const status = coordinate(dir, ['status', ...state]);
+  assert.equal(status.calls.length, 1);
+  assert.deepEqual(status.calls[0].paths, ['amount.py', 'other.rule']);
+});
+
+test('reconciling interrupted parallel workers never reserves another copy or switches to manual work', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'parallel recovery '));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const module = new URL('../src/coordinator/session.mjs', import.meta.url);
+  const state = ['--state', 'interrupted'];
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { openSession } from '${module.href}';
+    const s = await openSession('interrupted', {
+      task: 'Check the binding.', files: [{path:'a.py', text:'n = 1'}, {path:'b.py', text:'same = 1'}]
+    });
+    await s.run((p, lookup) => {
+      lookup(['b.py']);
+      if (p.phase === 'check') process.exit(0);
+      return new Promise(() => {});
+    }, 2);
+  `], { cwd: dir, windowsHide: true });
+  const { outstanding } = coordinate(dir, ['status', ...state]);
+  assert.equal(outstanding.length, 2);
+  coordinate(dir, ['next', ...state, '--jobs', '3'], 2);
+  for (const [i, { requestId }] of outstanding.entries()) {
+    const packet = coordinate(dir, ['next', ...state, '--request', requestId]);
+    assert.equal(packet.focus, 'a.py');
+    writeFileSync(join(dir, 'recovered.json'), JSON.stringify({ requestId,
+      text: 'Reading `n` => 1, matching `same`. [a.py:1] [b.py:1]' }));
+    const result = coordinate(dir, ['submit', 'recovered.json', ...state, ...(i ? [] : ['--worker', 'unused.mjs'])]);
+    assert.equal(result.outstanding.length, 1 - i);
+    assert.equal(result.dispatchUncertain, !i);
+    assert.equal(result.calls[i].dispatch.reconciled, true);
+  }
+  assert.equal(coordinate(dir, ['next', ...state, '--jobs', '3']).requests.length, 3);
+});
+
+test('preview asks about candidate scope before dispatch and answer resumes the waiting reader', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'operator questions '));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const files = [{ path: 'archive/old', text: 'old' }, { path: 'now', text: 'current' }];
+  const save = data => writeFileSync(join(dir, 'message.json'), JSON.stringify(data));
+  save({ task: 'Check the units.', files });
+  const preview = coordinate(dir, ['preview', 'message.json']);
+  assert.match(preview.scopeQuestion, /1 potentially retired/);
+  assert.equal(preview.scopePlan.skipped.length, 0);
+  const state = ['--state', 'journal', '--jobs', '2'];
+  save({ task: 'Check the units.', files, settings: { retiredPaths: ['archive'], activeOnly: true } });
+  const { requests } = coordinate(dir, ['start', 'message.json', ...state]);
+  const { requestId } = requests[0];
+  save({ requestId, ask: 'What unit should this use?' });
+  const result = coordinate(dir, ['submit', 'message.json', ...state]);
+  assert.equal(result.questionsForUser[0].requestId, requestId);
+  assert.equal(result.requests.length, 0);
+  save({ requestId, answer: 'Miles' });
+  const resumed = coordinate(dir, ['answer', 'message.json', ...state]);
+  assert.equal(resumed.requests[0].clarifications[0].answer, 'Miles');
+  assert.equal(resumed.questionsForUser.length, 0);
 });

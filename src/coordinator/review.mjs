@@ -1,34 +1,39 @@
-import { inventory } from './inventory.mjs';
+import { inventory, physicalLines } from './inventory.mjs';
+import { planScope } from './scope.mjs';
+import { clarifications } from './clarifications.mjs';
 import { assessment, answerGuide, brief, links, onlyFields, paragraphs, requireValue, sharedEvidence } from './evidence.mjs';
 import { additions, identify, reconcile, supplement, validateStructure, validateUnits } from './structure.mjs';
 import { job, residual, splitLines, targets } from './assignments.mjs';
 import { boundaries } from './boundaries.mjs';
-import { comparison, followups, questions } from './followups.mjs';
+import { comparison, followups, questions, pendingQuestions } from './followups.mjs';
 
 export async function review(snapshot) {
   const { files, task, settings, excluded = [] } = snapshot;
-  const { units, gaps, syntax } = await inventory(files);
+  const edges = boundaries(files);
+  const plan = planScope(files, settings, edges);
+  const selected = [...plan.active, ...plan.retired];
+  const retired = new Set(plan.retired.map(f => f.path));
+  const { units, gaps, syntax } = await inventory(selected);
   const syntaxByPath = new Map(syntax.map(row => [row.path, row]));
   const index = new Map(files.map(f => [f.path, f]));
   const sourceLines = new Map(files.map(f => [f.path, splitLines(f.text)]));
-  const grouped = new Map(files.map(f => [f.path, []]));
-  const counts = new Map(files.map(f => [f.path, 0]));
+  const grouped = new Map(selected.map(f => [f.path, []]));
+  const counts = new Map(files.map(f => [f.path, physicalLines(f.text)]));
   const consumers = new Map(files.map(f => [f.path, []]));
-  for (const { from, to, line } of boundaries(files)) {
+  for (const { from, to, line } of edges) {
+    if (!grouped.has(from)) continue;
     const unit = { id: 'u' + units.length.toString(36), kind: 'interaction', path: from,
       start: line, end: line, target: to, label: 'Line ' + line + ' uses ' + to };
     units.push(unit);
     consumers.get(to).push([from, line]);
   }
-  for (const unit of units) {
-    grouped.get(unit.path).push(unit);
-    if (unit.kind === 'line') counts.set(unit.path, unit.start);
-  }
-  const queue = files.map(f => job(f.path, grouped.get(f.path)));
+  for (const unit of units) grouped.get(unit.path).push(unit);
+  const queue = selected.map(f => job(f.path, grouped.get(f.path)));
   const credited = new Map(), activeFindings = new Set();
   const decisions = [], parked = [], reopened = [];
   const limits = gaps.concat(excluded.map(e => e.path + ': ' + e.reason));
   const leads = followups(queue, parked, revoke);
+  const user = clarifications();
 
   // Findings and credits may outlive their original assignment. Invalidate
   // only the original decision, never a fresh review of the same unit.
@@ -69,15 +74,25 @@ export async function review(snapshot) {
     return counts.get(current.focus) > 0 && current.units.some(u => u.kind === 'module');
   }
 
-  function request() {
-    const current = queue[0];
-    if (!current) return null;
-    const { focus, phase, question, readings, sources, lead } = current;
+  // Each reader has private inputs. Only their assessor joins the two accounts.
+  function* ready() {
+    for (const work of queue) {
+      const { read, check } = work.readings;
+      if (!read.length && !user.waiting(work, 'read')) yield { work, phase: 'read' };
+      if (!check.length && !user.waiting(work, 'check')) yield { work, phase: 'check' };
+      if (read.length && check.length && !user.waiting(work, 'assess')) yield { work, phase: 'assess' };
+    }
+  }
+
+  function request(current, phase) {
+    const { focus, question, readings, sources, lead } = current;
     const comparing = phase === 'assess';
     const manual = current.units.some(u => u.kind === 'structure');
     const paths = comparing ? new Set([...sources.read, ...sources.check]) : sources[phase];
     const packet = {
       phase, task, settings, focus, question, files: [...paths].map(p => index.get(p)),
+      ...user.context(current, phase),
+      ...(retired.has(focus) ? { retirementCandidate: true } : {}),
       excerpts: paths.has(focus) ? [] : current.excerpts,
       ...(lead ? { assigned: current.paths } : {}),
     };
@@ -89,7 +104,8 @@ export async function review(snapshot) {
         ...targets(current.units),
         ...(lead ? comparison(lead) : {}),
         ...(current.reconsider.length ? { reconsider: current.reconsider } : {}),
-        ...(current.raised.length ? { raised: current.raised.map(q => q.question) } : {}),
+        ...(current.raised.length ? { raised: current.raised.map(q => q.question),
+          raisedPaths: current.raised.map(q => q.paths) } : {}),
         ...(Object.keys(current.structures).length ? { structures: current.structures } : {}),
         read: readings.read.map(p => p.body), check: readings.check.map(p => p.body),
       };
@@ -111,15 +127,21 @@ export async function review(snapshot) {
   }
 
   // Validate the entire turn without modifying state. Journal before applying.
-  function prepare(reply) {
-    const current = queue[0];
-    const { phase, focus, readings, sources } = current;
+  function prepare(current, phase, reply, consulted) {
+    const { focus, readings, sources } = current;
     const { requestId } = reply;
+    if (reply.ask !== undefined) {
+      const apply = user.ask(current, phase, reply);
+      return () => {
+        apply();
+        for (const path of consulted) sources[phase].add(path);
+      };
+    }
     if (reply.need !== undefined) {
       onlyFields(reply, ['requestId', 'need', 'usage']);
       requireValue(phase !== 'assess' && Array.isArray(reply.need) && reply.need.length &&
         reply.need.every(p => index.has(p) && !sources[phase].has(p)), 'Request only new source paths');
-      return () => reply.need.forEach(p => sources[phase].add(p));
+      return () => [...consulted, ...reply.need].forEach(p => sources[phase].add(p));
     }
     const structure = current.units.find(u => u.kind === 'structure');
     const fields = phase === 'assess' ? ['facts'] : ['text'];
@@ -128,17 +150,19 @@ export async function review(snapshot) {
       else if (canSupplement(current)) fields.push('extraUnits');
     }
     onlyFields(reply, ['requestId', 'leads', 'usage', ...fields]);
-    const proposed = questions(reply, current, index);
+    const proposed = questions(reply, current, index, phase);
     if (phase !== 'assess') {
-      const parts = paragraphs(reply.text, sources[phase], counts, current.excerpts);
+      const delivered = new Set([...sources[phase], ...consulted]);
+      const parts = paragraphs(reply.text, delivered, counts, current.excerpts);
       if (structure) validateStructure(reply.structure, counts.get(focus));
       if (reply.extraUnits !== undefined) validateUnits(reply.extraUnits, counts.get(focus));
       return () => {
+        sources[phase] = delivered;
         readings[phase] = parts;
         current.receipts[phase] = requestId;
         if (structure) current.structures[phase] = reply.structure;
         if (reply.extraUnits?.length) current.structures[phase] = { units: reply.extraUnits };
-        if (phase === 'check' && Object.keys(current.structures).length) {
+        if (readings.read.length && readings.check.length && Object.keys(current.structures).length) {
           const all = grouped.get(focus);
           const extra = additions(focus, Object.values(current.structures), all, units.length);
           for (const unit of extra) {
@@ -153,15 +177,12 @@ export async function review(snapshot) {
             if (manual && credited.delete(manual.id)) queue.push(job(focus, [manual], [focus], requestId));
           }
         }
-        current.phase = phase === 'read' ? 'check' : 'assess';
         current.raised.push(...proposed);
       };
     }
 
     const result = links(reply, current, sourceLines);
-    const raised = [...current.raised, ...proposed].filter(q =>
-      !current.lead?.children.some(child => child.answer && child.key === q.key));
-    requireValue(!result.answer || !raised.length, 'Resolve subquestions before answering the parent');
+    const raised = pendingQuestions(current, proposed, result);
     if (structure && result.credited.has(structure.id)) {
       const { read, check } = current.structures;
       requireValue(read.kind === check.kind && read.kind !== 'unknown',
@@ -170,7 +191,7 @@ export async function review(snapshot) {
         'Cannot credit passive text with an inventoried function');
     }
     return () => {
-      queue.shift();
+      queue.splice(queue.indexOf(current), 1);
       for (const id of result.credited) credited.set(id, requestId);
       for (const entry of result.support) if (entry.finding) activeFindings.add(entry.finding);
       const decision = { requestId, focus, question: current.question, parent: current.parent,
@@ -180,6 +201,7 @@ export async function review(snapshot) {
       leads.apply(current, decision, result, raised);
       const rest = current.units.filter(u => !result.credited.has(u.id));
       if (rest.length) route(current, rest, requestId);
+      if (retired.size) queue.sort((a, b) => Number(retired.has(a.focus)) - Number(retired.has(b.focus)));
     };
   }
 
@@ -189,7 +211,9 @@ export async function review(snapshot) {
     // A question that made no progress on attached coverage should not pass
     // the same bundle on to another unrelated question. Give it its own turn.
     if (!stalled && !current.reconsider.length) {
-      const fresh = queue.find(work => work.question && work.focus === focus &&
+        // Only attach to work created by this decision, before any reservation.
+        const fresh = queue.find(work => work.parent === parent && work.question && work.focus === focus &&
+          !work.readings.read.length && !work.readings.check.length &&
         work.paths.includes(focus) && !work.units.length && !work.issued &&
         rest.every(u => u.kind !== 'interaction' || work.paths.includes(u.target)));
       if (fresh) {
@@ -221,18 +245,30 @@ export async function review(snapshot) {
     const questions = leads.report();
     const findings = [...activeFindings];
     const unresolved = [...limits];
+    for (const row of user.pending()) unresolved.push(row.focus + ' awaits user input: ' + row.question);
     for (const lead of questions) if (!lead.answer) unresolved.push(lead.focus + ': ' + lead.question);
     for (const [path, group] of grouped) {
       const rest = group.filter(u => !credited.has(u.id));
       if (rest.length) unresolved.push(path + ': ' + rest.length + ' unchecked source units');
     }
     if (queue.length) unresolved.push(queue.length + ' assignments pending');
+    const scopeComplete = !unresolved.length;
+    if (plan.report.limited) unresolved.push(plan.skipped.length + ' files explicitly outside the selected scope');
+    const open = questions.filter(q => !q.answer);
+    const provisional = new Set(open.map(q => q.decision));
     return {
-      complete: !unresolved.length, pending: queue.length,
+      complete: !unresolved.length, scopeComplete, scopePlan: plan.report, pending: queue.length,
+      questionsForUser: user.pending(), clarifications: user.history(),
+      progress: {
+        activePending: queue.filter(work => !retired.has(work.focus)).length,
+        retiredPending: queue.filter(work => retired.has(work.focus)).length,
+        answered: questions.length - open.length, open: open.length,
+        provisionalDecisions: [...provisional],
+      },
       parked: parked.map(({ focus, question, parent }) => ({ focus, question, parent })),
       coverage, missing, syntax, leads: questions, reopened,
       inventoryComplete: !missing.length && !limits.length,
-      dependenciesReconciled: !questions.some(q => !q.answer) && !missing.some(u => u.kind === 'interaction') &&
+      dependenciesReconciled: !user.pending().length && !open.length && !missing.some(u => u.kind === 'interaction') &&
         ![...queue, ...parked].some(work => work.raised.length || work.reconsider.length),
       findings, sharedEvidence: sharedEvidence(findings), unresolved, decisions, credit: Object.fromEntries(credited),
     };
@@ -242,10 +278,10 @@ export async function review(snapshot) {
     for (const work of parked) queue.push(work);
     parked.length = 0;
   }
-  function defer() {
-    const work = queue.shift();
+  function defer(work) {
+    queue.splice(queue.indexOf(work), 1);
     work.issued = true;
     queue.push(work);
   }
-  return { request, prepare, report, retry, current: () => queue[0], defer };
+  return { ready, request, prepare, report, retry, defer, user };
 }

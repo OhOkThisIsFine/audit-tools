@@ -3,7 +3,7 @@ import { ranges } from './evidence.mjs';
 // A job owns two sealed accounts. Reader requests for source are private.
 export function job(focus, units, paths = [focus], parent = '', lead = null) {
   return {
-    focus, units, paths, parent, lead, question: lead?.question ?? '', phase: 'read', issued: false,
+    focus, units, paths, parent, lead, question: lead?.question ?? '', issued: false,
     sources: { read: new Set(paths), check: new Set(paths) },
     receipts: {}, excerpts: [], structures: {}, raised: [], reconsider: [],
     readings: { read: [], check: [] },

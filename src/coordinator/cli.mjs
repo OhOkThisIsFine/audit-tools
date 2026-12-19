@@ -1,21 +1,31 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { openSession } from './session.mjs';
+import { openSession, preview, sourceFor } from './session.mjs';
 import { nodeWorker } from './worker.mjs';
 
 const usage = `Coordinate independent functional reviews of a frozen snapshot.
 
-audit-tools coordinate start INPUT --state DIR [--worker SCRIPT]
-audit-tools coordinate next --state DIR [--worker SCRIPT]
-audit-tools coordinate submit REPLY --state DIR [--worker SCRIPT]
-audit-tools coordinate retry --state DIR [--worker SCRIPT]
+audit-tools coordinate preview INPUT
+audit-tools coordinate start INPUT --state DIR [--jobs N] [--worker SCRIPT]
+audit-tools coordinate next --state DIR [--jobs N] [--worker SCRIPT]
+audit-tools coordinate submit REPLY --state DIR [--jobs N] [--worker SCRIPT]
+audit-tools coordinate answer ANSWER --state DIR [--jobs N] [--worker SCRIPT]
+audit-tools coordinate retry --state DIR [--jobs N] [--worker SCRIPT]
+audit-tools coordinate next --state DIR --request ID
+audit-tools coordinate source --state DIR --request ID PATH...
 audit-tools coordinate status --state DIR
 
+preview shows scope candidates for user confirmation without dispatching.
 start creates DIR. Keep it private. INPUT is JSON with task, optional settings
 and either files or repository and ref. Repository paths are relative to INPUT.
 next prints the current JSON request. submit accepts a JSON reply with its
 requestId and prints the next request or final report. Use separate readers.
+--jobs N fills available reviewer slots, counting requests already outstanding.
+Manual batches contain new requests and an outstanding list. Submit in any order.
+Use next --request to recover one reservation. Use source for private frozen
+file lookup within the same reader invocation, without submitting a reply.
+answer records {requestId,answer} for an open question in questionsForUser.
 retry reopens parked questions and coverage gaps for fresh review.
 --worker runs a trusted Node script for each request and prints the report.
 status prints the report without dispatching work. Inspect complete for gaps.`;
@@ -25,14 +35,28 @@ export async function coordinateCLI(args) {
     args, allowPositionals: true,
     options: {
       state: { type: 'string' }, worker: { type: 'string' },
+      jobs: { type: 'string' }, request: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help || !args.length) return console.log(usage);
   const [action, path] = positionals;
-  const takesFile = action === 'start' || action === 'submit';
+  const jobs = values.jobs === undefined ? undefined : Number(values.jobs);
+  if (action === 'preview' ? Object.keys(values).length > 0 : !values.state?.trim()) throw new Error(usage);
+  if ((jobs !== undefined && (!Number.isSafeInteger(jobs) || jobs < 1)) ||
+      (action === 'status' && jobs !== undefined) ||
+      (values.request !== undefined && (!['source', 'next'].includes(action) || jobs !== undefined ||
+        values.worker !== undefined || !values.request.trim()))) throw new Error(usage);
+  const dir = values.state && resolve(values.state);
+  if (action === 'source') {
+    if (!values.request || !path) throw new Error(usage);
+    const files = sourceFor(dir, values.request, positionals.slice(1));
+    process.stdout.write(JSON.stringify(files) + '\n');
+    return;
+  }
+  const takesFile = ['preview', 'start', 'submit', 'answer'].includes(action);
   if ((!takesFile && !['next', 'retry', 'status'].includes(action)) ||
-      positionals.length !== (takesFile ? 2 : 1) || !values.state?.trim() ||
+      positionals.length !== (takesFile ? 2 : 1) ||
       (values.worker !== undefined && (!values.worker.trim() || action === 'status'))) {
     throw new Error(usage);
   }
@@ -41,15 +65,30 @@ export async function coordinateCLI(args) {
   if (takesFile && (!data || typeof data !== 'object' || Array.isArray(data))) {
     throw new Error('Expected a JSON object in ' + path);
   }
-  if (action === 'start' && typeof data.repository === 'string' && data.repository.trim()) {
+  if (['start', 'preview'].includes(action) && typeof data.repository === 'string' && data.repository.trim()) {
     data.repository = resolve(dirname(path), data.repository);
   }
-  const session = await openSession(resolve(values.state), action === 'start' ? data : undefined);
-  if (action === 'submit') session.submit(data);
+  if (action === 'preview') {
+    process.stdout.write(JSON.stringify(await preview(data), null, 2) + '\n');
+    return;
+  }
+  const session = await openSession(dir, action === 'start' ? data : undefined);
+  const recovered = action === 'submit' && session.submit(data);
+  if (action === 'answer') session.answer(data);
   if (action === 'retry') session.retry();
   let output;
-  if (action === 'status') output = session.report();
-  else if (values.worker) output = await session.run(nodeWorker(resolve(values.worker)));
-  else output = session.next() ?? session.report();
+  if (action === 'status' || (recovered && (!values.worker || session.outstanding().length)) ||
+      (action === 'answer' && !values.worker && jobs === undefined)) {
+    output = session.report();
+  } else if (values.worker) output = await session.run(nodeWorker(resolve(values.worker)), jobs);
+  else if (values.request) {
+    if (!session.outstanding().some(r => r.requestId === values.request)) throw new Error('Unknown reservation');
+    output = session.next(values.request);
+  } else {
+    const batch = session.claim(jobs ?? 1);
+    if (!batch.outstanding.length) output = session.report();
+    else if (jobs !== undefined) output = batch;
+    else output = batch.requests[0] ?? session.next(batch.outstanding[0].requestId);
+  }
   process.stdout.write(JSON.stringify(output, null, 2) + '\n');
 }
