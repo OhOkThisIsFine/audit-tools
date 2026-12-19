@@ -7,7 +7,7 @@ findings without method labels and compare the results case by case.
 ## Try the offline comparison
 
 Use Node.js 22.14 or newer and Git. Run the demo without a checkout
-with `npx audit-tools@0.61.0 bench demo`. For a global install, run
+with `npx audit-tools@0.62.0 bench demo`. For a global install, run
 
 ```sh
 npm install --global audit-tools
@@ -91,7 +91,7 @@ To check the shipped command inventory, run
 node src/cli.mjs . --entry examples/commands.ts --expect examples/expected.json --evidence
 ```
 
-Use `npx audit-tools@0.61.0 .` in a target checkout or
+Use `npx audit-tools@0.62.0 .` in a target checkout or
 `audit-tools /path/to/repo` after a global install. The `audit-code`
 command is an alias for `audit-tools`.
 
