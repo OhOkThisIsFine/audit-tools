@@ -61,7 +61,7 @@ recover the outstanding request and `status` to inspect progress without
 dispatching. Neither needs a live target checkout.
 
 For automatic operation, add `--worker /absolute/path/to/reviewer.mjs` to
-start, submit, next or retry. This trusted Node entry runs once per request
+start, submit, answer, next or retry. This trusted Node entry runs once per request
 in a fresh temporary directory with the operator's permissions and environment.
 It must read one JSON request on stdin and emit one JSON response on stdout.
 Honor the public settings, use a fresh context for each independent decision
@@ -69,6 +69,10 @@ and pass through all source exactly. No provider or external service is
 selected automatically.
 
 ## Parallel review and scope
+
+Check `audit-tools coordinate --help` for `--jobs` before using the installed
+commands below. With an older install, use `node src/cli.mjs` in place of
+`audit-tools` from this checkout. Keep the same revision for the entire run.
 
 Set `--jobs N` to the number of independent reviewers the host can keep
 running. Set `N` from the available capacity and provider limits. For example,
@@ -102,6 +106,12 @@ Override it with `--jobs` to reflect the actual reviewer pool. A slow
 reader delays its own assessment. Other files and independent follow-ups
 can continue. A failed role can be retried on the next run.
 
+When switching modes, finish all outstanding reservations first. If a
+`submit` or `answer` records progress while other reservations prevent the
+switch, it returns status. Keep the recorded result and submit only the
+remaining replies. Once `outstanding` is empty, use `next --worker SCRIPT`
+or `next --jobs N` to continue in the new mode.
+
 ### Private source lookup
 
 Keep each reader in its own context while following calls and assumptions.
@@ -128,6 +138,8 @@ from the frozen inventory only. Use exact names, including for unfamiliar
 languages. Each lookup records the delivery automatically. The other reader
 sees neither requests nor results. Both readers' sources reach their assessor.
 Lookups belong to the original call. Include their usage in that call.
+Finish lookups before submitting. An accepted reply retires its request ID
+even if an interruption leaves the dispatch marker on disk.
 
 ### Ask the user
 
@@ -327,8 +339,8 @@ evidence. The host rejects conflicting explicit scalar results for the
 same literal case. Other disagreements require judgment. If the accounts
 differ, ask a deciding question in `leads` and leave disputed work open.
 A lead can reference either or both paragraph indexes to identify affected
-facts. Without indexes the coordinator conservatively includes all facts
-from that decision.
+facts. Without indexes the coordinator includes all facts from that
+decision within the question's scope.
 
 ### Answering and revisiting questions
 
@@ -351,21 +363,27 @@ behavior unchecked. Shared citations alone cannot establish an answer.
   explicit `group` label. Keep different cases distinct. For an assessor
   packet with `batch`, use separate facts with `"answers":0`, `"answers":1`
   and so on, each with its own impact on that question's premises.
-  Set `forQuestion` on a child lead to limit it to one batch index.
-  Without an index the child blocks all members. Unsettled items remain open.
+  A reader or assessor can set `forQuestion` on a child lead to limit it to
+  one batch index. When readers do this, the assessor gets a
+  `raisedForQuestion` array parallel to `raised`. A `null` entry or an
+  omitted array means the child applies to the whole batch. A scoped child
+  cannot withdraw another member's answer or a resolution shared with
+  members outside its scope.
 
 Only assessors see `premises`, answers to prerequisite questions in
 `children`, and any changed claims in `reconsider`. Keep readers blind.
 An answer needs shared evidence with a source term on each nonblank
-`assigned` path. Mark one decisive fact with `"answers":true` and explain
-the consequence for the original reasoning in its conclusion.
+`assigned` path. For a single question, mark one decisive fact with
+`"answers":true`. Explain the consequence for the original reasoning in
+each answer's conclusion.
 
 - Use `"impact":"holds"` when all premises survive.
 - Use `"impact":{"reopen":[0,2]}` if premises 0 and 2 change. Index the
   assessor’s `premises` array. The coordinator withdraws their credits
-  and any associated findings immediately. It waits for sibling questions
-  and sends the affected work for a new independent review. The historical
-  decisions remain in the journal.
+  and any associated findings immediately. A question settled by a withdrawn
+  fact in `resolves` gets a fresh pair of readers, even if the fact earned
+  no coverage credit. The coordinator waits for sibling answers before
+  sending affected units for review. Historical decisions stay in the journal.
 - Withhold the answer if blocked. Raise neutral subquestions as needed.
   A new subquestion, including one in the readers’ `raised` list, must be
   resolved before the parent can close. An answered child returns to

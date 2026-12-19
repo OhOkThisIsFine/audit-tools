@@ -37,9 +37,8 @@ export async function review(snapshot) {
 
   // Findings and credits may outlive their original assignment. Invalidate
   // only the original decision, never a fresh review of the same unit.
-  function revoke(lead, siblings, requestId) {
+  function revoke(lead, siblings, requestId, entries) {
     const revoked = new Set();
-    const entries = lead.impact === 'holds' ? [] : lead.impact.reopen.map(i => lead.premises[i]);
     for (const entry of entries) {
       activeFindings.delete(entry.finding);
       for (const id of entry.ids) {
@@ -106,6 +105,8 @@ export async function review(snapshot) {
         ...(current.reconsider.length ? { reconsider: current.reconsider } : {}),
         ...(current.raised.length ? { raised: current.raised.map(q => q.question),
           raisedPaths: current.raised.map(q => q.paths) } : {}),
+        ...(current.raised.some(q => q.forQuestion !== undefined)
+          ? { raisedForQuestion: current.raised.map(q => q.forQuestion ?? null) } : {}),
         ...(Object.keys(current.structures).length ? { structures: current.structures } : {}),
         read: readings.read.map(p => p.body), check: readings.check.map(p => p.body),
       };
@@ -211,10 +212,10 @@ export async function review(snapshot) {
     // A question that made no progress on attached coverage should not pass
     // the same bundle on to another unrelated question. Give it its own turn.
     if (!stalled && !current.reconsider.length) {
-        // Only attach to work created by this decision, before any reservation.
-        const fresh = queue.find(work => work.parent === parent && work.question && work.focus === focus &&
-          !work.readings.read.length && !work.readings.check.length &&
-        work.paths.includes(focus) && !work.units.length && !work.issued &&
+      // Only attach to work created by this decision, before any reservation.
+      const fresh = queue.find(work => work.parent === parent && work.question && work.focus === focus &&
+        !work.readings.read.length && !work.readings.check.length &&
+        work.paths.includes(focus) && !work.units.length &&
         rest.every(u => u.kind !== 'interaction' || work.paths.includes(u.target)));
       if (fresh) {
         fresh.units = rest;
@@ -280,7 +281,6 @@ export async function review(snapshot) {
   }
   function defer(work) {
     queue.splice(queue.indexOf(work), 1);
-    work.issued = true;
     queue.push(work);
   }
   return { ready, request, prepare, report, retry, defer, user };

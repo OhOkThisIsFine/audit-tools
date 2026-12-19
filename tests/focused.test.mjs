@@ -57,6 +57,30 @@ test('a local answer needs overlapping line evidence and source terms on every n
   assert.equal(s.report().calls.length, 4);
 });
 
+test('withdrawing a local answer requires fresh evidence before the review can finish', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'reopened-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'journal');
+  const s = await openSession(dir, input);
+  const local = 'What happens for input 1?';
+  pair(s, [{ question: local }]);
+  assess(s, [cover(s), { ...fact, resolves: [0, 1] }], [{ question }]);
+  pair(s);
+  assess(s, [{ ...fact, answers: true, impact: { reopen: [1] } }]);
+  const r = s.report();
+  assert.equal(r.complete, false);
+  assert.equal(r.inventoryComplete, true);
+  assert.equal(r.leads[0].answer, '');
+  assert.equal(r.progress.open, 1);
+  const resumed = await openSession(dir);
+  assert.deepEqual(resumed.report(), r);
+  assert.equal(resumed.next().question, local);
+  pair(resumed);
+  assess(resumed, [{ ...fact, answers: true, impact: 'holds' }]);
+  assert.equal(resumed.report().complete, true);
+  assert.equal(resumed.report().leads[0].answer, resumed.report().decisions[2].requestId);
+});
+
 test('one exact calculation can be reused privately in either role while the opposite account stays blind', async () => {
   for (const role of ['read', 'check']) {
     const s = await openSession(null, input);
@@ -155,6 +179,35 @@ test('a prerequisite for one question leaves its sibling free to close', async (
   assess(s, [{ ...settle, answers: true }]);
   assert.equal(s.report().complete, true);
   assert.equal(s.report().leads[2].origins.length, 3);
+});
+
+test('a scoped prerequisite cannot revoke another answer or a shared child decision', async () => {
+  const s = await openSession(null, input);
+  pair(s);
+  assess(s, [cover(s)], related);
+  submit(s, { text, leads: [
+    { question: 'Is zero representable?' },
+    { question: 'Which inputs are allowed?', forQuestion: 1 },
+  ] });
+  submit(s, { text });
+  const batch = s.next();
+  assert.ok('raisedForQuestion' in batch);
+  assert.deepEqual(batch.raisedForQuestion, [null, 1]);
+  assess(s, [
+    { ...settle, answers: 0, finding: 'Zero produces a surprising result.' },
+    { ...fact, resolves: [0] }, fact,
+  ]);
+  pair(s);
+  const p = s.next();
+  assert.ok('premises' in p);
+  assert.deepEqual(p.premises, [{ conclusion: fact.conclusion }]);
+  assess(s, [{ ...settle, answers: true, impact: { reopen: [0] } }]);
+  assert.deepEqual(s.report().reopened[0].facts, [2]);
+  assert.equal(s.report().findings.length, 1);
+  assert.equal(s.next().question, related[1].question);
+  pair(s);
+  assess(s, [{ ...settle, answers: true }]);
+  assert.equal(s.report().complete, true);
 });
 
 test('locally decided children do not restart a batch or suppress an unanswered sibling', async () => {

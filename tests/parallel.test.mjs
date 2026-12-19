@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -105,6 +105,38 @@ test('private reads permit citations only on the requesting role and remain reco
   assert.deepEqual(first.dispatch.consulted, ['b.py']);
   assert.deepEqual(first.dispatch.ranges.at(-1), { path: 'b.py', start: 1, end: 1 });
   assert.deepEqual((await openSession(dir)).next(), s.next());
+});
+
+test('a leftover dispatch marker cannot authorize lookup after acceptance', async t => {
+  const dir = workspace(t);
+  const s = await openSession(dir, input);
+  s.submit(reply(s.next()));
+  const [left, right] = s.claim(2).requests;
+  const marker = join(dir, 'sent-' + right.requestId + '.json');
+  const sent = JSON.parse(readFileSync(marker, 'utf8'));
+  assert.equal(sent.ordinal, 1);
+  s.submit(reply(left));
+  assert.deepEqual(sourceFor(dir, right.requestId, ['a.py']), [files[0]]);
+  s.submit(reply(right));
+  // Simulate interruption after the journal append but before marker removal.
+  writeFileSync(marker, JSON.stringify(sent));
+  assert.throws(() => sourceFor(dir, right.requestId, ['a.py']), /outstanding/);
+  delete sent.ordinal; // Early version 4 markers lacked the reservation offset.
+  writeFileSync(marker, JSON.stringify(sent));
+  assert.throws(() => sourceFor(dir, right.requestId, ['a.py']), /outstanding/);
+});
+
+test('an uncloneable callback reply preserves its bill and lets siblings finish', async t => {
+  const dir = workspace(t);
+  const s = await openSession(dir, input);
+  const partial = await s.run(p => p.focus === 'a.py' && p.phase === 'read'
+    ? { requestId: p.requestId, text: () => {}, usage: { inputTokens: 4 } } : reply(p), 2);
+  assert.equal(partial.calls.filter(c => c.error).length, 1);
+  assert.equal(partial.metering.measured.inputTokens, 4);
+  assert.deepEqual(partial.outstanding, []);
+  assert.deepEqual(partial.decisions.map(d => d.focus), ['b.py']);
+  const resumed = await openSession(dir);
+  assert.equal((await resumed.run(reply, 2)).complete, true);
 });
 
 test('two failed parallel workers are both billed and neither is retried in a loop', async t => {
