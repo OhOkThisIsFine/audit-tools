@@ -11,7 +11,7 @@ const files = [{ path: 'rule.py', text: 'def next_id(n):\n    return n + 1\n' }]
 const observation = 'At `n` = 1 => next_id returns 2. [rule.py:1-2]';
 const conclusion = 'For 1 => the increment yields 2.';
 const submit = (s, data) => s.submit({ requestId: s.next().requestId, ...data });
-const read = (s, text = observation) => submit(s, { text });
+const read = (s, text = observation) => submit(s, { text, ...(s.next().question ? { caseParagraphs: [0] } : {}) });
 const pair = s => {
   read(s);
   read(s, 'Adding one via `n + 1` => the next value after 1 is 2. [rule.py:1-2]');
@@ -79,8 +79,8 @@ test('a child answer returns to the parent assessor, then changed premises revok
   pair(s);
   const p = s.next();
   assert.ok('units' in p);
-  const lead = { question: 'What is the effect of a subsequent call?' };
-  const child = { question: 'Does the calculation retain state?' };
+  const lead = { cases: ['What is the effect of a subsequent call?'] };
+  const child = { cases: ['Does the calculation retain state?'] };
   submit(s, { facts: [
     { read: 0, check: 0, conclusion, lines: p.lines, slots: [[1, p.units.length - 1]] },
     { read: 0, check: 0, conclusion: 'A later call => it might reuse the result.', slots: [[0, 0]],
@@ -94,18 +94,18 @@ test('a child answer returns to the parent assessor, then changed premises revok
   assert.throws(() => accept(s, { answers: true }), /object|impact/);
   assert.throws(() => accept(s, { answers: true, impact: 'holds' }, [child]), /subquestions/);
   accept(s, {}, [child]);
-  assert.equal(s.next().question, child.question);
+  assert.equal(s.next().question, child.cases[0]);
   pair(s);
   const rule = 'Each call computes from its parameter => no prior state is read.';
   accept(s, { answers: true, impact: 'holds', conclusion: rule });
-  assert.equal(s.next().question, lead.question);
+  assert.equal(s.next().question, lead.cases[0]);
   assert.ok(!JSON.stringify(s.next()).includes(rule));
   read(s);
   assert.ok(!JSON.stringify(s.next()).includes(rule));
   read(s);
   const comparison = s.next();
   assert.ok('children' in comparison && 'premises' in comparison);
-  assert.deepEqual(comparison.children, [{ question: child.question, conclusion: rule }]);
+  assert.deepEqual(comparison.children, [{ question: child.cases[0], conclusion: rule }]);
   assert.equal(comparison.premises.length, 2);
   assert.deepEqual((await openSession(dir)).next(), comparison);
   assert.throws(() => accept(s, { answers: true, impact: { reopen: [2] } }), /premises/);
@@ -132,7 +132,7 @@ test('an unchanged residual leaves a combined job for a dedicated pass with encl
   assert.ok('units' in p);
   const last = p.units.length - 1;
   accept(s, { slots: [[0, last - 1]] }, [
-    { question: 'How is zero incremented?' }, { question: 'What happens to negative inputs?' },
+    { cases: ['How is zero incremented?'] }, { cases: ['What happens to negative inputs?'] },
   ]);
   assert.ok('remaining' in s.next());
   pair(s);
@@ -153,18 +153,18 @@ test('an unchanged residual leaves a combined job for a dedicated pass with encl
 test('repeat questions reuse answered children and rechecks wait for all affected siblings', async () => {
   const s = await openSession(null, { task, files });
   pair(s);
-  const child = { question: 'Is the input changed?' };
-  accept(s, {}, [{ question: 'Can a later call differ?' }, { question: 'What persists between calls?' }]);
+  const child = { cases: ['Is the input changed?'] };
+  accept(s, {}, [{ cases: ['Can a later call differ?'] }, { cases: ['What persists between calls?'] }]);
   pair(s);
   const changed = { answers: true, impact: { reopen: [0] }, conclusion: 'Each call => a new value.' };
   accept(s, changed);
   assert.equal(s.report().coverage.line.checked, 0);
   pair(s);
   accept(s, {}, [child]);
-  assert.equal(s.next().question, child.question);
+  assert.equal(s.next().question, child.cases[0]);
   pair(s);
   accept(s, { answers: true, impact: 'holds' });
-  submit(s, { text: observation, leads: [child] });
+  submit(s, { text: observation, caseParagraphs: [0], leads: [child] });
   read(s);
   accept(s, { ...changed, conclusion: 'The input is untouched => subsequent calls see the same value.' });
   assert.equal(s.report().leads.length, 3);
@@ -195,7 +195,7 @@ test('the same illustrative input with incompatible scalar answers needs investi
   const s = await openSession(null, { task, files });
   for (const answer of [2, 3]) read(s, 'For `next_id` at 1 => ' + answer + ' [rule.py:1-2]');
   assert.throws(() => accept(s), /Conflicting observed results/);
-  submit(s, { facts: [], leads: [{ read: 0, check: 0, question: 'What does next_id return on 1?' }] });
+  submit(s, { facts: [], leads: [{ read: 0, check: 0, cases: ['What does next_id return on 1?'] }] });
   assert.equal(s.report().complete, false);
   pair(s);
   accept(s, { answers: true, impact: 'holds' });

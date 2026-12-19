@@ -10,7 +10,7 @@ import { isEnvelope, isNodeWorker, usageSummary, validateUsage } from './worker.
 import { createLookup, consulted, readFrozen } from './lookup.mjs';
 import { previewScope } from './scope.mjs';
 
-const version = 4;
+const version = 5;
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -83,7 +83,8 @@ export async function openSession(dir, input = undefined) {
   } else {
     const stored = read(file('snapshot'));
     frozen = stored.frozen;
-    requireValue(frozen?.version === version, 'Unsupported journal version. Start a new review.');
+    requireValue(frozen?.version === version,
+      'Unsupported journal version. Replay with the original coordinator or start a new review.');
     requireValue(stored.hash === hash(frozen), 'Changed snapshot');
     validateCases([frozen.item]);
   }

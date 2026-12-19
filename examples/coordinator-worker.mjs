@@ -12,8 +12,8 @@ function respond() {
   const { phase, task, files, settings } = job;
   if (!isDeepStrictEqual({ task, files, settings }, example)) return { error: 'Only examples/coordinator.json is supported' };
   if (job.question === question) {
-    if (phase === 'read') return { text: 'Two items, count 3 => `slice(-count)` clamps the start to 0 and returns both. [recent.js:1-3]' };
-    if (phase === 'check') return { text: 'A `slice` start before the array => all available items in order. [recent.js:2]' };
+    if (phase === 'read') return { caseParagraphs: [0], text: 'Two items, count 3 => `slice(-count)` clamps the start to 0 and returns both. [recent.js:1-3]' };
+    if (phase === 'check') return { caseParagraphs: [0], text: 'A `slice` start before the array => all available items in order. [recent.js:2]' };
     return { facts: [{
       read: 0, check: 0, answers: true, impact: 'holds',
       conclusion: 'Oversized positive counts => the expected full array. The zero-count issue still stands.',
@@ -31,7 +31,7 @@ function respond() {
       conclusion: 'Negating count for slice => a suffix for positive counts and the entire array at zero.',
       finding: claim,
     }],
-    leads: [{ question }],
+    leads: [{ cases: [question] }],
   };
 }
 

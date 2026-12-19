@@ -6,18 +6,19 @@ const members = lead => lead?.batch ?? (lead ? [lead] : []);
 export function questions(reply, work, index, phase) {
   const entries = reply.leads ?? [];
   requireValue(Array.isArray(entries), 'Expected a list of leads');
-  return entries.map(lead => {
-    const fields = ['question', 'paths'];
+  return entries.flatMap(lead => {
+    const fields = ['cases', 'paths'];
     if (phase === 'assess') fields.push('read', 'check', 'reuse', 'group');
     if (work.lead?.batch) fields.push('forQuestion');
     onlyFields(lead, fields);
-    requireValue(nonempty(lead.question), 'A lead needs a question');
+    requireValue(Array.isArray(lead.cases) && lead.cases.length && lead.cases.every(nonempty),
+      'Give cases as a list of independently decidable questions');
+    const cases = lead.cases.map(q => q.trim());
+    requireValue(new Set(cases).size === cases.length, 'Repeated case in one lead');
     const paths = lead.paths ?? [work.focus];
     requireValue(Array.isArray(paths) && paths.length && paths.every(p => index.has(p)),
       'A lead needs known source paths');
-    const question = lead.question.trim();
     const scope = [...new Set(paths)].sort();
-    const key = JSON.stringify([question, scope]);
     let parents = members(work.lead);
     if (lead.forQuestion !== undefined) {
       requireValue(Number.isSafeInteger(lead.forQuestion) && parents[lead.forQuestion],
@@ -26,17 +27,22 @@ export function questions(reply, work, index, phase) {
     }
     const ancestors = new Set(parents);
     for (const prior of ancestors) {
-      requireValue(key !== prior.key, 'Repeated ancestor question. Leave the answer open for retry.');
       for (const parent of prior.parents) ancestors.add(parent);
     }
     const { read, check, group, reuse } = lead;
     if (group !== undefined) requireValue(nonempty(group), 'Expected a shared investigation group label');
-    // Identical evidence or an explicit shared case can share reading. A
-    // common filename alone does not imply the same investigation.
+    // Group the investigation, never the question identity or verdict.
     const together = group !== undefined ? JSON.stringify([scope, group.trim()]) :
-      read !== undefined && check !== undefined ? JSON.stringify([scope, read, check]) : undefined;
-    return { key, question, paths: scope, origin: reply.requestId, parents, forQuestion: lead.forQuestion,
-      read, check, together, reuse };
+      read !== undefined && check !== undefined ? JSON.stringify([scope, read, check]) :
+      cases.length > 1 ? JSON.stringify([scope, cases]) : undefined;
+    return cases.map(question => {
+      const key = JSON.stringify([question, scope]);
+      for (const prior of ancestors) {
+        requireValue(key !== prior.key, 'Repeated ancestor question. Leave the answer open for retry.');
+      }
+      return { key, question, paths: scope, origin: reply.requestId, parents, forQuestion: lead.forQuestion,
+        read, check, together, reuse };
+    });
   });
 }
 
@@ -134,6 +140,7 @@ export function followups(queue, parked, revoke) {
       const { role, index } = lead.seed;
       const paragraph = original.readings[role][index];
       next.readings[role] = [paragraph];
+      next.caseParagraphs[role] = [0];
       next.receipts[role] = original.receipts[role];
       for (const ref of paragraph.refs) next.sources[role].add(ref.path);
     }
@@ -153,7 +160,9 @@ export function followups(queue, parked, revoke) {
         Object.assign(lead, { answer: requestId, conclusion, impact: 'holds' });
         continue;
       }
-      const key = lead.together ?? lead;
+      // A reader may have raised this same case as part of a larger group.
+      // Never seed its siblings with a calculation for only this case.
+      const key = lead.seed ? lead : lead.together ?? lead;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(lead);
     }
