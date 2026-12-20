@@ -46,12 +46,21 @@ test('private views join both accounts only at assessment and preserve the froze
   assert.deepEqual(check.files, left.files);
   assert.equal('available' in check, false);
 
+  // JSON key order matters to both prefix matching and dispatch receipts.
+  const { instructions, phase, requestId, ...shared } = left;
+  const prefix = JSON.stringify(shared).slice(0, -1) + ',"instructions":';
+  assert.ok(JSON.stringify(left).startsWith(prefix));
+  assert.ok(JSON.stringify(check).startsWith(prefix));
+  assert.notEqual(check.instructions, instructions);
+  assert.notEqual(check.phase, phase);
+  assert.notEqual(check.requestId, requestId);
+
   sourceFor(dir, left.requestId, ['lib/left.js', 'lib/unused.js']);
   const first = 'Exporting `one` => the same value as `first`. [a.js:1] [lib/left.js:1]';
   session.submit({ requestId: left.requestId, text: first });
   const resumed = await openSession(dir);
   const right = resumed.next(check.requestId);
-  assert.deepEqual(right, check);
+  assert.equal(JSON.stringify(right), JSON.stringify(check));
   assert.equal('read' in right, false);
   assert.equal('check' in right, false);
   sourceFor(dir, check.requestId, ['lib/right.js']);
@@ -64,6 +73,10 @@ test('private views join both accounts only at assessment and preserve the froze
   assert.equal('catalog' in view, false);
   assert.deepEqual(view.read, [first]);
   assert.deepEqual(view.check, [second]);
+  const source = JSON.stringify({ task: left.task, settings: left.settings, files: left.files });
+  // The assessor can append supporting files after the identical focus.
+  assert.ok(prefix.startsWith(source.slice(0, -2)));
+  assert.ok(JSON.stringify(view).startsWith(source.slice(0, -2) + ','));
   assert.deepEqual(view.files, [
     left.files[0],
     { index: 1, path: 'lib/left.js', lines: 2, spans: [[1, 1, 'const first = 1;\r\n']] },
@@ -83,7 +96,7 @@ test('private views join both accounts only at assessment and preserve the froze
   writeFileSync(marker, saved);
   assert.deepEqual(sourceFor(dir, view.requestId, ['lib/left.js', 'lib/unused.js']), [files[1], files[3]]);
   const recovered = await openSession(dir);
-  assert.deepEqual(recovered.next(view.requestId), view);
+  assert.equal(JSON.stringify(recovered.next(view.requestId)), JSON.stringify(view));
   recovered.submit({ requestId: view.requestId, leads: [], facts: [{
     read: 0, check: 0, conclusion: 'The exported constant => callers receive 1.',
     lines: view.lines, slots: [[0, view.checklist.count - 1]],

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createLookup, readFrozen, sourceFor } from '../src/coordinator/lookup.mjs';
+import { compactPaths, expandPaths } from '../src/coordinator/paths.mjs';
 import { openSession } from '../src/coordinator/session.mjs';
 
 const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
@@ -19,6 +20,37 @@ function temporary(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
+
+test('path results group consecutive siblings only when the compact JSON shrinks', () => {
+  const bytes = rows => Buffer.byteLength(JSON.stringify(rows));
+  for (const prefix of ['', 'x/', '123456/', '1234567/', '猫🐾/', 'a\t"b\n/']) {
+    for (const names of [['a'], ['a', 'b'], ['a', 'b', 'c', 'd', 'e']]) {
+      const flat = names.map(name => prefix + name);
+      const grouped = [[prefix, names]];
+      assert.deepEqual(compactPaths(flat), bytes(grouped) < bytes(flat) ? grouped : flat);
+    }
+  }
+  const rows = [
+    'root.js', ['folder/猫/', [' a,b ', 'a"\n.js', 'a"\n.js']],
+    'folder/猫/nested/a.js', ['folder/猫/', ['z.js', '😺.js']], 'other.js',
+  ];
+  const paths = [
+    'root.js', 'folder/猫/ a,b ', 'folder/猫/a"\n.js', 'folder/猫/a"\n.js',
+    'folder/猫/nested/a.js', 'folder/猫/z.js', 'folder/猫/😺.js', 'other.js',
+  ];
+  assert.deepEqual(compactPaths(paths), rows);
+  assert.deepEqual(expandPaths(JSON.parse(JSON.stringify(rows))), paths);
+  assert.ok(bytes(rows) < bytes(paths));
+  assert.deepEqual(expandPaths(compactPaths([])), []);
+});
+
+test('decoding rejects malformed path rows', () => {
+  assert.throws(() => expandPaths(null));
+  for (const row of [
+    '', 'folder/', 1, {}, [], ['folder/'], ['folder/', [], 'extra'], ['folder/', []],
+    ['folder', ['a']], ['folder/', 'a'], ['folder/', [1]], ['folder/', ['']], ['folder/', ['a/b']],
+  ]) assert.throws(() => expandPaths([row]));
+});
 
 test('path search returns a literal union without source receipts and rejects mixed batches', () => {
   const lookup = createLookup([...files].reverse());
@@ -63,7 +95,10 @@ test('manual path discovery cannot authorize citations, expand assessor scope or
 test('source --paths supports literal terms and query files and refuses incompatible flags', async t => {
   const cwd = temporary(t);
   const dir = join(cwd, 'journal');
-  const session = await openSession(dir, { task: 'Check totals.', files });
+  const siblings = ['z/packages/a.js', 'z/packages/b.js'];
+  const session = await openSession(dir, {
+    task: 'Check totals.', files: [...files, ...siblings.map(path => ({ path, text: '' }))],
+  });
   const [{ requestId }] = session.claim(1).requests;
   const journal = readdirSync(dir);
   function source(args, status = 0) {
@@ -74,11 +109,15 @@ test('source --paths supports literal terms and query files and refuses incompat
     assert.equal(result.stdout, '');
     assert.ok(result.stderr.trim());
   }
-  assert.deepEqual(source(['--paths']), catalog);
+  const group = ['z/packages/', ['a.js', 'b.js']];
+  assert.deepEqual(source(['--paths']), [...catalog, group]);
+  assert.deepEqual(source(['--paths', 'absent']), []);
+  assert.deepEqual(session.source(requestId, all), [...catalog, ...siblings]);
+  assert.deepEqual(sourceFor(dir, requestId, all), [...catalog, ...siblings]);
   assert.deepEqual(source(['--paths', 'lib/', 'other']), catalog.slice(1, 4));
   assert.deepEqual(source(['--paths', '--', '--notes', 'lib/Z']), ['lib/Z.js', 'x/--notes.js']);
-  writeFileSync(join(cwd, 'batch.json'), JSON.stringify([{ paths: 'other' }, { paths: 'lib/' }]));
-  assert.deepEqual(source(['--query', 'batch.json']), catalog.slice(1, 4));
+  writeFileSync(join(cwd, 'batch.json'), JSON.stringify([{ paths: 'other' }, { paths: 'lib/' }, { paths: 'packages' }]));
+  assert.deepEqual(source(['--query', 'batch.json']), [...catalog.slice(1, 4), group]);
   for (const flags of [['--paths'], ['--context', '0'], ['--find', 'amount'], ['--query', 'batch.json']]) {
     source(['--paths', ...flags], 2);
   }

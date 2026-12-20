@@ -99,7 +99,7 @@ one and includes previously outstanding work.
 
 | Example command, one per line | Result |
 |---|---|
-| `{"op":"source","requestId":"ID","queries":[{"paths":"orders"}]}` | Private `files` containing matching path strings only. |
+| `{"op":"source","requestId":"ID","queries":[{"paths":"orders"}]}` | Private `files` containing [matching paths and directory groups](#private-source-lookup). |
 | `{"op":"source","requestId":"ID","queries":[{"symbol":"total"},{"callers":"total"}]}` | Private `files` with [source matches](#private-source-lookup). A list of exact path strings returns whole files. |
 | `{"op":"validate","value":{"requestId":"ID","text":"..."}}` | Optional draft check for the active manual reservation. Success returns only `ok` and `requestId`. |
 | `{"op":"submit","value":{"requestId":"ID","text":"..."}}` | Record a reply or [host envelope](#delivery-and-overhead). Return `submission` with the outcome, then refill. |
@@ -192,6 +192,14 @@ Pass one request to each fresh reviewer. For a batch, separate the members
 of `requests` first. Keep the batch, journal, other packets and prior
 answers out of the reviewer's context.
 
+Send the complete request in its original JSON key order. The task, settings
+and supplied source come first, so independent requests can have identical
+leading text even when their instructions and request IDs differ. File
+indices stay fixed. Keep the host's direction to treat source as evidence
+ahead of the JSON. Avoid prepending a unique ID or sorting the keys. The
+coordinator shares no conversation history or model state. Whether a host
+can reuse identical input prefixes depends on its model and configuration.
+
 The request includes instructions, task, excerpts, questions, original
 slot numbers and all other review fields. Each reader receives every line
 of its supplied files, direct connections and known consumers. Look beyond
@@ -266,12 +274,23 @@ audit-tools coordinate source --state review-dir --request ID -- path/to/file an
 
 Pass `--paths` alone to list every authorized path in frozen order. Add
 case-sensitive literal substrings to match any of them. Use `--` before
-terms starting with a hyphen. In a worker, use `await readSource([{paths:''}])`
-or `await readSource([{paths:'orders'}, {paths:'tests/'}])`. This returns
-exact strings without duplicates. Only readers can search the whole snapshot.
+terms starting with a hyphen. Only readers can search the whole snapshot.
 Assessors can search their indexed files. Keep name searches separate from
 source queries. Listing a name delivers no source, authorizes no citation
 and adds no file to the assessment.
+
+The CLI and the `files` field of a `serve` path response mix full strings
+and `[prefix, names]` groups. For example, `["main.js",["lib/orders/",["add.js","tax.js"]]]`
+expands to `main.js`, `lib/orders/add.js` and `lib/orders/tax.js`, in order.
+Concatenate the prefix including its slash with each name. Only consecutive
+siblings that take fewer UTF-8 bytes in compact JSON get grouped. An empty
+result is `[]`. File and line lookups keep their original shapes.
+
+Node workers using `await readSource([{paths:''}])` or
+`await readSource([{paths:'orders'}, {paths:'tests/'}])`, callback lookups
+and `session.source` still receive exact path strings without duplicates.
+Adapters can convert either way with `compactPaths(paths)` and
+`expandPaths(rows)` from `audit-tools/src/coordinator/paths.mjs`.
 
 For `--query`, supply a JSON array of path searches or source queries like
 the following.
@@ -406,8 +425,8 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-Use a new directory for this protocol (journal version 8). Packet hashes
-include the delivery format. Replay older records with the original package,
+Use a new directory for this protocol (journal version 9). Packet hashes
+include the JSON key order. Replay older records with the original package,
 for example `npx audit-tools@0.63.0 coordinate status --state review-dir`.
 Replay preserves the original decisions. A previously accepted compound
 question may still lack independent evidence for one of its cases.

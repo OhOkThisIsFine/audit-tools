@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { onlyFields, requireValue } from './evidence.mjs';
+import { sourceView } from './paths.mjs';
 import { isEnvelope } from './worker.mjs';
 
 // This channel belongs to the trusted host. Only an individual request,
@@ -18,7 +19,7 @@ export function exchange(session, jobs, command) {
       onlyFields(command, op === 'source' ? ['op', 'requestId', 'queries'] : ['op', 'requestId']);
       requestId = command.requestId;
       requireValue(session.outstanding().some(r => r.requestId === requestId), 'Unknown reservation');
-      return op === 'source' ? { ok: true, files: session.source(requestId, command.queries) }
+      return op === 'source' ? { ok: true, files: sourceView(session.source(requestId, command.queries)) }
         : { ok: true, request: session.next(requestId) };
     }
     if (op === 'validate' || op === 'submit') {

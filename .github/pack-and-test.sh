@@ -26,8 +26,8 @@ node -e '
 # Exercise the packaged Python grammar and the independent review path without a worker.
 cat > "$dir/mixed.json" <<'JSON'
 {"task":"Check the doubling rule.","files":[
-  {"path":"double.py","text":"def double(n):\n    return n * 2\n"},
-  {"path":"double.custom","text":"double n = n + n"}
+  {"path":"operations/double.py","text":"def double(n):\n    return n * 2\n"},
+  {"path":"operations/double.custom","text":"double n = n + n"}
 ]}
 JSON
 "$bin/audit-tools" coordinate start "$dir/mixed.json" --state "$dir/mixed" > "$dir/packet.json"
@@ -37,6 +37,7 @@ node -e '
   const [input, request] = process.argv.slice(1).map(p => JSON.parse(fs.readFileSync(p, "utf8")))
   const { path, text } = input.files.find(f => f.path === request.focus)
   const lines = text.split("\n").length - Number(text.endsWith("\n"))
+  assert.deepEqual(Object.keys(request).slice(0, 3), ["task", "settings", "files"])
   assert.deepEqual(request.files, [{ index: 0, path, lines, spans: [[1, lines, text]] }])
   assert.ok(request.requestId && request.phase === "read")
 ' "$dir/mixed.json" "$dir/packet.json"
@@ -46,7 +47,10 @@ request=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "
 node -e '
   const assert = require("node:assert/strict")
   const [input, names, result] = process.argv.slice(1).map(p => JSON.parse(require("node:fs").readFileSync(p, "utf8")))
-  assert.deepEqual(names, input.files.map(f => f.path).sort())
+  assert.deepEqual(names, [["operations/", ["double.custom", "double.py"]]])
+  const installed = require("node:module").createRequire(require("node:path").resolve(process.argv[1]))
+  const { expandPaths } = installed("./consumer/node_modules/audit-tools/src/coordinator/paths.mjs")
+  assert.deepEqual(expandPaths(names), input.files.map(f => f.path).sort())
   assert.deepEqual(result, [{ ...input.files[0], start: 1, end: 2 }])
 ' "$dir/mixed.json" "$dir/names.json" "$dir/body.json"
 printf '%s\n' '{"op":"progress"}' | "$bin/audit-tools" coordinate serve --state "$dir/mixed" > "$dir/host.jsonl"
@@ -62,6 +66,6 @@ node -e '
 node -e '
   const { missing } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
   const has = (path, kind) => missing.some(u => u.path === path && u.kind === kind)
-  if (!has("double.py", "function") || has("double.py", "structure")) throw Error("Missing packed Python grammar")
-  if (!has("double.custom", "structure")) throw Error("Untracked custom format")
+  if (!has("operations/double.py", "function") || has("operations/double.py", "structure")) throw Error("Missing packed Python grammar")
+  if (!has("operations/double.custom", "structure")) throw Error("Untracked custom format")
 ' "$dir/mixed-results.json"

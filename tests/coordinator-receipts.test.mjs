@@ -149,8 +149,8 @@ test('older journals are rejected explicitly before replay', async t => {
   await openSession(dir, input);
   const path = join(dir, 'snapshot.json');
   const { frozen } = JSON.parse(readFileSync(path, 'utf8'));
-  assert.equal(frozen.version, 8);
-  for (const version of [1, 2, 3, 4, 5, 6, 7]) {
+  assert.equal(frozen.version, 9);
+  for (const version of [1, 2, 3, 4, 5, 6, 7, 8]) {
     frozen.version = version;
     writeFileSync(path, JSON.stringify({ frozen, hash: digest(frozen) }));
     await assert.rejects(openSession(dir), /Unsupported journal version/);

@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { reviewerView, viewPage } from './view.mjs';
 import { sourceFor } from './lookup.mjs';
+import { sourceView } from './paths.mjs';
 import { nodeWorker } from './worker.mjs';
 
 const usage = `Coordinate independent functional reviews of a frozen snapshot.
@@ -42,6 +43,7 @@ Use next --request to recover one reservation. Use source for private frozen
 files within the same invocation. Assessors can expand only indexed files.
 --paths lists all allowed paths or those containing any supplied literal
 substring (case-sensitive). Use -- before terms starting with a hyphen.
+Results contain paths or [prefix,[names...]]. Prepend the prefix to each name.
 Use --symbol NAME or --callers NAME for indexed functions and calls.
 --find TEXT searches literal text in all allowed files, even skipped paths.
 Use --lines START[-END] or --enclosing LINE with exact paths. Lines start
@@ -137,7 +139,7 @@ export async function coordinateCLI(args) {
     if (!values.request || new Set(options).size !== options.length) throw new Error(usage);
     const queries = await sourceQueries(values, positionals.slice(1));
     const files = sourceFor(dir, values.request, queries);
-    process.stdout.write(JSON.stringify(files) + '\n');
+    process.stdout.write(JSON.stringify(sourceView(files)) + '\n');
     return;
   }
   const serving = action === 'serve';

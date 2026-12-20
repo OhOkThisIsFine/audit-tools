@@ -1,19 +1,6 @@
 import { nonempty, requireValue } from './evidence.mjs';
+import { directories } from './paths.mjs';
 import { selectDelivered, sourceWindows } from './windows.mjs';
-
-// Offline packets from older hosts must retain all their filenames.
-// Group consecutive siblings without normalizing, sorting or changing names.
-// A prefix includes its final slash. An empty prefix denotes the root.
-function directories(paths) {
-  const groups = [];
-  for (const path of paths) {
-    const split = path.lastIndexOf('/') + 1;
-    const prefix = path.slice(0, split);
-    if (groups.at(-1)?.[0] !== prefix) groups.push([prefix, []]);
-    groups.at(-1)[1].push(path.slice(split));
-  }
-  return groups;
-}
 
 function guide(packet, windows) {
   const { phase, catalog, remaining } = packet;
@@ -30,8 +17,8 @@ function guide(packet, windows) {
       notes.push('Expand missing spans for context and contrary evidence.');
     }
   } else if (catalog) {
-    notes.push('Catalog directories are [prefix,file count]. Search frozen paths with [{paths:"substring"}] ' +
-      'or list all with [{paths:""}]. Names alone cannot support citations.');
+    notes.push('Catalog directories [prefix,file count]. Search [{paths:"substring"}] or all [{paths:""}]. ' +
+      'Join prefix to each name. Cite only inspected source.');
   } else {
     notes.push('Join each directory prefix to its names for private frozen lookup.');
   }
@@ -68,11 +55,17 @@ export function reviewerView(packet, selections = []) {
   // An excerpt-only focus can now be indexed after a private partial read.
   // Its original excerpts are already included in the assessor's spans.
   if (assessing) rest.excerpts = rest.excerpts.filter(e => !windows.some(f => f.path === e.path));
+  // Preserve each role's own evidence and file indices. Put identical inputs
+  // first so a unique ID or perspective cannot split a shared JSON prefix.
+  const { task, settings, instructions, ...details } = rest;
   return {
-    requestId, phase, ...rest,
-    guide: guide(packet, windows),
-    ...(assessing || catalog ? {} : { directories: directories(available) }),
+    ...(task === undefined ? {} : { task }),
+    ...(settings === undefined ? {} : { settings }),
     files: windows,
+    ...details,
+    ...(assessing || catalog ? {} : { directories: directories(available) }),
+    guide: guide(packet, windows),
+    instructions, phase, requestId,
   };
 }
 
