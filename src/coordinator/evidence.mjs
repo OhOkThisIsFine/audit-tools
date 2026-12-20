@@ -17,7 +17,7 @@ Investigate material uncertainties only. Split different inputs, exits or outcom
 
 export const answerGuide = mixed => `Pair assigned paragraphs only with their counterpart in caseParagraphs. Withhold an answer if either is null or Open:, the calculations cover different cases or a prerequisite remains open. For a single case set answers:true. For a batch give each settled case a separate fact with answers set to its zero-based batch index instead. Both accounts need shared citations and source terms on every ${mixed ? 'path in casePaths[i] for case i' : 'assigned path'}. Compare with that case's premises and child decisions. Explain its effect once. Set impact:"holds" if all premises stand, or impact:{reopen:[zero-based premise indexes]} for those that change. On a batch lead set forQuestion to the affected index if only one answer depends on it.`;
 
-export const caseGuide = mixed => `Include caseParagraphs in your reply. For each entry in cases, in order, give its distinct zero-based paragraph index or null if absent. For example [0,null] addresses only the first of two cases. ${mixed ? 'The assigned list covers the batch. For case i, cite every file in casePaths[i].' : 'Cite every assigned file in each calculation.'} Index an Open: paragraph to explain why a case remains undecided. On a batch lead set forQuestion to the affected case index if only one depends on it.`;
+export const caseGuide = (mixed, alongside = false) => `Include caseParagraphs in your reply. For each entry in cases, in order, give its distinct zero-based paragraph index or null if absent. For example [0,null] addresses only the first of two cases. ${mixed ? 'The assigned list covers the batch. For case i, cite every file in casePaths[i].' : alongside ? 'Cite every assigned file in each case paragraph.' : 'Cite every assigned file in each calculation.'} Index an Open: paragraph to explain why a case remains undecided. On a batch lead set forQuestion to the affected case index if only one depends on it.`;
 
 export function requireValue(condition, message) {
   if (!condition) throw new Error(message);
@@ -231,6 +231,9 @@ export function links(reply, job, sourceLines) {
     const left = passage(fact, 'read'), right = passage(fact, 'check');
     requireValue(!left.open && !right.open, 'An open observation cannot supply evidence');
     requireValue(caseIndex.get(left) === caseIndex.get(right), 'Pair evidence for the same assigned case');
+    if (job.alongside && caseIndex.has(left)) {
+      requireValue(!lines.length && !slots.length, 'Use separate source paragraphs for line and slot credit');
+    }
     const common = intersection(left, right);
     const source = common.get(job.focus);
     requireValue(common.size, 'No common cited evidence');
@@ -330,7 +333,10 @@ export function links(reply, job, sourceLines) {
   });
   checkItems('Lead', reply.leads, lead => {
     const roles = ['read', 'check'].filter(role => lead[role] !== undefined);
-    for (const role of roles) passage(lead, role);
+    for (const role of roles) {
+      const part = passage(lead, role);
+      requireValue(!lead.forSource || !caseIndex.has(part), 'Use source paragraphs for independent leads');
+    }
     if (lead.reuse !== undefined) {
       const role = roles[0];
       requireValue(lead.reuse === true && roles.length === 1 && lead.group === undefined &&

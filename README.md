@@ -7,7 +7,7 @@ findings without method labels and compare the results case by case.
 ## Try the offline comparison
 
 Use Node.js 22.14 or newer and Git. Run the demo without a checkout
-with `npx audit-tools@0.67.0 bench demo`. For a global install, run
+with `npx audit-tools@0.68.0 bench demo`. For a global install, run
 
 ```sh
 npm install --global audit-tools
@@ -96,7 +96,10 @@ The checklist groups related labels and keeps every slot explicit. Assessors can
 any file indexed in their own packet. Submit results
 as they finish. The coordinator flags formatting errors before accepting a
 reading. The coordinator [groups compatible follow-ups](docs/coordinator.md#answering-and-revisiting-questions)
-from one decision. Each case needs its own pair of calculations and decision.
+from one decision. When a question needs two fresh readers and names a
+file still awaiting its first review, they can investigate it alongside
+that review. The file needs its own evidence for coverage. Each case
+keeps its own pair of calculations and decision.
 Automatic Node workers also run concurrently.
 See [parallel review and scope](docs/coordinator.md#parallel-review-and-scope)
 for recovery and explicitly narrowing a review to active files. Full coverage
@@ -112,7 +115,7 @@ To check the shipped command inventory, run
 node src/cli.mjs . --entry examples/commands.ts --expect examples/expected.json --evidence
 ```
 
-Use `npx audit-tools@0.67.0 .` in a target checkout or
+Use `npx audit-tools@0.68.0 .` in a target checkout or
 `audit-tools /path/to/repo` after a global install. The `audit-code`
 command is an alias for `audit-tools`.
 

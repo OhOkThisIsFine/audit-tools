@@ -16,7 +16,7 @@ import { citationPairs } from './pairing.mjs';
 import { createReviewer, unselected } from './reviewer.mjs';
 export { sourceFor } from './lookup.mjs';
 
-const version = 13;
+const version = 14;
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -84,7 +84,7 @@ export async function openSession(dir, input = undefined) {
   } else {
     const stored = read(file('snapshot'));
     frozen = stored.frozen;
-    requireValue([11, 12, version].includes(frozen?.version),
+    requireValue([11, 12, 13, version].includes(frozen?.version),
       'Unsupported journal version. Replay with the original coordinator or start a new review.');
     requireValue(stored.hash === hash(frozen), 'Changed snapshot');
     validateCases([frozen.item]);
@@ -92,7 +92,8 @@ export async function openSession(dir, input = undefined) {
   const fresh = input !== undefined;
   // Assignment order enters request IDs. Old journals must retain their
   // exact investigation groups, including work not yet reserved.
-  const state = await review({ ...frozen.item, settings: frozen.settings }, fresh, frozen.version >= 13);
+  const combineSource = frozen.version >= 14;
+  const state = await review({ ...frozen.item, settings: frozen.settings }, fresh, frozen.version >= 13, combineSource);
   const dependencies = dependencyIndex(() => fresh ? state.dependencies : readDependencies(dir, frozen.dependencyDigest));
   if (fresh) frozen.dependencyDigest = hash(state.dependencies);
   if (dir && input !== undefined) {
@@ -233,7 +234,7 @@ export async function openSession(dir, input = undefined) {
     return unselected(ranges(lines), units.length - lines.length, reply.facts);
   }
 
-  function accept(reply, dispatch, replay = false) {
+  function accept(reply, dispatch, replay = false, recordedBusy = []) {
     const slot = ready.get(reply?.requestId);
     requireValue(slot, 'Stale or unexpected requestId');
     const request = packet(slot);
@@ -260,8 +261,22 @@ export async function openSession(dir, input = undefined) {
       Number.isSafeInteger(r.start) && Number.isSafeInteger(r.end) &&
       r.start >= 1 && r.start <= r.end && r.end <= lengths.get(r.path)), 'Invalid lookup ranges');
     const apply = failed ? () => state.defer(slot.work) : prepare(slot, reply, extra, selected);
-    record({ reply, dispatch }, replay);
-    apply();
+    // Reservation files disappear as replies arrive. Replay must still know
+    // which source packets were already issued when these questions arose.
+    const candidates = new Set();
+    if (combineSource && assessing && reply.facts && !failed) {
+      for (const lead of [...slot.work.raised, ...reply.leads]) {
+        for (const path of lead.paths ?? []) candidates.add(path);
+      }
+    }
+    const relevant = id => {
+      const other = ready.get(id);
+      return other && other.phase !== 'assess' && candidates.has(other.work.focus);
+    };
+    const busy = replay || !candidates.size ? recordedBusy : [...reservations.keys()].filter(relevant).sort();
+    requireValue(Array.isArray(busy) && busy.every(relevant), 'Invalid concurrent review reservations');
+    record({ reply, dispatch, ...(busy.length ? { busy } : {}) }, replay);
+    apply(new Set(busy.map(id => ready.get(id).work)));
     refresh(slot);
     // Measure the wire cost of selection fields, never infer billed tokens.
     if (request.phase === 'assess' && reply.facts) {
@@ -309,7 +324,7 @@ export async function openSession(dir, input = undefined) {
       requireValue(digest === hash([chain, entry]), 'Changed journal entry ' + i);
       if (entry.action === 'retry') retry(true);
       else if (entry.action === 'answer') answer(entry.value, true);
-      else accept(entry.reply, entry.dispatch, true);
+      else accept(entry.reply, entry.dispatch, true, entry.busy);
     }
     // A crash between append and marker cleanup leaves a retired marker.
     // Only a still-live role can be uncertain or accept a recovered result.
@@ -442,6 +457,7 @@ export async function openSession(dir, input = undefined) {
     const wrapped = isEnvelope(value);
     const id = (wrapped ? value.reply : value)?.requestId;
     requireValue(ready.has(id), 'Stale or unexpected requestId');
+    if (combineSource && ready.get(id).phase === 'assess') assertCurrent();
     const pending = reservations.get(id);
     requireValue(pending || !reservations.size, 'Reply is not for a reserved requestId');
     const dispatch = pending ? { ...pending, reconciled: pending.channel !== 'manual' } : dispatchFor(next(id), 'manual');
@@ -500,6 +516,7 @@ export async function openSession(dir, input = undefined) {
       // immediately, without waiting for a batch or an unrelated slow file.
       const { slot, dispatch, result } = await Promise.race(running.values());
       running.delete(slot.requestId);
+      if (combineSource && slot.phase === 'assess') assertCurrent();
       if (!receive(slot.requestId, dispatch, result)) failed.add(slot.work);
     }
   }
