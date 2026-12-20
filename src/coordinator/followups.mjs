@@ -193,6 +193,12 @@ export function followups(queue, parked, revoke) {
     }
   }
 
+  function progress() {
+    let answered = 0;
+    for (const lead of leads) if (lead.answer) answered++;
+    return { answered, open: leads.length - answered };
+  }
+
   function report() {
     return leads.map(({ focus, question, paths, origins, initial, premises, children, answer, answerFact, impact, seed }) => ({
       focus, question, paths, origins, decision: initial, answer,
@@ -202,5 +208,5 @@ export function followups(queue, parked, revoke) {
     }));
   }
 
-  return { apply, report };
+  return { apply, progress, report };
 }

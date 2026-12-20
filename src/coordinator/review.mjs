@@ -29,7 +29,14 @@ export async function review(snapshot, collectDependencies = true) {
     units.push(unit);
     consumers.get(to).push([from, line]);
   }
-  for (const unit of units) grouped.get(unit.path).push(unit);
+  // Keep the small progress view independent of the full report's inventory walk.
+  const tally = {};
+  function register(unit) {
+    grouped.get(unit.path).push(unit);
+    const row = tally[unit.kind] ??= { required: 0, checked: 0 };
+    row.required++;
+  }
+  for (const unit of units) register(unit);
   const queue = selected.map(f => job(f.path, grouped.get(f.path)));
   const credited = new Map(), activeFindings = new Set();
   const decisions = [], parked = [], reopened = [];
@@ -47,6 +54,11 @@ export async function review(snapshot, collectDependencies = true) {
         if (credited.get(id) !== lead.initial) continue;
         revoked.add(id);
         credited.delete(id);
+      }
+    }
+    if (revoked.size) {
+      for (const unit of grouped.get(lead.focus)) {
+        if (revoked.has(unit.id)) tally[unit.kind].checked--;
       }
     }
     if (entries.length) {
@@ -194,14 +206,17 @@ export async function review(snapshot, collectDependencies = true) {
           const extra = additions(focus, Object.values(current.structures), all, units.length);
           for (const unit of extra) {
             units.push(unit);
-            all.push(unit);
+            register(unit);
             if (current.units !== all) current.units.push(unit);
           }
           // Newly discovered bodies can overturn an earlier manual inventory,
           // even when the new request concerns only the module.
           if (!structure && extra.length) {
             const manual = all.find(u => u.kind === 'structure');
-            if (manual && credited.delete(manual.id)) queue.push(job(focus, [manual], [focus], requestId));
+            if (manual && credited.delete(manual.id)) {
+              tally.structure.checked--;
+              queue.push(job(focus, [manual], [focus], requestId));
+            }
           }
         }
         current.raised.push(...proposed);
@@ -219,6 +234,9 @@ export async function review(snapshot, collectDependencies = true) {
     }
     return () => {
       queue.splice(queue.indexOf(current), 1);
+      for (const unit of current.units) {
+        if (result.credited.has(unit.id) && !credited.has(unit.id)) tally[unit.kind].checked++;
+      }
       for (const id of result.credited) credited.set(id, requestId);
       for (const entry of result.support) if (entry.finding) activeFindings.add(entry.finding);
       const decision = { requestId, focus, question: current.question, parent: current.parent,
@@ -258,6 +276,25 @@ export async function review(snapshot, collectDependencies = true) {
       }
     }
     destination.push(next);
+  }
+
+  function progress() {
+    const { answered, open } = leads.progress();
+    let retiredPending = 0;
+    for (const work of queue) if (retired.has(work.focus)) retiredPending++;
+    const inventoryComplete = credited.size === units.length && !limits.length;
+    const settled = !user.pending().length && !open;
+    const scopeComplete = inventoryComplete && settled && !queue.length;
+    const unresolved = work => work.raised.length || work.reconsider.length;
+    const interactions = tally.interaction;
+    return {
+      complete: scopeComplete && !plan.report.limited, scopeComplete, inventoryComplete,
+      dependenciesReconciled: settled && interactions?.checked === interactions?.required &&
+        !queue.some(unresolved) && !parked.some(unresolved),
+      pending: queue.length, parked: parked.length, findings: activeFindings.size, decisions: decisions.length,
+      coverage: structuredClone(tally),
+      progress: { activePending: queue.length - retiredPending, retiredPending, answered, open },
+    };
   }
 
   function report() {
@@ -309,5 +346,5 @@ export async function review(snapshot, collectDependencies = true) {
     queue.splice(queue.indexOf(work), 1);
     queue.push(work);
   }
-  return { ready, request, prepare, report, retry, defer, user, dependencies };
+  return { ready, request, prepare, progress, report, retry, defer, user, dependencies };
 }

@@ -44,12 +44,15 @@ reproducible experiments. The first command resolves the revision and freezes
 tracked text once. Inline input uses `files: [{path, text}]` in place of both
 `repository` and `ref`. The state directory contains source, prompts and
 review results. Keep it outside the target and private. Use one operator per
-directory and the same coordinator version for the run.
+directory and the same coordinator version for the run. For many assignments,
+use [persistent manual review](#persistent-manual-review). For separate
+one-shot commands, use the following sequence.
 
 ```sh
 node src/cli.mjs coordinate start input.json --state review-dir
 node src/cli.mjs coordinate submit reply.json --state review-dir
 node src/cli.mjs coordinate next --state review-dir
+node src/cli.mjs coordinate progress --state review-dir
 node src/cli.mjs coordinate status --state review-dir
 ```
 
@@ -57,8 +60,9 @@ Start prints the first request. Give just that request to a fresh reader.
 Submit their JSON response to obtain the next request. Repeat in separate
 contexts. The second reader does not see the first answer or the first
 reader's file requests. Only the assessor gets both accounts. Use `next` to
-recover the outstanding request and `status` to inspect progress without
-dispatching. Neither needs a live target checkout.
+recover the outstanding request, `progress` for counts and `status` for the
+full report. Neither progress command dispatches work. Separate commands
+reopen the frozen journal each time.
 
 For automatic operation, add `--worker /absolute/path/to/reviewer.mjs` to
 start, submit, answer, next or retry. This trusted Node entry runs once per request
@@ -67,6 +71,74 @@ It must read one JSON request on stdin and emit one JSON response on stdout.
 Honor the public settings, use a fresh context for each independent decision
 and preserve the original source and its coordinates. No provider or external
 service is selected automatically.
+
+## Persistent manual review
+
+Run one trusted host per journal. Keep its stdin and stdout private.
+For a host with two independent reviewer slots, start a new journal with
+
+```sh
+audit-tools coordinate serve input.json --state review-dir --jobs 2
+```
+
+The coordinator parses the snapshot once and keeps the review in memory.
+It sends one JSON line immediately. Send one JSON object per line on stdin
+and read one response per command in the same order. Close stdin to stop.
+The initial response and every refill include `requests` and `progress`.
+`requests` contains only newly reserved assignments. Capacity defaults to
+one and includes previously outstanding work.
+
+1. Give each fresh reviewer **one complete request in its first turn**.
+   Include the instructions and all evidence directly. Keep the host stream,
+   other packets, status, receipts and journal outside that context.
+2. Bind private tools to that request ID in the host. Batch related source
+   questions. Return only that reviewer's source or validation response.
+3. Submit the reply directly when ready. Dispatch new packets from that
+   same response. No separate lint, polling or next-assignment call is needed.
+   A reviewer may still ask for more evidence or leave unsupported work open.
+
+| Example command, one per line | Result |
+|---|---|
+| `{"op":"source","requestId":"ID","queries":[{"symbol":"total"},{"callers":"total"}]}` | Private `files` with [source matches](#private-source-lookup). A list of paths returns whole files. |
+| `{"op":"validate","value":{"requestId":"ID","text":"..."}}` | Optional draft check for the active manual reservation. Success returns only `ok` and `requestId`. |
+| `{"op":"submit","value":{"requestId":"ID","text":"..."}}` | Record a reply or [host envelope](#delivery-and-overhead). Return `submission` with the outcome, then refill. |
+| `{"op":"answer","value":{"requestId":"ID","answer":"..."}}` | Record operator clarification and refill. |
+| `{"op":"retry"}` | Reopen parked work once pending work is settled, then refill. |
+| `{"op":"claim"}` | Fill free slots only. |
+| `{"op":"next","requestId":"ID"}` | Recover one outstanding `request` by ID. |
+| `{"op":"progress"}` | Return `progress` without dispatch. |
+| `{"op":"report"}` | Return the complete `report` for a checkpoint or final review. |
+
+**Corrections and costs.** A rejected plain draft or manual edit returns
+`ok:false` with `error` and the request ID when known. Send only those
+diagnostics back to the same reviewer. Correct the indicated zero-based
+paragraphs, facts or leads and return the complete reply. Validation neither
+records a call nor grants credit. Include usage for all turns in the final
+attempt. Report actual failures and submit host receipts even if the attempt
+failed. A recorded attempt returns `ok:true` even when `submission.outcome`
+is `failed`. Its ID is retired. Any retry requires a fresh context.
+
+An empty `requests` array can mean the host is full, blocked or finished.
+Inspect `progress.outstanding`, `questionsForUser`, `parked` and `complete`.
+Progress includes coverage by kind, counts for calls, failures, decisions
+and findings, and the completion flags. Request the full report for evidence,
+missing units, usage and provisional decisions.
+
+**Recovery.** On interrupted output, a disk error or a competing writer,
+stop dispatching and reconcile reservations before retrying. Reopen with
+`audit-tools coordinate serve --state review-dir --jobs 2` using the same
+capacity or the current available pool. Omit the input file. Recovery replays
+the journal and preserves outstanding IDs. Match these to running work.
+Use `next` only to recover a lost packet. Never pay for a second copy of
+an outstanding assignment. An uncertain automatic dispatch blocks manual
+claims until reconciled. After submitting the last such result, use `claim`
+to switch to manual review.
+
+For an in-process host, reuse `openSession` and call `session.progress()` or
+`session.report()`. A callback can use `lookup.validate(reply)` during its
+own invocation. A Node worker can use `await validateReply(reply)` imported
+from the same module as `readSource`. Both return true or throw with the
+coordinator's diagnostics. The final submission repeats the checks.
 
 ## Parallel review and scope
 

@@ -46,6 +46,15 @@ node -e '
   const [input, result] = process.argv.slice(1).map(p => JSON.parse(require("node:fs").readFileSync(p, "utf8")))
   require("node:assert/strict").deepEqual(result, [{ ...input.files[0], start: 1, end: 2 }])
 ' "$dir/mixed.json" "$dir/body.json"
+printf '%s\n' '{"op":"progress"}' | "$bin/audit-tools" coordinate serve --state "$dir/mixed" > "$dir/host.jsonl"
+node -e '
+  const fs = require("node:fs")
+  const assert = require("node:assert/strict")
+  const [open, poll] = fs.readFileSync(process.argv[1], "utf8").trim().split("\n").map(line => JSON.parse(line))
+  assert.deepEqual(open.requests, [])
+  assert.equal(open.progress.outstanding[0].requestId, process.argv[2])
+  assert.deepEqual(poll, { ok: true, progress: open.progress })
+' "$dir/host.jsonl" "$request"
 "$bin/audit-tools" coordinate status --state "$dir/mixed" > "$dir/mixed-results.json"
 node -e '
   const { missing } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))

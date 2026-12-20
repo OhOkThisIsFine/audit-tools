@@ -80,6 +80,7 @@ export async function openSession(dir, input = undefined) {
     create(file('snapshot'), { frozen, hash: hash(frozen) });
   }
   const calls = [];
+  let failures = 0;
   const contexts = new Set();
   const responseBytes = { readers: 0, assessments: 0, selections: 0 };
   const byPath = new Map(frozen.item.files.map(f => [f.path, f]));
@@ -92,6 +93,7 @@ export async function openSession(dir, input = undefined) {
   // advance the journal while this particular packet is still outstanding.
   const roles = new WeakMap();
   const reservations = new Map();
+  const markers = new Map();
   const ready = new Map();
   let automatic = false;
   function refresh(completed = undefined) {
@@ -117,10 +119,11 @@ export async function openSession(dir, input = undefined) {
 
   // An assessor can expand the union supplied by the two readers. A reader
   // has an independent lookup over the frozen inventory, as before.
-  function lookupFor(request) {
-    const files = request.phase === 'assess'
-      ? request.files.map(f => byPath.get(f.path)) : frozen.item.files;
-    return createLookup(files, dir, request.requestId, dependencies);
+  function lookupFor(id, request = undefined) {
+    const files = ready.get(id).phase === 'assess'
+      ? (request ?? next(id)).files.map(f => byPath.get(f.path)) : frozen.item.files;
+    const lookup = createLookup(files, dir, id, dependencies);
+    return Object.assign(lookup, { validate: reply => validate(id, reply, lookup) });
   }
 
   // A lookup after next() binds that role to this manual handoff. Without a
@@ -130,7 +133,7 @@ export async function openSession(dir, input = undefined) {
     requireValue(ready.has(id) && !automatic && (!reservations.size || reservations.get(id)?.channel === 'manual'),
       'Expected a manual request');
     if (!reservations.has(id)) reserve(ready.get(id), 'manual');
-    if (!manualLookups.has(id)) manualLookups.set(id, lookupFor(next(id)));
+    if (!manualLookups.has(id)) manualLookups.set(id, lookupFor(id));
     return manualLookups.get(id)(paths);
   }
 
@@ -148,7 +151,7 @@ export async function openSession(dir, input = undefined) {
   }
 
   function retry(replay = false) {
-    requireValue(state.report().parked.length, 'No parked work to retry');
+    requireValue(state.progress().parked, 'No parked work to retry');
     requireValue(!ready.size, 'Resolve pending dispatches before retrying parked work');
     record({ action: 'retry' }, replay);
     state.retry();
@@ -161,6 +164,26 @@ export async function openSession(dir, input = undefined) {
     record({ action: 'answer', value }, replay);
     apply();
     refresh();
+  }
+
+  // Review prepares changes without applying them. A draft can exercise the
+  // exact same evidence checks while the original context is still alive.
+  function prepare(slot, reply, paths, ranges) {
+    return state.prepare(slot.work, slot.phase, reply, slot.phase === 'assess' ? [] : paths, ranges);
+  }
+
+  function manualEvidence(id) {
+    return dir && reservations.has(id) ? deliveries(dir, id) : manualLookups.get(id);
+  }
+
+  function validate(id, reply, lookup = undefined) {
+    const slot = ready.get(id);
+    requireValue(slot && reservations.has(id) && id === reply?.requestId &&
+      (lookup || reservations.get(id).channel === 'manual'), 'Expected a draft for this reservation');
+    const { paths = [], ranges = [] } = lookup ?? manualEvidence(id) ?? {};
+    validateUsage(reply.usage);
+    prepare(slot, structuredClone(reply), paths, ranges);
+    return true;
   }
 
   function accept(reply, dispatch, replay = false) {
@@ -189,8 +212,7 @@ export async function openSession(dir, input = undefined) {
     requireValue(Array.isArray(selected) && selected.every(r => allowed(r?.path) &&
       Number.isSafeInteger(r.start) && Number.isSafeInteger(r.end) &&
       r.start >= 1 && r.start <= r.end && r.end <= lengths.get(r.path)), 'Invalid lookup ranges');
-    const apply = failed ? () => state.defer(slot.work) : state.prepare(slot.work, slot.phase, reply,
-      assessing ? [] : extra, selected);
+    const apply = failed ? () => state.defer(slot.work) : prepare(slot, reply, extra, selected);
     record({ reply, dispatch }, replay);
     apply();
     refresh(slot);
@@ -223,7 +245,9 @@ export async function openSession(dir, input = undefined) {
         outcome: failed ? 'failed' : 'accepted' },
       ...(failed ? { error: String(reply.error) } : {}),
     });
+    if (failed) failures++;
     manualLookups.delete(request.requestId);
+    markers.delete(request.requestId);
     if (reservations.delete(request.requestId) && dir) {
       // The entry already retired this ID. Recovery ignores a leftover marker.
       try { unlinkSync(file('sent-' + request.requestId)); } catch { /* best effort */ }
@@ -256,6 +280,22 @@ export async function openSession(dir, input = undefined) {
         dispatch.receipt === null && dispatch.freshProcess === null && dispatch.reconciled === false,
         'Changed dispatch marker');
       reservations.set(id, dispatch);
+      markers.set(id, hash(sent));
+    }
+  }
+
+  // A persistent host is the sole writer. A second process can reserve a
+  // ready role without advancing the journal, so check both kinds of change.
+  function assertCurrent() {
+    if (!dir) return;
+    const changed = 'Journal or reservations changed. Reopen the session.';
+    requireValue(!existsSync(file(ordinal)), changed);
+    for (const name of readdirSync(dir)) {
+      const id = /^sent-([a-f0-9]{64})\.json$/.exec(name)?.[1];
+      if (ready.has(id)) requireValue(markers.has(id), changed);
+    }
+    for (const [id, digest] of markers) {
+      requireValue(hash(readReservation(file('sent-' + id))) === digest, changed);
     }
   }
 
@@ -266,6 +306,13 @@ export async function openSession(dir, input = undefined) {
       if (dispatch) rows.push({ requestId, phase, focus: work.focus, channel: dispatch.channel });
     }
     return rows;
+  }
+
+  function progress() {
+    return {
+      ...state.progress(), calls: calls.length, failed: failures, outstanding: outstanding(),
+      questionsForUser: structuredClone(state.user.pending()),
+    };
   }
 
   function report() {
@@ -295,7 +342,9 @@ export async function openSession(dir, input = undefined) {
       requireValue(!existsSync(file(ordinal)), 'Journal advanced. Reopen the session.');
       const paths = phase === 'assess' ? request.files.map(f => f.path) : undefined;
       const marker = { requestId, phase, snapshot, ordinal, dispatch, paths };
-      create(file('sent-' + requestId), { ...marker, digest: hash(marker) });
+      const digest = hash(marker);
+      create(file('sent-' + requestId), { ...marker, digest });
+      markers.set(requestId, digest);
     }
     reservations.set(requestId, dispatch);
     return request;
@@ -341,7 +390,7 @@ export async function openSession(dir, input = undefined) {
     }
   }
 
-  function submit(value) {
+  function submitResult(value) {
     requireValue(!automatic, 'Cannot submit while automatic review is running');
     const wrapped = isEnvelope(value);
     const id = (wrapped ? value.reply : value)?.requestId;
@@ -349,12 +398,17 @@ export async function openSession(dir, input = undefined) {
     const pending = reservations.get(id);
     requireValue(pending || !reservations.size, 'Reply is not for a reserved requestId');
     const dispatch = pending ? { ...pending, reconciled: pending.channel !== 'manual' } : dispatchFor(next(id), 'manual');
-    const lookup = dir && pending ? deliveries(dir, id) : manualLookups.get(id);
-    if (lookup?.paths.length) dispatch.consulted = lookup.paths;
-    if (lookup?.ranges.length) dispatch.selected = lookup.ranges;
+    const { paths, ranges } = manualEvidence(id) ?? {};
+    if (paths?.length) dispatch.consulted = paths;
+    if (ranges?.length) dispatch.selected = ranges;
     if (wrapped) receive(id, dispatch, value);
     else accept(structuredClone(value), dispatch);
-    return dispatch.reconciled;
+    const { requestId, error, dispatch: { outcome, reconciled } } = calls.at(-1);
+    return { requestId, outcome, reconciled, ...(error ? { error } : {}) };
+  }
+
+  function submit(value) {
+    return submitResult(value).reconciled;
   }
 
   async function run(worker, capacity = availableParallelism()) {
@@ -372,7 +426,7 @@ export async function openSession(dir, input = undefined) {
     async function invoke(slot, request) {
       const id = slot.requestId;
       const dispatch = { ...reservations.get(id) };
-      const lookup = lookupFor(request);
+      const lookup = lookupFor(id, request);
       let result;
       try {
         result = channel === 'node'
@@ -402,5 +456,9 @@ export async function openSession(dir, input = undefined) {
       if (!receive(slot.requestId, dispatch, result)) failed.add(slot.work);
     }
   }
-  return { next, source, submit, report, claim, outstanding, answer: value => answer(value), retry: () => retry(), run };
+  return {
+    next, source, submit, submitResult, progress, report, claim, outstanding, assertCurrent,
+    validate: reply => validate(reply?.requestId, reply),
+    answer: value => answer(value), retry: () => retry(), run,
+  };
 }

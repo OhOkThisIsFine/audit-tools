@@ -148,7 +148,7 @@ function disconnected() {
   for (const id of pending.keys()) receive({ id, error: 'Coordinator disconnected' });
 }
 
-export async function readSource(paths) {
+async function exchange(message) {
   requireValue(process.connected && process.send, 'Source lookup requires a coordinator reader');
   const id = randomUUID();
   return new Promise((resolve, reject) => {
@@ -158,6 +158,9 @@ export async function readSource(paths) {
     }
     pending.set(id, { resolve, reject });
     const failed = err => { if (err) receive({ id, error: err.message }); };
-    try { process.send({ id, paths }, failed); } catch (err) { failed(err); }
+    try { process.send({ id, ...message }, failed); } catch (err) { failed(err); }
   });
 }
+
+export const readSource = paths => exchange({ paths });
+export const validateReply = draft => exchange({ draft });

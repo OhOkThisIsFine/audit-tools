@@ -25,8 +25,10 @@ async function review(packet, lookup) {
     assert.equal(packet.available, undefined);
     assert.equal(packet.files.length, 1);
     let text = conclusion + ' [' + focus + ':1-' + lines + ']';
+    await assert.rejects(async () => lookup.validate({ requestId: 'another', text }), /reservation/);
     if (focus === 'a.js') {
       assert.deepEqual(packet.directories, [['lib/', ['b.js', 'c.js']]]);
+      await assert.rejects(async () => lookup.validate({ requestId, text: text + ' [lib/b.js:2]' }), /outside/);
       if (phase === 'read') {
         const path = 'lib/b.js';
         assert.deepEqual(await lookup([{ path, start: 2, end: 2 }]), [
@@ -35,7 +37,9 @@ async function review(packet, lookup) {
         text += ' [lib/b.js:2]';
       }
     }
-    return { requestId, text };
+    const draft = { requestId, text };
+    assert.equal(await lookup.validate(draft), true);
+    return draft;
   }
   if (focus === 'a.js') {
     assert.equal(packet.directories, undefined);
@@ -49,8 +53,10 @@ async function review(packet, lookup) {
     assert.deepEqual((await lookup([{ find: 'one' }])).map(row => row.path), [focus, path]);
     assert.deepEqual(await lookup([path]), [files[1]]);
   }
-  return { requestId, leads: [], facts: [{ read: 0, check: 0, conclusion, lines: packet.lines,
+  const draft = { requestId, leads: [], facts: [{ read: 0, check: 0, conclusion, lines: packet.lines,
     slots: [[0, packet.units.length - 1]] }] };
+  assert.equal(await lookup.validate(draft), true);
+  return draft;
 }
 
 function subprocess(root) {
@@ -59,11 +65,12 @@ function subprocess(root) {
   writeFileSync(path, `
     import assert from 'node:assert/strict';
     import { readFileSync } from 'node:fs';
-    import { readSource } from ${JSON.stringify(lookup.href)};
+    import { readSource, validateReply } from ${JSON.stringify(lookup.href)};
     const files = ${JSON.stringify(files)};
     ${review}
     const packet = JSON.parse(readFileSync(0, 'utf8'));
-    const result = await review(packet, readSource).catch(error => ({ error: error.message }));
+    const result = await review(packet, Object.assign(readSource, { validate: validateReply }))
+      .catch(error => ({ error: error.message }));
     console.log(JSON.stringify(result));
   `);
   return nodeWorker(path);

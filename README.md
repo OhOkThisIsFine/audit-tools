@@ -72,8 +72,10 @@ the private records.
 node src/cli.mjs coordinate start examples/coordinator.json --state .audit-tools-review --worker examples/coordinator-worker.mjs
 ```
 
-For in-session review, use `coordinate start input.json --state DIR --jobs N`
-with the host's reviewer capacity. Each request already contains the
+For in-session review, keep [one coordinator](docs/coordinator.md#persistent-manual-review)
+open with `coordinate serve input.json --state DIR --jobs N`. Set `N` to the
+host's reviewer capacity. The host receives new assignments and compact
+progress together. Each request already contains the
 [compact evidence view](docs/coordinator.md#compact-evidence-for-one-reviewer).
 Give each request to a fresh reviewer with private access to frozen source.
 Reviewers can [look up functions, call sites and lines together](docs/coordinator.md#private-source-lookup)

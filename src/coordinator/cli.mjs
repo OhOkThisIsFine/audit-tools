@@ -8,6 +8,7 @@ import { nodeWorker } from './worker.mjs';
 const usage = `Coordinate independent functional reviews of a frozen snapshot.
 
 audit-tools coordinate preview INPUT
+audit-tools coordinate serve [INPUT] --state DIR [--jobs N]
 audit-tools coordinate start INPUT --state DIR [--jobs N] [--worker SCRIPT]
 audit-tools coordinate next --state DIR [--jobs N] [--worker SCRIPT]
 audit-tools coordinate submit REPLY --state DIR [--jobs N] [--worker SCRIPT]
@@ -19,8 +20,14 @@ audit-tools coordinate source --state DIR --request ID PATH...
 audit-tools coordinate source --state DIR --request ID SELECTOR [--context N] [-- PATH...]
 audit-tools coordinate source --state DIR --request ID --query FILE
 audit-tools coordinate status --state DIR
+audit-tools coordinate progress --state DIR
 
 preview shows scope candidates for user confirmation without dispatching.
+serve keeps one manual coordinator open. Supply INPUT to start or omit to
+resume. It returns new requests and compact progress immediately. Send one
+JSON command per line on stdin with op claim, next, source, validate, submit,
+answer, retry, progress or report. Only the trusted host sees this stream.
+progress shows counts, pending questions and reservations without the ledger.
 start creates DIR. Keep it private. INPUT is JSON with task, optional settings
 and either files or repository and ref. Repository paths are relative to INPUT.
 next prints the current JSON request. submit accepts a JSON reply with its
@@ -114,7 +121,7 @@ export async function coordinateCLI(args) {
   const jobs = values.jobs === undefined ? undefined : Number(values.jobs);
   if (action === 'preview' ? Object.keys(values).length > 0 : !values.state?.trim()) throw new Error(usage);
   if ((jobs !== undefined && (!Number.isSafeInteger(jobs) || jobs < 1)) ||
-      (action === 'status' && jobs !== undefined) ||
+      (['status', 'progress'].includes(action) && jobs !== undefined) ||
       (values.request !== undefined && (!['source', 'next'].includes(action) || jobs !== undefined ||
         values.worker !== undefined || !values.request.trim()))) throw new Error(usage);
   const dir = values.state && resolve(values.state);
@@ -126,10 +133,11 @@ export async function coordinateCLI(args) {
     process.stdout.write(JSON.stringify(files) + '\n');
     return;
   }
-  const takesFile = ['preview', 'start', 'submit', 'answer'].includes(action);
-  if ((!takesFile && !['next', 'retry', 'status'].includes(action)) ||
+  const serving = action === 'serve';
+  const takesFile = ['preview', 'start', 'submit', 'answer'].includes(action) || (serving && path !== undefined);
+  if ((!takesFile && !['next', 'retry', 'status', 'progress', 'serve'].includes(action)) ||
       positionals.length !== (takesFile ? 2 : 1) ||
-      (values.worker !== undefined && (!values.worker.trim() || action === 'status'))) {
+      (values.worker !== undefined && (!values.worker.trim() || ['status', 'progress', 'serve'].includes(action)))) {
     throw new Error(usage);
   }
 
@@ -139,14 +147,20 @@ export async function coordinateCLI(args) {
   if (takesFile && (!data || typeof data !== 'object' || Array.isArray(data))) {
     throw new Error('Expected a JSON object in ' + path);
   }
-  if (['start', 'preview'].includes(action) && typeof data.repository === 'string' && data.repository.trim()) {
+  if (takesFile && ['start', 'preview', 'serve'].includes(action) &&
+      typeof data.repository === 'string' && data.repository.trim()) {
     data.repository = resolve(dirname(path), data.repository);
   }
   if (action === 'preview') {
     process.stdout.write(JSON.stringify(await preview(data), null, 2) + '\n');
     return;
   }
-  const session = await openSession(dir, action === 'start' ? data : undefined);
+  const session = await openSession(dir, action === 'start' || serving ? data : undefined);
+  if (serving) {
+    const { serve } = await import('./host.mjs');
+    return serve(session, jobs ?? 1);
+  }
+  if (action === 'progress') return console.log(JSON.stringify(session.progress()));
   const recovered = action === 'submit' && session.submit(data);
   if (action === 'answer') session.answer(data);
   if (action === 'retry') session.retry();
