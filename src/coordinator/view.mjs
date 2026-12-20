@@ -2,6 +2,25 @@ import { nonempty, requireValue } from './evidence.mjs';
 import { directories } from './paths.mjs';
 import { selectDelivered, sourceWindows } from './windows.mjs';
 
+export function reviewGuide(packet, rendered = false) {
+  const notes = [];
+  if (!rendered) {
+    notes.push('Spans [first,last,text] use original lines.');
+    if (packet.checklist || packet.remaining?.checklist) {
+      notes.push('Rows start with slot. For kind@line, columns are inclusive.');
+    }
+    if (packet.catalog) notes.push('Catalog [prefix,count]. Join grouped filenames to prefixes.');
+    if (packet.anchors) notes.push('Anchors [connection index,[[name,start,end],...]] suggest definitions.');
+    if (packet.pairs) notes.push('Pairs [read indexes,check indexes] share cited lines.');
+  }
+  if (rendered && packet.anchors) notes.push('Verify suggested definitions with private targets() or source lookup.');
+  if (packet.connections) notes.push('Organize by use line and target. Cite both in one paragraph. Verify aliases and other cases.');
+  if (packet.phase === 'assess') notes.push('Check unmatched evidence too. Expand missing context.');
+  notes.push('Private lookup [path] or [{paths:"term"},{find},{symbol},{callers},{path,start,end},{path,enclosing:line}]. Cite only inspected source.');
+  return notes.join(' ');
+}
+
+// The version 11 wording is part of the digest of every saved dispatch.
 function guide(packet, windows) {
   const { phase, catalog, remaining } = packet;
   const checklist = packet.checklist ?? remaining?.checklist;
@@ -73,10 +92,14 @@ export function reviewerView(packet, selections = []) {
 // Page the actual UTF-8 stream, including a single very long source line.
 // A host can join stdout verbatim. No page size is assumed for a new host.
 export function viewPage(view, bytes, offset = '0') {
+  return textPage(JSON.stringify(view) + '\n', bytes, offset);
+}
+
+export function textPage(text, bytes, offset = '0') {
   const size = Number(bytes), start = Number(offset);
   requireValue(/^[1-9]\d*$/.test(bytes) && Number.isSafeInteger(size) &&
     /^(0|[1-9]\d*)$/.test(offset) && Number.isSafeInteger(start), 'Invalid --bytes or --offset');
-  const data = Buffer.from(JSON.stringify(view) + '\n');
+  const data = Buffer.from(text);
   const continuation = i => (data[i] & 0xc0) === 0x80;
   requireValue(start < data.length && !continuation(start), 'Invalid UTF-8 byte offset');
   let end = Math.min(start + size, data.length);

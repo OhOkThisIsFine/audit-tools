@@ -112,28 +112,31 @@ test('serve resumes without redispatch, isolates lookups and accepts corrected r
   assert.deepEqual(valid, { ok: true, requestId });
   assert.deepEqual(unchanged, { ok: true, progress: start.progress });
 
-  const [again, accepted, recovered, denied, corrected, stale, last] = serve(slots, [
+  const [again, accepted, recovered, denied, corrected, stale, status, last] = serve(slots, [
     { op: 'submit', value: { requestId, text } },
     { op: 'next', requestId: left.requestId },
     { op: 'submit', value: { requestId: left.requestId, text } },
     { op: 'submit', value: { requestId: left.requestId, text: 'Reading `amount` => 5. [amount.js:1]' } },
-    query, { op: 'report' },
+    query, { op: 'progress' }, { op: 'report' },
   ]);
   assert.deepEqual(again, resume);
   assert.deepEqual(accepted.submission, { requestId, outcome: 'accepted', reconciled: false });
-  assert.equal(accepted.progress.calls, 1);
+  assert.deepEqual(accepted.progress, { calls: 1, active: 2, parked: 0, waiting: 0 });
   assert.equal(accepted.requests.length, 1);
   assert.deepEqual(recovered, { ok: true, request: left });
   rejected(denied, left.requestId);
   assert.match(denied.error, /outside delivered source/);
-  assert.equal(corrected.progress.calls, 2);
-  assert.equal(corrected.progress.failed, 0);
+  assert.deepEqual(corrected.progress, { calls: 2, active: 2, parked: 0, waiting: 0 });
   assert.equal(stale.ok, false);
   assert.deepEqual(last, { ok: true, report: JSON.parse(run(['status', ...state])) });
-  assert.deepEqual(JSON.parse(run(['progress', ...state])), corrected.progress);
+  assert.deepEqual(status, { ok: true, progress: JSON.parse(run(['progress', ...state])) });
+  assert.equal(status.progress.failed, 0);
+  assert.equal(status.progress.calls, corrected.progress.calls);
+  assert.deepEqual(status.progress.outstanding.map(r => r.requestId).sort(),
+    [...accepted.requests, ...corrected.requests].map(r => r.requestId).sort());
   assert.deepEqual(last.report.calls.map(c => c.requestId), [requestId, left.requestId]);
   assert.deepEqual(last.report.calls[0].dispatch.selected, query.queries);
-  assert.deepEqual(last.report.coverage, corrected.progress.coverage);
+  assert.deepEqual(last.report.coverage, status.progress.coverage);
 });
 
 test('serve keeps reading after bad lines and returns the answer only to the waiting reader', t => {

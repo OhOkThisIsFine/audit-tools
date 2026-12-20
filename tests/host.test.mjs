@@ -33,6 +33,69 @@ test('progress and private operations never need a full report or dispatch an un
   assert.equal(host({ op: 'submit', value: { requestId, text } }).requests[0].phase, 'check');
 });
 
+test('routine refills count active work even when no new assignment is ready', async t => {
+  const dir = workspace(t);
+  const session = await openSession(dir, input);
+  const host = command => exchange(session, 2, command);
+  const [left, right] = host(claim).requests;
+  const submit = ({ requestId }) => host({ op: 'submit', value: { requestId, text } });
+  const waiting = submit(right);
+  assert.deepEqual(waiting.requests, []);
+  assert.deepEqual(waiting.progress, { calls: 1, active: 1, parked: 0, waiting: 0 });
+  const comparing = submit(left);
+  assert.deepEqual(comparing.progress, { calls: 2, active: 1, parked: 0, waiting: 0 });
+  assert.equal(comparing.requests[0].phase, 'assess');
+  const progress = host({ op: 'progress' }).progress;
+  assert.deepEqual(host(claim), { ok: true, requests: [], progress });
+
+  // A lost refill can be reconstructed without dispatching the assessor twice.
+  const restarted = await openSession(dir);
+  const recovered = exchange(restarted, 2, claim);
+  assert.deepEqual(recovered, { ok: true, requests: [], progress });
+  const [{ requestId }] = recovered.progress.outstanding;
+  assert.deepEqual(exchange(restarted, 2, { op: 'next', requestId }).request, comparing.requests[0]);
+});
+
+test('new and merged owner questions surface in full, then count while unrelated work proceeds', async () => {
+  const other = { path: 'b.js', text: input.files[0].text };
+  const session = await openSession(null, { ...input, files: [...input.files, other] });
+  const host = command => exchange(session, 2, command);
+  const [left, right] = host(claim).requests;
+  const ask = 'Which unit is intended?';
+  const question = ({ requestId }) => host({ op: 'submit', value: { requestId, ask } });
+  const first = question(left);
+  assert.equal(first.progress.questionsForUser[0].question, ask);
+  const second = question(right);
+  assert.deepEqual(second.progress.questionsForUser[0].origins, [left.requestId, right.requestId]);
+  const { requestId } = first.requests[0];
+  const accepted = host({ op: 'submit', value: { requestId, text: text.replace('a.js', 'b.js') } });
+  assert.deepEqual(accepted.progress, { calls: 3, active: 1, parked: 0, waiting: 1 });
+  assert.deepEqual(host({ op: 'progress' }).progress.questionsForUser, second.progress.questionsForUser);
+  const answered = host({ op: 'answer', value: { requestId: left.requestId, answer: 'Miles' } });
+  assert.deepEqual(answered.progress.questionsForUser, []);
+  assert.equal(answered.requests[0].clarifications[0].answer, 'Miles');
+});
+
+test('a stalled pass surfaces parked work and retry returns a full handoff', async () => {
+  const session = await openSession(null, input);
+  const host = command => exchange(session, 2, command);
+  let reply = host(claim);
+  const fact = { read: 0, check: 0, conclusion: 'The constant => one.' };
+  for (let pass = 0; pass < 2; pass++) {
+    for (const { requestId } of reply.requests) reply = host({ op: 'submit', value: { requestId, text } });
+    const [{ requestId }] = reply.requests;
+    reply = host({ op: 'submit', value: { requestId, facts: [fact], leads: [] } });
+  }
+  assert.deepEqual(reply.requests, []);
+  assert.deepEqual(reply.progress, session.progress());
+  assert.equal(reply.progress.complete, false);
+  assert.equal(reply.progress.parked, 1);
+  const retry = host({ op: 'retry' });
+  assert.deepEqual(retry.progress, session.progress());
+  assert.equal(retry.progress.parked, 0);
+  assert.equal(retry.requests.length, 2);
+});
+
 test('a billed failure is recorded once and never returned for same-context correction', async t => {
   const dir = workspace(t);
   const session = await openSession(dir, input);

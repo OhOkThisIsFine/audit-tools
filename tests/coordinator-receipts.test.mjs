@@ -144,12 +144,12 @@ test('a fresh Node process is separate from host-reported model isolation', asyn
   assert.equal(retry.metering.usage.costUSD, 2);
 });
 
-test('older journals are rejected explicitly before replay', async t => {
+test('journals before version 11 are rejected explicitly before replay', async t => {
   const dir = workspace(t);
   await openSession(dir, input);
   const path = join(dir, 'snapshot.json');
   const { frozen } = JSON.parse(readFileSync(path, 'utf8'));
-  assert.equal(frozen.version, 11);
+  assert.equal(frozen.version, 12);
   for (const version of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
     frozen.version = version;
     writeFileSync(path, JSON.stringify({ frozen, hash: digest(frozen) }));
