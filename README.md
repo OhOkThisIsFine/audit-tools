@@ -7,7 +7,7 @@ findings without method labels and compare the results case by case.
 ## Try the offline comparison
 
 Use Node.js 22.14 or newer and Git. Run the demo without a checkout
-with `npx audit-tools@0.63.0 bench demo`. For a global install, run
+with `npx audit-tools@0.64.0 bench demo`. For a global install, run
 
 ```sh
 npm install --global audit-tools
@@ -73,8 +73,11 @@ node src/cli.mjs coordinate start examples/coordinator.json --state .audit-tools
 ```
 
 For in-session review, use `coordinate start input.json --state DIR --jobs N`
-with the host's reviewer capacity. Dispatch new packets independently and
-submit results as they finish. Readers can ask for frozen source in their
+with the host's reviewer capacity. Save each new request privately as
+`packet.json` in its own directory. Give each fresh reviewer the
+[compact evidence view](docs/coordinator.md#compact-evidence-for-one-reviewer)
+with `audit-tools coordinate view packet.json` and access to expand it.
+Submit results as they finish. Readers can ask for frozen source in their
 own context. The coordinator flags formatting errors before accepting a
 reading. Related cases can share an investigation. Each needs its own
 pair of calculations and decision. Automatic Node workers also run concurrently.
@@ -92,7 +95,7 @@ To check the shipped command inventory, run
 node src/cli.mjs . --entry examples/commands.ts --expect examples/expected.json --evidence
 ```
 
-Use `npx audit-tools@0.63.0 .` in a target checkout or
+Use `npx audit-tools@0.64.0 .` in a target checkout or
 `audit-tools /path/to/repo` after a global install. The `audit-code`
 command is an alias for `audit-tools`.
 

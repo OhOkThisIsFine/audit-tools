@@ -1,0 +1,57 @@
+import { nonempty, requireValue } from './evidence.mjs';
+import { sourceWindows } from './windows.mjs';
+
+// Group consecutive siblings without normalizing, sorting or changing names.
+// A prefix includes its final slash. An empty prefix denotes the root.
+function directories(paths) {
+  const groups = [];
+  for (const path of paths) {
+    const split = path.lastIndexOf('/') + 1;
+    const prefix = path.slice(0, split);
+    if (groups.at(-1)?.[0] !== prefix) groups.push([prefix, []]);
+    groups.at(-1)[1].push(path.slice(split));
+  }
+  return groups;
+}
+
+// Only the original, single-role packet is authoritative. The view never
+// consults a checkout or writes to the journal, including on expansion.
+export function reviewerView(packet, selections = []) {
+  const { requestId, phase, files, available, ...rest } = packet ?? {};
+  const assessing = phase === 'assess';
+  requireValue(nonempty(requestId) && nonempty(rest.focus) && nonempty(rest.instructions) &&
+    Array.isArray(files) && files.every(f => nonempty(f?.path) && typeof f.text === 'string') &&
+    Array.isArray(rest.excerpts) &&
+    (assessing
+      ? available === undefined && Array.isArray(rest.read) && Array.isArray(rest.check)
+      : ['read', 'check'].includes(phase) && Array.isArray(available) && available.every(nonempty) &&
+        rest.read === undefined && rest.check === undefined),
+  'Expected one original review packet');
+  const windows = sourceWindows(packet, selections);
+  if (selections.length) return { requestId, files: windows };
+  return {
+    requestId, phase, ...rest,
+    guide: 'File spans are [first line,last line,verbatim text]. lines counts all physical lines. ' +
+      (assessing
+        ? 'Supporting files may show only cited lines or none. Inspect surrounding logic and contrary evidence before judging. '
+        : 'Join each directory prefix to its names for private frozen lookup. ') +
+      'Request full files or ranges by index, e.g. 0 1:2-5. Cite original paths and lines.',
+    ...(assessing ? {} : { directories: directories(available) }),
+    files: windows,
+  };
+}
+
+// Page the actual UTF-8 stream, including a single very long source line.
+// A host can join stdout verbatim. No page size is assumed for a new host.
+export function viewPage(view, bytes, offset = '0') {
+  const size = Number(bytes), start = Number(offset);
+  requireValue(/^[1-9]\d*$/.test(bytes) && Number.isSafeInteger(size) &&
+    /^(0|[1-9]\d*)$/.test(offset) && Number.isSafeInteger(start), 'Invalid --bytes or --offset');
+  const data = Buffer.from(JSON.stringify(view) + '\n');
+  const continuation = i => (data[i] & 0xc0) === 0x80;
+  requireValue(start < data.length && !continuation(start), 'Invalid UTF-8 byte offset');
+  let end = Math.min(start + size, data.length);
+  while (end < data.length && continuation(end)) end--;
+  requireValue(end > start, 'Increase --bytes to fit the next UTF-8 character');
+  return { data: data.subarray(start, end), next: end < data.length ? end : null };
+}
