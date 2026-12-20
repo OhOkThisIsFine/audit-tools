@@ -42,20 +42,26 @@ export function ranges(numbers) {
   return result;
 }
 
+const citation = /\[((?:[^\[\]\r\n]|\[[^\[\]\r\n]*\])+):(\d+)(?:-(\d+))?\]/g;
+
+export function* citations(body) {
+  for (const [raw, path, first, last] of body.matchAll(citation)) {
+    yield { raw, path, start: Number(first), end: Number(last ?? first) };
+  }
+}
+
 export function paragraphs(text, delivered, counts, excerpts, sourceLines) {
   requireValue(nonempty(text), 'A reader must supply text');
   const problems = [];
   const parts = text.trim().split(/\r?\n[ \t]*\r?\n+/).map((body, index) => {
     const invalid = message => problems.push('Reader paragraph ' + index + ' — ' + message);
     const refs = [];
-    const citation = /\[((?:[^\[\]\r\n]|\[[^\[\]\r\n]*\])+):(\d+)(?:-(\d+))?\]/g;
-    for (const m of body.matchAll(citation)) {
-      const path = m[1], start = Number(m[2]), end = Number(m[3] ?? m[2]);
+    for (const { raw, path, start, end } of citations(body)) {
       const count = counts.get(path);
       const inExcerpt = excerpts.some(e => path === e.path && start >= e.start && end <= e.end);
       if ((delivered.has(path) || inExcerpt) && start >= (count ? 1 : 0) && start <= end && end <= count) {
         refs.push({ path, start, end });
-      } else invalid('Citation outside delivered source ' + m[0]);
+      } else invalid('Citation outside delivered source ' + raw);
     }
     const prose = body.replace(citation, '');
     const open = body.trimStart().startsWith('Open:');

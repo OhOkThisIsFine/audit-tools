@@ -7,8 +7,9 @@ import { nonempty, onlyFields, requireValue } from './evidence.mjs';
 import { physicalLines } from './inventory.mjs';
 import { review } from './review.mjs';
 import { isEnvelope, isNodeWorker, usageSummary, validateUsage } from './worker.mjs';
-import { createLookup, consulted, readFrozen } from './lookup.mjs';
+import { createLookup, consulted } from './lookup.mjs';
 import { previewScope } from './scope.mjs';
+export { sourceFor } from './lookup.mjs';
 
 const version = 5;
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
@@ -50,27 +51,6 @@ function hostReceipt(value) {
     typeof value.packetDigest === 'string' && /^[0-9a-f]{64}$/.test(value.packetDigest),
     'Invalid host delivery receipt');
   return structuredClone(value);
-}
-
-// Readers get a specific lookup capability, never other accounts or a live
-// checkout. A lookup does not need to reconstruct the entire review journal.
-export function sourceFor(dir, requestId, paths) {
-  requireValue(typeof requestId === 'string' && /^[a-f0-9]{64}$/.test(requestId), 'Invalid requestId');
-  const marker = join(dir, 'sent-' + requestId + '.json');
-  requireValue(existsSync(marker), 'No outstanding reservation for this requestId');
-  const sent = read(marker);
-  requireValue(sent.requestId === requestId && ['read', 'check'].includes(sent.phase) &&
-    sent.dispatch.channel === 'manual' && nonempty(sent.snapshot), 'Expected a reserved manual reader');
-  // An accepted reply retires the ID even if cleanup left the marker behind.
-  // Earlier version 4 markers lack an offset, so check from the first entry.
-  const { ordinal = 0 } = sent;
-  requireValue(Number.isSafeInteger(ordinal) && ordinal >= 0, 'Invalid reservation offset');
-  for (let i = ordinal; ; i++) {
-    const path = join(dir, i + '.json');
-    if (!existsSync(path)) break;
-    requireValue(read(path).reply?.requestId !== requestId, 'No outstanding reservation for this requestId');
-  }
-  return readFrozen(dir, requestId, paths, sent.snapshot);
 }
 
 // Omit dir for an ephemeral benchmark attempt. A durable run stores the

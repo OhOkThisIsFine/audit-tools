@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { openSession, preview, sourceFor } from './session.mjs';
+import { reviewerView, viewPage } from './view.mjs';
+import { sourceFor } from './lookup.mjs';
 import { nodeWorker } from './worker.mjs';
 
 const usage = `Coordinate independent functional reviews of a frozen snapshot.
@@ -13,6 +14,7 @@ audit-tools coordinate submit REPLY --state DIR [--jobs N] [--worker SCRIPT]
 audit-tools coordinate answer ANSWER --state DIR [--jobs N] [--worker SCRIPT]
 audit-tools coordinate retry --state DIR [--jobs N] [--worker SCRIPT]
 audit-tools coordinate next --state DIR --request ID
+audit-tools coordinate view PACKET [INDEX[:LINE[-END]] ...] [--bytes N [--offset N]]
 audit-tools coordinate source --state DIR --request ID PATH...
 audit-tools coordinate status --state DIR
 
@@ -23,6 +25,9 @@ next prints the current JSON request. submit accepts a JSON reply with its
 requestId and prints the next request or final report. Use separate readers.
 --jobs N fills available reviewer slots, counting requests already outstanding.
 Manual batches contain new requests and an outstanding list. Submit in any order.
+Save each request privately. Use view on one packet for compact evidence, then
+view with file indexes for full text or inclusive line ranges. --bytes limits
+stdout to a UTF-8 page and reports the next byte offset on stderr.
 Use next --request to recover one reservation. Use source for private frozen
 file lookup within the same reader invocation, without submitting a reply.
 answer records {requestId,answer} for an open question in questionsForUser.
@@ -38,11 +43,26 @@ export async function coordinateCLI(args) {
     options: {
       state: { type: 'string' }, worker: { type: 'string' },
       jobs: { type: 'string' }, request: { type: 'string' },
+      bytes: { type: 'string' }, offset: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help || !args.length) return console.log(usage);
   const [action, path] = positionals;
+  if (action === 'view') {
+    if (!path || Object.keys(values).some(key => !['bytes', 'offset'].includes(key)) ||
+        (values.offset !== undefined && values.bytes === undefined)) throw new Error(usage);
+    const packet = JSON.parse(await readFile(path, 'utf8'));
+    const view = reviewerView(packet, positionals.slice(2));
+    if (values.bytes === undefined) process.stdout.write(JSON.stringify(view) + '\n');
+    else {
+      const page = viewPage(view, values.bytes, values.offset);
+      process.stdout.write(page.data);
+      if (page.next !== null) process.stderr.write('Continue with --offset ' + page.next + '\n');
+    }
+    return;
+  }
+  if (values.bytes !== undefined || values.offset !== undefined) throw new Error(usage);
   const jobs = values.jobs === undefined ? undefined : Number(values.jobs);
   if (action === 'preview' ? Object.keys(values).length > 0 : !values.state?.trim()) throw new Error(usage);
   if ((jobs !== undefined && (!Number.isSafeInteger(jobs) || jobs < 1)) ||
@@ -63,6 +83,8 @@ export async function coordinateCLI(args) {
     throw new Error(usage);
   }
 
+  // Packet views and source lookups need neither parsers nor journal replay.
+  const { openSession, preview } = await import('./session.mjs');
   const data = takesFile ? JSON.parse(await readFile(path, 'utf8')) : undefined;
   if (takesFile && (!data || typeof data !== 'object' || Array.isArray(data))) {
     throw new Error('Expected a JSON object in ' + path);

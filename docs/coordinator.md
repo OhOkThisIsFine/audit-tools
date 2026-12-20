@@ -65,8 +65,8 @@ start, submit, answer, next or retry. This trusted Node entry runs once per requ
 in a fresh temporary directory with the operator's permissions and environment.
 It must read one JSON request on stdin and emit one JSON response on stdout.
 Honor the public settings, use a fresh context for each independent decision
-and pass through all source exactly. No provider or external service is
-selected automatically.
+and preserve the original source and its coordinates. No provider or external
+service is selected automatically.
 
 ## Parallel review and scope
 
@@ -111,6 +111,60 @@ When switching modes, finish all outstanding reservations first. If a
 switch, it returns status. Keep the recorded result and submit only the
 remaining replies. Once `outstanding` is empty, use `next --worker SCRIPT`
 or `next --jobs N` to continue in the new mode.
+
+### Compact evidence for one reviewer
+
+Keep one original request in a private file for each fresh reviewer. For a
+batch, save each member of `requests` separately. Keep the batch, journal,
+other packets and prior answers out of the reviewer's context. The trusted
+host can present the following view and expand it in the same context.
+
+```sh
+audit-tools coordinate view packet.json
+audit-tools coordinate view packet.json 0
+audit-tools coordinate view packet.json 1:12-24 1:38 2
+```
+
+The first command delivers the instructions, task, excerpts, questions,
+original slot numbers and all other review fields. Each reader receives
+every line of its supplied files. For private lookups, reconstruct each
+available path by joining a `directories` prefix and one of its names.
+Keep the slash in the prefix. An empty prefix names the root.
+
+Only the assessor sees both readings. Its view includes the full focus
+when supplied, all assigned and raised files in the packet, and the union
+of the supporting lines cited by **either** account. Overlapping and
+adjacent ranges appear once. Every supporting file remains indexed, even
+when neither reader cited it. Inspect the surrounding control flow, other
+callers and contrary evidence before judging. Expand any relevant files,
+including uncited ones. Use the full original request if expansion in the
+same context is unavailable.
+
+Each file has a zero-based `index`, original `path`, physical line count
+`lines` and `spans` of `[first, last, text]` with original line endings.
+An empty span list with positive `lines` means the source is available
+on demand. Index `0` alone returns that entire file. The last example
+requests lines 12 through 24 and line 38 of file 1 plus all of file 2.
+Use the actual indexes and one-based inclusive lines in your packet.
+Selections return just the request ID and selected files. They cannot
+access a path outside the packet. Use private source lookup below to
+follow a new dependency from a reader.
+
+There is no default output limit. If the transport imposes a byte limit,
+add `--bytes N` with the host's measured allowance. While more data remains,
+stderr gives `--offset N` for the next call. Repeat the same command with
+that offset and concatenate stdout bytes in order before parsing JSON.
+Pages end at UTF-8 character boundaries. Recover any clipped output before
+reviewing or recording delivery.
+
+Workers can import `reviewerView` from `audit-tools/src/coordinator/view.mjs`
+and call `reviewerView(request)` or `reviewerView(request, ['0', '1:12-24'])`
+locally. Keep the original packet throughout. The view never starts a
+session, modifies a reservation or grants coverage. Submit replies using
+the original request ID. A view alone cannot attest to full packet delivery.
+Use the original packet for digest verification and omit optional receipts
+unless the host can attest to the actual delivery. Count all expansion
+calls in usage.
 
 ### Private source lookup
 

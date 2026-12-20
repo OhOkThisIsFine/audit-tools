@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { requireValue } from './evidence.mjs';
+import { nonempty, requireValue } from './evidence.mjs';
+
+const read = path => JSON.parse(readFileSync(path, 'utf8'));
 
 // One lookup per reader. Source names are keys in the frozen inventory, never
 // filesystem arguments. Reject the entire request before recording any reads.
@@ -24,10 +26,31 @@ function directory(dir, requestId) {
   return join(dir, 'source-' + requestId);
 }
 
+// Readers get a specific lookup capability, never other accounts or a live
+// checkout. A lookup does not need to reconstruct the entire review journal.
+export function sourceFor(dir, requestId, paths) {
+  requireValue(typeof requestId === 'string' && /^[a-f0-9]{64}$/.test(requestId), 'Invalid requestId');
+  const marker = join(dir, 'sent-' + requestId + '.json');
+  requireValue(existsSync(marker), 'No outstanding reservation for this requestId');
+  const sent = read(marker);
+  requireValue(sent.requestId === requestId && ['read', 'check'].includes(sent.phase) &&
+    sent.dispatch.channel === 'manual' && nonempty(sent.snapshot), 'Expected a reserved manual reader');
+  // An accepted reply retires the ID even if cleanup left the marker behind.
+  // Earlier version 4 markers lack an offset, so check from the first entry.
+  const { ordinal = 0 } = sent;
+  requireValue(Number.isSafeInteger(ordinal) && ordinal >= 0, 'Invalid reservation offset');
+  for (let i = ordinal; ; i++) {
+    const path = join(dir, i + '.json');
+    if (!existsSync(path)) break;
+    requireValue(read(path).reply?.requestId !== requestId, 'No outstanding reservation for this requestId');
+  }
+  return readFrozen(dir, requestId, paths, sent.snapshot);
+}
+
 // The CLI checks the reservation before entering here. Lookups need only the
 // frozen inventory and its identity, not a replay of other reviewers' work.
 export function readFrozen(dir, requestId, paths, expectedHash = undefined) {
-  const { frozen, hash } = JSON.parse(readFileSync(join(dir, 'snapshot.json'), 'utf8'));
+  const { frozen, hash } = read(join(dir, 'snapshot.json'));
   requireValue(frozen && (expectedHash === undefined || expectedHash === hash) &&
     hash === createHash('sha256').update(JSON.stringify(frozen)).digest('hex'), 'Changed snapshot');
   return createLookup(frozen.item.files, dir, requestId)(paths);

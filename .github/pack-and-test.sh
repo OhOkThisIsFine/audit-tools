@@ -30,7 +30,14 @@ cat > "$dir/mixed.json" <<'JSON'
   {"path":"double.custom","text":"double n = n + n"}
 ]}
 JSON
-"$bin/audit-tools" coordinate start "$dir/mixed.json" --state "$dir/mixed" > /dev/null
+"$bin/audit-tools" coordinate start "$dir/mixed.json" --state "$dir/mixed" > "$dir/packet.json"
+"$bin/audit-tools" coordinate view "$dir/packet.json" > "$dir/view.json"
+node -e '
+  const fs = require("node:fs")
+  const [request, view] = process.argv.slice(1).map(p => JSON.parse(fs.readFileSync(p, "utf8")))
+  if (view.requestId !== request.requestId || view.files[0].spans[0][2] !== request.files[0].text)
+    throw Error("Packed view lost the frozen assignment")
+' "$dir/packet.json" "$dir/view.json"
 "$bin/audit-tools" coordinate status --state "$dir/mixed" > "$dir/mixed-results.json"
 node -e '
   const { missing } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
