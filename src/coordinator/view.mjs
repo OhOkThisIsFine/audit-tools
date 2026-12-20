@@ -100,6 +100,7 @@ export function textPage(text, bytes, offset = '0') {
   requireValue(/^[1-9]\d*$/.test(bytes) && Number.isSafeInteger(size) &&
     /^(0|[1-9]\d*)$/.test(offset) && Number.isSafeInteger(start), 'Invalid --bytes or --offset');
   const data = Buffer.from(text);
+  if (!data.length && start === 0) return { data, next: null };
   const continuation = i => (data[i] & 0xc0) === 0x80;
   requireValue(start < data.length && !continuation(start), 'Invalid UTF-8 byte offset');
   let end = Math.min(start + size, data.length);

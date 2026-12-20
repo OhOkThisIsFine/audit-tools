@@ -20,8 +20,11 @@ test('line queries preserve exact boundaries, add clamped context and coalesce a
     [{ path, start: 1, end: 7, text }]);
   assert.deepEqual(select({ path, start: 4, end: 4, context: Number.MAX_SAFE_INTEGER }),
     [{ path, start: 1, end: 7, text }]);
-  assert.throws(() => select({ path, start: 7, end: 8, context: 1 }), /outside/);
-  assert.throws(() => select({ path: 'empty', enclosing: 1 }), /outside/);
+  assert.throws(() => select({ path, start: 7, end: 8, context: 1 },
+    { path: 'Z', enclosing: 1 }, { path: 'empty', enclosing: 1 }), {
+    message: 'Line range outside frozen source "lib/[id].ts" (7 lines), requested 7-8\n' +
+      'Line range outside frozen source "empty" (0 lines), requested 1-1',
+  });
 });
 
 test('enclosing chooses innermost definitions including anonymous and tied spans, falling back to one line', () => {

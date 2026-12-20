@@ -18,7 +18,7 @@ audit-tools coordinate answer ANSWER --state DIR [--jobs N] [--worker SCRIPT]
 audit-tools coordinate retry --state DIR [--jobs N] [--worker SCRIPT]
 audit-tools coordinate next --state DIR --request ID
 audit-tools coordinate view PACKET [INDEX[:LINE[-END]] ...] [--bytes N [--offset N]]
-audit-tools coordinate read PACKET [--bytes N [--offset N]]
+audit-tools coordinate read PACKET [--section NAME] [--bytes N [--offset N]]
 audit-tools coordinate read PACKET --state DIR (--targets | --validate DRAFT | SELECTOR | PATH...)
 audit-tools coordinate source --state DIR --request ID PATH...
 audit-tools coordinate source --state DIR --request ID --paths [TEXT ...]
@@ -42,7 +42,8 @@ Manual batches contain new requests and an outstanding list. Submit in any order
 Each request already contains compact evidence. Use view on a saved packet
 to select delivered files or inclusive line ranges by index. --bytes limits
 stdout to a UTF-8 page and reports the next byte offset on stderr.
-read numbers source, expands slots and shows the private assignment.
+read shows the whole private assignment. Sections are brief, source,
+accounts and checklist. Use source:INDEX to revisit one file's delivered spans.
 With --state, use --targets for candidate definitions, the same selectors
 as source for more context or --validate to check a draft without submitting.
 Use next --request to recover one reservation. Use source for private frozen
@@ -114,14 +115,14 @@ async function readAssignment(values, positionals, tokens) {
       options.some(key => ['worker', 'jobs', 'request'].includes(key))) throw new Error(usage);
   const packet = JSON.parse(await readFile(path, 'utf8'));
   if (values.state === undefined) {
-    if (paths.length || options.some(key => !['bytes', 'offset'].includes(key)) ||
+    if (paths.length || options.some(key => !['bytes', 'offset', 'section'].includes(key)) ||
         (values.offset !== undefined && values.bytes === undefined)) throw new Error(usage);
-    const text = createReviewer(packet).read();
+    const text = createReviewer(packet).read(values.section);
     if (values.bytes === undefined) process.stdout.write(text);
     else writePage(textPage(text, values.bytes, values.offset));
     return;
   }
-  if (!values.state.trim() || values.bytes !== undefined || values.offset !== undefined ||
+  if (!values.state.trim() || values.section !== undefined || values.bytes !== undefined || values.offset !== undefined ||
       ((values.targets || values.validate !== undefined) && (paths.length || options.length !== 2))) {
     throw new Error(usage);
   }
@@ -131,8 +132,7 @@ async function readAssignment(values, positionals, tokens) {
     const { openSession } = await import('./session.mjs');
     const session = await openSession(dir);
     const draft = JSON.parse(await readFile(values.validate, 'utf8'));
-    await session.reviewer(packet.requestId).validate(draft);
-    return console.log(JSON.stringify({ ok: true, requestId: packet.requestId }));
+    return console.log(JSON.stringify(await session.reviewer(packet.requestId).inspect(draft)));
   }
   const reviewer = createReviewer(packet, queries => sourceFor(dir, packet.requestId, queries));
   process.stdout.write(values.targets ? await reviewer.targets() :
@@ -149,14 +149,14 @@ export async function coordinateCLI(args) {
       symbol: { type: 'string' }, callers: { type: 'string' }, find: { type: 'string' },
       lines: { type: 'string' }, enclosing: { type: 'string' }, context: { type: 'string' },
       query: { type: 'string' }, paths: { type: 'boolean' },
-      targets: { type: 'boolean' }, validate: { type: 'string' },
+      targets: { type: 'boolean' }, validate: { type: 'string' }, section: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help || !args.length) return console.log(usage);
   const [action, path] = positionals;
   if (action === 'read') return readAssignment(values, positionals, tokens);
-  if (values.targets || values.validate !== undefined) throw new Error(usage);
+  if (values.targets || values.validate !== undefined || values.section !== undefined) throw new Error(usage);
   if (action !== 'source' && (values.context !== undefined ||
       selectors.some(key => values[key] !== undefined))) throw new Error(usage);
   if (action === 'view') {

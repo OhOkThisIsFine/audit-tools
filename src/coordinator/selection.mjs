@@ -78,7 +78,7 @@ function enclosing(definitions, line) {
 // other files in the snapshot. Only materialize text after merging all hits.
 export function selectSource(index, dependencies, queries, full = undefined) {
   requireValue(Array.isArray(queries) && queries.length, 'Expected a nonempty array of source queries');
-  const cache = new Map(), hits = [];
+  const cache = new Map(), hits = [], errors = [];
   function lines(path) {
     if (!cache.has(path)) cache.set(path, physicalSource(index.get(path)));
     return cache.get(path);
@@ -89,7 +89,11 @@ export function selectSource(index, dependencies, queries, full = undefined) {
     const value = query[kind];
     function add(file, start, end) {
       const count = lines(file).length;
-      requireValue(start >= 1 && end >= start && end <= count, 'Line range outside frozen source');
+      if (!(start >= 1 && end >= start && end <= count)) {
+        errors.push('Line range outside frozen source ' + JSON.stringify(file) +
+          ' (' + count + ' lines), requested ' + start + '-' + end);
+        return;
+      }
       if (full?.has(file)) return;
       hits.push({ path: file, start: Math.max(1, start - context), end: Math.min(count, end + context) });
     }
@@ -110,6 +114,7 @@ export function selectSource(index, dependencies, queries, full = undefined) {
       }
     }
   }
+  requireValue(!errors.length, errors.join('\n'));
   return mergeRanges(hits).map(({ path, start, end }) => ({
     path, start, end, text: lines(path).slice(start - 1, end).join(''),
   }));

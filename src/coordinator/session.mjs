@@ -3,7 +3,7 @@ import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, unlinkSync,
 import { join } from 'node:path';
 import { availableParallelism } from 'node:os';
 import { freezeCases, validateCases } from '../corpus.mjs';
-import { nonempty, onlyFields, requireValue } from './evidence.mjs';
+import { nonempty, onlyFields, ranges, requireValue } from './evidence.mjs';
 import { physicalLines } from './inventory.mjs';
 import { review } from './review.mjs';
 import { isEnvelope, isNodeWorker, usageSummary, validateUsage } from './worker.mjs';
@@ -13,10 +13,10 @@ import { previewScope } from './scope.mjs';
 import { reviewGuide, reviewerView } from './view.mjs';
 import { connectionAnchors } from './anchors.mjs';
 import { citationPairs } from './pairing.mjs';
-import { createReviewer } from './reviewer.mjs';
+import { createReviewer, unselected } from './reviewer.mjs';
 export { sourceFor } from './lookup.mjs';
 
-const version = 12;
+const version = 13;
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -84,13 +84,15 @@ export async function openSession(dir, input = undefined) {
   } else {
     const stored = read(file('snapshot'));
     frozen = stored.frozen;
-    requireValue(frozen?.version === version || frozen?.version === 11,
+    requireValue([11, 12, version].includes(frozen?.version),
       'Unsupported journal version. Replay with the original coordinator or start a new review.');
     requireValue(stored.hash === hash(frozen), 'Changed snapshot');
     validateCases([frozen.item]);
   }
   const fresh = input !== undefined;
-  const state = await review({ ...frozen.item, settings: frozen.settings }, fresh);
+  // Assignment order enters request IDs. Old journals must retain their
+  // exact investigation groups, including work not yet reserved.
+  const state = await review({ ...frozen.item, settings: frozen.settings }, fresh, frozen.version >= 13);
   const dependencies = dependencyIndex(() => fresh ? state.dependencies : readDependencies(dir, frozen.dependencyDigest));
   if (fresh) frozen.dependencyDigest = hash(state.dependencies);
   if (dir && input !== undefined) {
@@ -219,6 +221,16 @@ export async function openSession(dir, input = undefined) {
     validateUsage(reply.usage);
     prepare(slot, structuredClone(reply), paths, ranges);
     return true;
+  }
+
+  // The manual host already owns the assignment. Avoid regenerating the
+  // source windows and citation index just to report the omitted selections.
+  function inspect(reply) {
+    validate(reply?.requestId, reply);
+    if (!reply.facts) return;
+    const { units } = ready.get(reply.requestId).work;
+    const lines = units.filter(u => u.kind === 'line').map(u => u.start);
+    return unselected(ranges(lines), units.length - lines.length, reply.facts);
   }
 
   function accept(reply, dispatch, replay = false) {
@@ -494,7 +506,7 @@ export async function openSession(dir, input = undefined) {
   return {
     journalVersion: frozen.version,
     next, source, reviewer, submit, submitResult, progress, report, claim, outstanding, assertCurrent,
-    validate: reply => validate(reply?.requestId, reply),
+    validate: reply => validate(reply?.requestId, reply), inspect,
     answer: value => answer(value), retry: () => retry(), run,
   };
 }

@@ -7,8 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { openSession } from '../src/coordinator/session.mjs';
-import { createReviewer, formatSource } from '../src/coordinator/reviewer.mjs';
-import { expandChecklist } from '../src/coordinator/checklist.mjs';
+import { createReviewer, formatSource, unselected } from '../src/coordinator/reviewer.mjs';
 import { deliveries } from '../src/coordinator/lookup.mjs';
 import { exchange } from '../src/coordinator/host.mjs';
 
@@ -72,9 +71,89 @@ test('the default map is neutral, candidate reads stay private and draft checkin
   assert.match(extra, /1 \/\/ header/);
   assert.match(extra, /5 \/\/ footer/);
   assert.doesNotMatch(extra, /3   return/);
-  for (const [slot, , label] of expandChecklist(p.checklist)) assert.ok(view.includes(slot + ' ' + label));
+  for (const [kind, items] of p.checklist.groups) assert.ok(view.includes([kind, ...items].join('\n')));
   assert.equal(session.report().coverage.line.checked, 0);
   assert.deepEqual((await openSession(dir)).next(p.requestId), p);
+});
+
+test('sections concatenate to the full assignment and record only the displayed spans', async () => {
+  const session = await openSession(null, input);
+  for (const p of session.claim(2).requests) {
+    assert.equal(session.reviewer(p.requestId).read('accounts'), '');
+    session.source(p.requestId, [{ path: 'math.ts', start: 3, end: 3 }]);
+    session.source(p.requestId, ['other.ts']);
+    session.submit({ requestId: p.requestId, text });
+  }
+  const [p] = session.claim(1).requests;
+  const assessor = session.reviewer(p.requestId);
+  const brief = assessor.read('brief'), accounts = assessor.read('accounts');
+  assert.ok(!brief.includes(text) && accounts.includes('check 0 ' + text));
+  assert.ok(!accounts.includes('return n * 2'));
+  const at = path => p.files.find(f => f.path === path).index;
+  assert.match(assessor.read('source:' + at('math.ts')), /3   return n \* 2/);
+  assert.match(assessor.read('source:' + at('other.ts')), /no lines delivered/);
+  for (const bad of ['constructor', 'source:-1', 'source:00', 'source:3', 'other']) {
+    assert.throws(() => assessor.read(bad), /Expected|outside/);
+  }
+  const expanded = await assessor.expand(['math.ts', 'app.ts', 'other.ts']);
+  assert.doesNotMatch(expanded, /3   return n/);
+  assert.match(expanded, /1 \/\/ header/);
+  assert.match(expanded, /2 export const result/);
+  assert.match(expanded, /1 export const unused/);
+  const source = assessor.read('source');
+  assert.ok(source.includes('#' + at('other.ts') + ' 1 "other.ts"'));
+  assert.doesNotMatch(source, /export const unused|header|footer/);
+  const checklist = assessor.read('checklist');
+  assert.match(checklist, /expression@1\n\d+ \w+ \d+-\d+/);
+  assert.equal(brief + source + accounts + checklist, assessor.read());
+  assert.equal(assessor.read(), createReviewer(p).read());
+});
+
+test('preview subtracts overlapping facts from disjoint residual lines and preserves empty inventories', () => {
+  const assigned = [[2, 5], [9, 10], [12, 15]];
+  const facts = [{ lines: [[4, 5], [13, 14]] }, { lines: [[3, 4], [12, 12]] }];
+  assert.deepEqual(unselected(assigned, 0, facts), { lines: [[2, 2], [9, 10], [15, 15]], slots: [] });
+  assert.equal(unselected([], 0, []), undefined);
+});
+
+test('a failed full read remembers no files until the cached source is returned', async () => {
+  const packet = { phase: 'assess', requestId: 'id', instructions: 'Compare', focus: 'app.ts',
+    files: input.files, assigned: ['math.ts'], excerpts: [], read: [], check: [], checklist: { count: 1, groups: [] } };
+  const reviewer = createReviewer(packet, paths => input.files.filter(f => paths.includes(f.path)));
+  assert.throws(() => reviewer.read(), /Incomplete checklist/);
+  assert.match(await reviewer.expand(['app.ts']), /2 export const result/);
+  assert.match(reviewer.read('source'), /3   return n/);
+  assert.match(await reviewer.expand(['math.ts']), /already returned/);
+});
+
+test('validation previews only omitted ranges, never grants credit or hides a partial assessment', async () => {
+  const session = await openSession(null, input);
+  for (const p of session.claim(2).requests) {
+    await session.reviewer(p.requestId).targets();
+    session.submit({ requestId: p.requestId, text });
+  }
+  const [p] = session.claim(1).requests;
+  const reviewer = session.reviewer(p.requestId);
+  const { requestId } = p;
+  const fact = { read: 0, check: 0, conclusion: 'Calling twice with 4 => output 8.' };
+  const draft = { requestId, leads: [], facts: [
+    { ...fact, lines: [[2, 2]], slots: [[2, 3]] }, { ...fact, slots: [[1, 2]] },
+  ] };
+  const expected = { ok: true, requestId, remaining: {
+    lines: [[1, 1]], slots: [[0, 0], [4, p.checklist.count - 1]],
+  } };
+  const before = session.report();
+  assert.deepEqual(await reviewer.inspect(draft), expected);
+  assert.deepEqual(exchange(session, 1, { op: 'validate', value: draft }), expected);
+  assert.equal(await reviewer.validate(draft), true);
+  await assert.rejects(reviewer.inspect({ ...draft, facts: [{ ...fact, lines: [[1, 3]] }] }), /outside/);
+  const full = { ...draft, facts: [{ ...fact, lines: p.lines, slots: [[0, p.checklist.count - 1]] }] };
+  assert.deepEqual(await reviewer.inspect(full), { ok: true, requestId });
+  assert.deepEqual(session.report(), before);
+  session.submit(draft);
+  const missing = session.report().missing.filter(u => u.path === p.focus);
+  assert.equal(missing.length, p.checklist.count - 3 + 1);
+  await assert.rejects(reviewer.inspect(draft), /reservation/);
 });
 
 test('private expansion fills gaps once and never suppresses an explicit full read', async t => {
@@ -168,6 +247,15 @@ test('coordinate read pages one saved request, looks up source and validates wit
     return r;
   }
   const view = run([]).stdout;
+  assert.equal(['brief', 'source', 'accounts', 'checklist'].map(name => run(['--section', name]).stdout).join(''), view);
+  assert.match(run(['--section', 'source:0']).stdout, /2 export const result/);
+  const empty = ['--section', 'accounts', '--bytes', '32'];
+  assert.equal(run(empty).stdout, '');
+  assert.equal(run([...empty, '--offset', '0']).stderr, '');
+  run([...empty, '--offset', '1'], 2);
+  run(['--section', 'accounts', '--bytes', '0'], 2);
+  run(['--section', 'source:1'], 2);
+  run(['--section', 'brief', '--state', 'state', '--targets'], 2);
   const first = run(['--bytes', '32']);
   assert.match(first.stderr, /--offset 32/);
   assert.equal(first.stdout + run(['--bytes', String(Buffer.byteLength(view)), '--offset', '32']).stdout, view);
