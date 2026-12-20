@@ -32,9 +32,11 @@ async function review(packet, lookup) {
       await assert.rejects(async () => lookup.validate({ requestId, text: text + ' [lib/b.js:2]' }), /outside/);
       if (phase === 'read') {
         const path = 'lib/b.js';
-        assert.deepEqual(await lookup([{ path, start: 2, end: 2 }]), [
-          { path, start: 2, end: 2, text: 'export const one = 1;\r\n' },
-        ]);
+        assert.deepEqual(await lookup([{ paths: 'lib/' }, { path, start: 2, end: 2 }]), {
+          paths: ['lib/b.js', 'lib/c.js'],
+          files: [{ path, start: 2, end: 2, text: 'export const one = 1;\r\n' }],
+        });
+        await assert.rejects(async () => lookup.validate({ requestId, text: text + ' [lib/c.js:1]' }), /outside/);
         text += ' [lib/b.js:2]';
       }
     }
@@ -52,6 +54,10 @@ async function review(packet, lookup) {
     const path = packet.files[1].path;
     await assert.rejects(async () => lookup([path, 'lib/c.js']));
     await assert.rejects(async () => lookup([{ find: 'one', path: 'lib/c.js' }]));
+    await assert.rejects(async () => lookup([{ paths: '' }, path, 'lib/c.js']));
+    assert.deepEqual(await lookup([{ find: 'one' }, { paths: 'lib/' }, path]), {
+      paths: [path], files: [files[1], { ...files[0], start: 1, end: 1 }],
+    });
     assert.deepEqual((await lookup([{ find: 'one' }])).map(row => row.path), [focus, path]);
     assert.deepEqual(await lookup([path]), [files[1]]);
   }

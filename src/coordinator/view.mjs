@@ -23,7 +23,8 @@ function guide(packet, windows) {
     notes.push('Join each directory prefix to its names for private frozen lookup.');
   }
   notes.push('Private lookups [{symbol},{callers},{find},{path,start,end},{path,enclosing:line}], ' +
-    'optional path and context. Verify candidates and aliases via literal find or full files [path].');
+    'optional path and context. Verify candidates and aliases via literal find or full files [path]. ' +
+    'Mix {paths:"term"} with selectors or filenames for {paths,files}.');
   return notes.join(' ');
 }
 

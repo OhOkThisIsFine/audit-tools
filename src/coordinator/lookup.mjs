@@ -5,6 +5,30 @@ import { nonempty, onlyFields, requireValue } from './evidence.mjs';
 import { dependencyIndex, mergeRanges, selectSource } from './selection.mjs';
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
+const pathQuery = q => Object.hasOwn(q ?? {}, 'paths');
+
+// A filename match never becomes a source request. Both parts use the
+// same reviewer-specific index and must succeed before a single receipt.
+function planLookup(index, queries) {
+  const terms = [], whole = [], selectors = [];
+  const exact = 'Request exact paths from the frozen snapshot';
+  requireValue(Array.isArray(queries) && queries.length, exact);
+  for (const q of queries) {
+    if (typeof q === 'string') {
+      requireValue(index.has(q), exact);
+      whole.push(q);
+    } else if (pathQuery(q)) {
+      onlyFields(q, ['paths']);
+      requireValue(typeof q.paths === 'string', 'Expected a literal path substring');
+      terms.push(q.paths);
+    } else {
+      requireValue(q && typeof q === 'object' && !Array.isArray(q), exact);
+      selectors.push(q);
+    }
+  }
+  requireValue(terms.length || !whole.length || !selectors.length, exact);
+  return { terms, whole, selectors };
+}
 
 // One lookup per reader. Source names are keys in the frozen inventory, never
 // filesystem arguments. Reject the entire request before recording any reads.
@@ -13,31 +37,23 @@ export function createLookup(files, dir = undefined, requestId = undefined,
   const index = new Map(files.map(({ path, text }) => [path, text]));
   const seen = new Set();
   const slices = [];
-  function lookup(paths) {
-    const names = Array.isArray(paths) ? [...paths] : [];
-    if (names.length && names.every(q => q && typeof q === 'object' && !Array.isArray(q))) {
-      if (names.some(q => Object.hasOwn(q, 'paths'))) {
-        const terms = names.map(q => {
-          onlyFields(q, ['paths']);
-          requireValue(typeof q.paths === 'string', 'Expected a literal path substring');
-          return q.paths;
-        });
-        // Match the frozen order even for assessors whose packet follows
-        // evidence order. Discovering names delivers no source lines.
-        return [...index.keys()].filter(path => terms.some(term => path.includes(term))).sort();
-      }
-      const rows = selectSource(index, dependencies, names);
-      if (rows.length) {
-        const ranges = rows.map(({ path, start, end }) => ({ path, start, end }));
-        if (dir) record(directory(dir, requestId), ranges);
-        for (const range of ranges) slices.push(range);
-      }
-      return rows;
-    }
-    requireValue(names.length && names.every(path => index.has(path)), 'Request exact paths from the frozen snapshot');
-    if (dir) record(directory(dir, requestId), names);
-    for (const path of names) seen.add(path);
-    return names.map(path => ({ path, text: index.get(path) }));
+  function lookup(queries) {
+    const { terms, whole, selectors } = planLookup(index, queries);
+    const paths = terms.length
+      ? [...index.keys()].filter(path => terms.some(term => path.includes(term))).sort()
+      : undefined;
+    if (!whole.length && !selectors.length) return paths;
+
+    // Even a selector covered by a whole file must pass range validation.
+    const full = new Set(whole);
+    const spans = selectors.length ? selectSource(index, dependencies, selectors, full) : [];
+    const ranges = spans.map(({ path, start, end }) => ({ path, start, end }));
+    const files = (paths ? [...full] : whole).map(path => ({ path, text: index.get(path) }));
+    const rows = [...files, ...spans];
+    if (dir && rows.length) record(directory(dir, requestId), [...full, ...ranges]);
+    for (const path of full) seen.add(path);
+    for (const range of ranges) slices.push(range);
+    return paths ? { paths, files: rows } : rows;
   }
   Object.defineProperty(lookup, 'paths', { get: () => [...seen] });
   Object.defineProperty(lookup, 'ranges', { get: () => mergeRanges(slices) });
@@ -95,6 +111,10 @@ export function readFrozen(dir, requestId, paths, expectedHash = undefined, allo
   // records to a journal that cannot replay them, even for literal searches.
   if (Array.isArray(paths) && paths.some(p => typeof p === 'object')) {
     requireValue(nonempty(frozen.dependencyDigest), 'Targeted lookup requires a new review journal');
+    // Older readers of source receipts expect homogeneous arrays.
+    if (paths.some(pathQuery) && paths.some(q => !pathQuery(q))) {
+      requireValue(frozen.version >= 11, 'Combined lookup requires a new review journal');
+    }
   }
   const files = allowed ? frozen.item.files.filter(f => allowed.has(f.path)) : frozen.item.files;
   const dependencies = dependencyIndex(() => readDependencies(dir, frozen.dependencyDigest));
@@ -121,15 +141,14 @@ export function deliveries(dir, requestId) {
     if (!name.endsWith('.json')) continue;
     const paths = JSON.parse(readFileSync(join(root, name), 'utf8'));
     requireValue(Array.isArray(paths) && paths.length, 'Invalid source lookup record');
-    if (typeof paths[0] === 'string') {
-      requireValue(paths.every(p => typeof p === 'string'), 'Invalid source lookup record');
-      for (const path of paths) seen.add(path);
-    } else {
-      for (const row of paths) {
-        requireValue(nonempty(row?.path) && Number.isSafeInteger(row.start) && row.start >= 1 &&
-          Number.isSafeInteger(row.end) && row.end >= row.start, 'Invalid source lookup record');
-        ranges.push(row);
+    for (const row of paths) {
+      if (typeof row === 'string') {
+        seen.add(row);
+        continue;
       }
+      requireValue(nonempty(row?.path) && Number.isSafeInteger(row.start) && row.start >= 1 &&
+        Number.isSafeInteger(row.end) && row.end >= row.start, 'Invalid source lookup record');
+      ranges.push(row);
     }
   }
   return { paths: [...seen].sort(), ranges: mergeRanges(ranges) };

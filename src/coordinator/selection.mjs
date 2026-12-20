@@ -76,7 +76,7 @@ function enclosing(definitions, line) {
 
 // The index is the current request's authority. Dependency rows may describe
 // other files in the snapshot. Only materialize text after merging all hits.
-export function selectSource(index, dependencies, queries) {
+export function selectSource(index, dependencies, queries, full = undefined) {
   requireValue(Array.isArray(queries) && queries.length, 'Expected a nonempty array of source queries');
   const cache = new Map(), hits = [];
   function lines(path) {
@@ -90,6 +90,7 @@ export function selectSource(index, dependencies, queries) {
     function add(file, start, end) {
       const count = lines(file).length;
       requireValue(start >= 1 && end >= start && end <= count, 'Line range outside frozen source');
+      if (full?.has(file)) return;
       hits.push({ path: file, start: Math.max(1, start - context), end: Math.min(count, end + context) });
     }
     if (kind === 'start') {
@@ -99,7 +100,7 @@ export function selectSource(index, dependencies, queries) {
       add(path, first, last);
     } else if (kind === 'find') {
       for (const file of path ? [path] : index.keys()) {
-        if (!index.get(file).includes(value)) continue;
+        if (full?.has(file) || !index.get(file).includes(value)) continue;
         lines(file).forEach((line, i) => { if (line.includes(value)) add(file, i + 1, i + 1); });
       }
     } else {

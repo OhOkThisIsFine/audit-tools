@@ -7,7 +7,7 @@ findings without method labels and compare the results case by case.
 ## Try the offline comparison
 
 Use Node.js 22.14 or newer and Git. Run the demo without a checkout
-with `npx audit-tools@0.64.0 bench demo`. For a global install, run
+with `npx audit-tools@0.65.0 bench demo`. For a global install, run
 
 ```sh
 npm install --global audit-tools
@@ -82,6 +82,8 @@ Reviewers can [look up functions, call sites and lines together](docs/coordinato
 and expand to full files whenever context matters. Search the frozen path
 catalog with `coordinate source --state DIR --request ID --paths TEXT`.
 In grouped results, prepend the directory prefix to each filename.
+Use `--query queries.json` to search filenames and retrieve known evidence
+in one request. Only delivered source can support citations.
 The checklist groups related labels and keeps every slot explicit. Assessors can expand
 any file indexed in their own packet. Submit results
 as they finish. The coordinator flags formatting errors before accepting a
@@ -102,7 +104,7 @@ To check the shipped command inventory, run
 node src/cli.mjs . --entry examples/commands.ts --expect examples/expected.json --evidence
 ```
 
-Use `npx audit-tools@0.64.0 .` in a target checkout or
+Use `npx audit-tools@0.65.0 .` in a target checkout or
 `audit-tools /path/to/repo` after a global install. The `audit-code`
 command is an alias for `audit-tools`.
 

@@ -100,6 +100,7 @@ one and includes previously outstanding work.
 | Example command, one per line | Result |
 |---|---|
 | `{"op":"source","requestId":"ID","queries":[{"paths":"orders"}]}` | Private `files` containing [matching paths and directory groups](#private-source-lookup). |
+| `{"op":"source","requestId":"ID","queries":[{"paths":"orders"},{"symbol":"total"}]}` | Private `paths` with matching names and `files` with the requested source. |
 | `{"op":"source","requestId":"ID","queries":[{"symbol":"total"},{"callers":"total"}]}` | Private `files` with [source matches](#private-source-lookup). A list of exact path strings returns whole files. |
 | `{"op":"validate","value":{"requestId":"ID","text":"..."}}` | Optional draft check for the active manual reservation. Success returns only `ok` and `requestId`. |
 | `{"op":"submit","value":{"requestId":"ID","text":"..."}}` | Record a reply or [host envelope](#delivery-and-overhead). Return `submission` with the outcome, then refill. |
@@ -275,8 +276,7 @@ audit-tools coordinate source --state review-dir --request ID -- path/to/file an
 Pass `--paths` alone to list every authorized path in frozen order. Add
 case-sensitive literal substrings to match any of them. Use `--` before
 terms starting with a hyphen. Only readers can search the whole snapshot.
-Assessors can search their indexed files. Keep name searches separate from
-source queries. Listing a name delivers no source, authorizes no citation
+Assessors can search their indexed files. Listing a name delivers no source, authorizes no citation
 and adds no file to the assessment.
 
 The CLI and the `files` field of a `serve` path response mix full strings
@@ -292,8 +292,25 @@ and `session.source` still receive exact path strings without duplicates.
 Adapters can convert either way with `compactPaths(paths)` and
 `expandPaths(rows)` from `audit-tools/src/coordinator/paths.mjs`.
 
-For `--query`, supply a JSON array of path searches or source queries like
-the following.
+For one round trip, mix name searches with source selectors or exact file
+strings in a single `--query` file, `serve` command or worker call.
+For example, to discover tests while reading a known entry point and
+looking up a function, save this array as `queries.json`.
+
+```json
+[{"paths":"tests/"},"lib/entry.ts",{"symbol":"total","path":"lib/orders.ts"}]
+```
+
+A mixed request returns `{paths,files}`, plus `ok:true` in `serve`.
+`paths` follows the same grouping rules as a name search on that channel.
+Name matches never select or restrict source. `files` contains the explicitly
+requested whole files in first-request order, then merged source ranges
+for other files. Either result can be empty. An invalid selector or
+unauthorized file rejects the entire call without recording any reads,
+even if another selector asked for that whole file.
+
+Standalone queries retain their array results. For a source-only query file,
+use selector objects such as the following.
 
 ```json
 [
@@ -329,6 +346,7 @@ same worker invocation.
 import { readSource } from 'audit-tools/src/coordinator/lookup.mjs';
 const hits = await readSource([{ symbol: 'total' }, { callers: 'total' }]);
 const files = await readSource(['path/to/file']);
+const combined = await readSource([{ paths: 'tests/' }, { symbol: 'total' }]);
 ```
 
 With a global install, import the helper by its installed file URL. In
@@ -425,8 +443,9 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-Use a new directory for this protocol (journal version 10). Follow-up
-grouping affects the dispatch order and request IDs. Packet hashes include
+Use a new directory for this protocol (journal version 11). Combined
+lookups can record whole files and ranges together. Follow-up grouping
+affects the dispatch order and request IDs. Packet hashes include
 the JSON key order. Replay older records with the original package,
 for example `npx audit-tools@0.63.0 coordinate status --state review-dir`.
 Replay preserves the original decisions. A previously accepted compound

@@ -52,6 +52,19 @@ test('source selectors find private definitions, calls and ranges in original co
   assert.deepEqual(lookup('--query', 'queries.json'), [{ path, start: 1, end: 4, text: '// start\r\n' + body }]);
 });
 
+test('one query file can discover paths and retrieve whole files and matching spans', t => {
+  const { run, save, source } = fixture(t);
+  const lookup = queries => {
+    save('queries.json', queries);
+    return run([...source, '--query', 'queries.json']);
+  };
+  assert.deepEqual(lookup([{ symbol: 'twice' }, 'entry.ts', { paths: 'lib/' }, { callers: 'twice' }, 'entry.ts']), {
+    paths: [path], files: [files[0], { path, start: 2, end: 4, text: body }],
+  });
+  assert.deepEqual(lookup([{ paths: 'absent' }, path]), { paths: [], files: [files[1]] });
+  assert.deepEqual(lookup([{ paths: 'lib/' }, { find: 'absent' }]), { paths: [path], files: [] });
+});
+
 test('only lines actually delivered by the CLI support a reader citation and survive replay', t => {
   const { run, save, source, state, left, right } = fixture(t);
   assert.deepEqual(run([...source, '--lines', '3', path]), [{ path, start: 3, end: 3, text: '  return n * 2;\r\n' }]);
@@ -78,7 +91,12 @@ test('invalid selectors fail without recording a lookup or starting a review', t
     ['--query', 'valid.json', path], ['--query', 'valid.json', '--context', '0'],
     ['--query', 'valid.json', '--lines', '1', path],
   ]) run([...source, ...options], 2);
-  for (const invalid of [[], [path], [null], { path }, [{ path, start: 1, end: 1 }, path]]) {
+  for (const invalid of [
+    [], [path], [null], { path }, [{ path, start: 1, end: 1 }, path],
+    [{ paths: 'lib/' }, path, { path, start: 6, end: 6 }],
+    [{ symbol: 'twice' }, { paths: '' }, 'unknown.ts'],
+    [path, { paths: null }],
+  ]) {
     save('invalid.json', invalid);
     run([...source, '--query', 'invalid.json'], 2);
   }

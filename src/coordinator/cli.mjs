@@ -48,7 +48,8 @@ Use --symbol NAME or --callers NAME for indexed functions and calls.
 --find TEXT searches literal text in all allowed files, even skipped paths.
 Use --lines START[-END] or --enclosing LINE with exact paths. Lines start
 at one. --context adds lines on each side. --query takes a JSON array of
-selectors. Verify which definition each candidate call reaches.
+selectors. Mix {paths:"term"} with selectors or exact filenames for
+{paths,files}. Verify which definition each candidate call reaches.
 answer records {requestId,answer} for an open question in questionsForUser.
 retry reopens parked questions and coverage gaps for fresh review.
 --worker runs a trusted Node script for each request and prints the report.
@@ -74,8 +75,7 @@ async function sourceQueries(values, paths) {
   if (key === 'query') {
     if (paths.length || values.context !== undefined) throw new Error(usage);
     const queries = JSON.parse(await readFile(value, 'utf8'));
-    if (!Array.isArray(queries) || !queries.length ||
-        queries.some(q => !q || typeof q !== 'object' || Array.isArray(q))) {
+    if (!Array.isArray(queries) || !queries.some(q => q && typeof q === 'object' && !Array.isArray(q))) {
       throw new Error('Expected a nonempty JSON array of source queries');
     }
     return queries;

@@ -19,8 +19,9 @@ export function exchange(session, jobs, command) {
       onlyFields(command, op === 'source' ? ['op', 'requestId', 'queries'] : ['op', 'requestId']);
       requestId = command.requestId;
       requireValue(session.outstanding().some(r => r.requestId === requestId), 'Unknown reservation');
-      return op === 'source' ? { ok: true, files: sourceView(session.source(requestId, command.queries)) }
-        : { ok: true, request: session.next(requestId) };
+      if (op === 'next') return { ok: true, request: session.next(requestId) };
+      const result = sourceView(session.source(requestId, command.queries));
+      return Array.isArray(result) ? { ok: true, files: result } : { ok: true, ...result };
     }
     if (op === 'validate' || op === 'submit') {
       onlyFields(command, ['op', 'value']);

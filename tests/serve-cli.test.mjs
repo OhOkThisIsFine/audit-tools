@@ -57,6 +57,33 @@ test('serve groups private path results without granting access to unseen lines'
   assert.deepEqual(accepted, { ok: true, requestId });
 });
 
+test('serve separates grouped names from delivered source in a single private response', t => {
+  const path = 'supporting/units.js';
+  const { serve } = fixture(t, [files[0], { path: 'supporting/a.js', text: '' }, { ...files[1], path }]);
+  const [start] = serve(['input.json', ...slots]);
+  const [left, right] = start.requests;
+  const lookup = queries => ({ op: 'source', requestId: left.requestId, queries });
+  const validate = ({ requestId }) => ({ op: 'validate', value: {
+    requestId, text: 'Reading `units` => miles. [' + path + ':2]',
+  } });
+  const names = { paths: 'supporting/' };
+  const line = { path, start: 2, end: 2 };
+  const [, invalid, empty, denied, combined, accepted, other] = serve(slots, [
+    lookup([names, path, { path, start: 3, end: 3 }]),
+    lookup([{ paths: 'absent' }, { find: 'absent' }]), validate(left),
+    lookup([line, names]), validate(left), validate(right),
+  ]);
+  rejected(invalid, left.requestId);
+  assert.deepEqual(empty, { ok: true, paths: [], files: [] });
+  rejected(denied, left.requestId);
+  assert.deepEqual(combined, {
+    ok: true, paths: [['supporting/', ['a.js', 'units.js']]],
+    files: [{ ...line, text: 'export const units = "miles";' }],
+  });
+  assert.deepEqual(accepted, { ok: true, requestId: left.requestId });
+  rejected(other, right.requestId);
+});
+
 test('serve resumes without redispatch, isolates lookups and accepts corrected replies out of order', t => {
   const { serve, run } = fixture(t);
   const [start] = serve(['input.json', ...slots]);

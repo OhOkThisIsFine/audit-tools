@@ -114,6 +114,13 @@ test('configuration, markup and styles keep their terms and report embedded scri
   assert.match(html.gaps[0], /embedded language/);
 });
 
+test('a recovered empty identifier preserves its inventory label and enclosing body', async () => {
+  const { functions, gaps, dependencies } = await scan('C.java', 'class C { void () {} }');
+  assert.match(gaps[0], /java missing identifier/);
+  assert.equal(functions[0].label, 'method_declaration  1:11-1:20');
+  assert.deepEqual(dependencies.definitions, [['', 'C.java', 1, 1]]);
+});
+
 test('recovered nodes keep diagnostics for both missing tokens and explicit errors', async () => {
   const missing = await scan('bad.py', 'def broken(:\n  return');
   assert.match(missing.gaps[0], /bad.py:1:12-1:12 python missing/);

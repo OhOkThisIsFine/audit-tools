@@ -51,5 +51,8 @@ export function expandPaths(rows) {
   return paths;
 }
 
-// Only path searches return strings. Full files and source spans pass through.
-export const sourceView = results => typeof results[0] === 'string' ? compactPaths(results) : results;
+// Compact only filename results. Full files and source spans pass through.
+export function sourceView(results) {
+  if (!Array.isArray(results)) return { paths: compactPaths(results.paths), files: results.files };
+  return typeof results[0] === 'string' ? compactPaths(results) : results;
+}

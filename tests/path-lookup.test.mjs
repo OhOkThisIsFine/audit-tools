@@ -52,17 +52,31 @@ test('decoding rejects malformed path rows', () => {
   ]) assert.throws(() => expandPaths([row]));
 });
 
-test('path search returns a literal union without source receipts and rejects mixed batches', () => {
+test('path search returns a literal union and rejects malformed batches without receipts', () => {
   const lookup = createLookup([...files].reverse());
   assert.deepEqual(lookup(all), catalog);
   assert.deepEqual(lookup([{ paths: 'alpha' }, { paths: 'lib/' }, { paths: 'alpha' }]), catalog.slice(1, 3));
   assert.deepEqual(lookup([{ paths: 'Lib' }, { paths: '.*' }, { paths: '*.js' }, { paths: 'amount' }]), []);
   for (const invalid of [
     [{ paths: null }], [{ paths: 5 }], [{ paths: ['a.js'] }], [{ paths: '', context: 1 }],
-    [{ paths: '', extra: true }], [{ find: 'amount' }, ...all], [...all, { symbol: 'amount' }], [...all, 'a.js'],
+    [{ paths: '', extra: true }], [{ paths: '', find: 'amount' }], ['a.js', { find: 'amount' }],
+    ['a.js', ...all, { path: 'a.js', start: 1, end: 2 }], [{ find: 'amount' }, ...all, 'unknown.js'],
+    ['a.js', { find: 'amount' }, { paths: 5 }],
   ]) assert.throws(() => lookup(invalid));
   assert.deepEqual(lookup.paths, []);
   assert.deepEqual(lookup.ranges, []);
+});
+
+test('a combined lookup separates name matches from evidence and suppresses covered spans', () => {
+  const lookup = createLookup([...files].reverse());
+  const span = { path: 'a.js', start: 1, end: 1 };
+  assert.deepEqual(lookup([{ paths: 'missing' }, 'other.js']), { paths: [], files: [files[3]] });
+  assert.deepEqual(lookup([
+    span, { paths: 'alpha' }, 'other.js', { find: 'amount', path: 'other.js' },
+    { paths: 'lib/' }, 'other.js', { find: 'amount', path: 'a.js' },
+  ]), { paths: catalog.slice(1, 3), files: [files[3], { ...files[0], ...span }] });
+  assert.deepEqual(lookup.paths, ['other.js']);
+  assert.deepEqual(lookup.ranges, [span]);
 });
 
 test('manual path discovery cannot authorize citations, expand assessor scope or change coverage', async t => {
@@ -73,6 +87,8 @@ test('manual path discovery cannot authorize citations, expand assessor scope or
   const journal = readdirSync(dir);
   assert.deepEqual(session.source(left.requestId, all), catalog);
   assert.deepEqual(sourceFor(dir, right.requestId, all), catalog);
+  assert.deepEqual(sourceFor(dir, left.requestId, [{ find: 'absent' }, ...all]), { paths: catalog, files: [] });
+  assert.throws(() => sourceFor(dir, left.requestId, ['other.js', ...all, { path: 'other.js', start: 2, end: 2 }]));
   assert.deepEqual(readdirSync(dir), journal);
   assert.deepEqual(session.report(), before);
   assert.throws(() => session.validate({
@@ -90,6 +106,35 @@ test('manual path discovery cannot authorize citations, expand assessor scope or
   assert.deepEqual(session.source(assessor.requestId, all), catalog.slice(0, 3));
   assert.deepEqual(sourceFor(dir, assessor.requestId, all), catalog.slice(0, 3));
   assert.deepEqual(session.source(assessor.requestId, [{ paths: 'other' }]), []);
+  assert.deepEqual(sourceFor(dir, assessor.requestId, [...all, 'lib/Z.js']), {
+    paths: catalog.slice(0, 3), files: [files[1]],
+  });
+  assert.throws(() => session.source(assessor.requestId, [...all, 'other.js']));
+  assert.throws(() => sourceFor(dir, assessor.requestId, [...all, { path: 'other.js', find: 'amount' }]));
+});
+
+test('a combined receipt survives restart without authorizing names, other lines or other reviewers', async t => {
+  const dir = join(temporary(t), 'state');
+  const part = { path: 'lib/alpha.js', start: 2, end: 2 };
+  const session = await openSession(dir, { task: 'Check totals.', files: files.map(file =>
+    file.path === part.path ? { ...file, text: '// private\r\n' + file.text } : file) });
+  const { requests: [left, right] } = session.claim(2);
+  const query = [...all, part, 'lib/Z.js'];
+  assert.deepEqual(sourceFor(dir, left.requestId, query), {
+    paths: catalog, files: [files[1], { ...files[2], ...part }],
+  });
+  const resumed = await openSession(dir);
+  const text = 'Reading `amount` => 5. [a.js:1] [lib/Z.js:1] [lib/alpha.js:2]';
+  for (const extra of ['[lib/alpha.js:1]', '[other.js:1]']) {
+    assert.throws(() => resumed.validate({ requestId: left.requestId, text: text + ' ' + extra }), /outside/);
+  }
+  assert.throws(() => resumed.validate({ requestId: right.requestId, text }), /outside/);
+  resumed.submit({ requestId: left.requestId, text });
+  const { dispatch } = resumed.report().calls[0];
+  assert.deepEqual(dispatch.consulted, ['lib/Z.js']);
+  assert.deepEqual(dispatch.selected, [part]);
+  assert.throws(() => sourceFor(dir, left.requestId, query), /outstanding reservation/);
+  assert.deepEqual((await openSession(dir)).report(), resumed.report());
 });
 
 test('source --paths supports literal terms and query files and refuses incompatible flags', async t => {
@@ -130,6 +175,18 @@ test('path search keeps the legacy journal refusal', t => {
   const hash = createHash('sha256').update(JSON.stringify(frozen)).digest('hex');
   writeFileSync(join(dir, 'snapshot.json'), JSON.stringify({ frozen, hash }));
   assert.throws(() => readFrozen(dir, 'a'.repeat(64), all, hash), /new review journal/);
+});
+
+test('version 10 still lists paths but refuses combined receipts before writing', t => {
+  const dir = temporary(t);
+  const frozen = { version: 10, dependencyDigest: '0'.repeat(64), item: { files } };
+  const hash = createHash('sha256').update(JSON.stringify(frozen)).digest('hex');
+  writeFileSync(join(dir, 'snapshot.json'), JSON.stringify({ frozen, hash }));
+  const id = 'a'.repeat(64);
+  assert.deepEqual(readFrozen(dir, id, all, hash), catalog);
+  const query = [...all, 'a.js', { path: 'other.js', start: 1, end: 1 }];
+  assert.throws(() => readFrozen(dir, id, query, hash), /new review journal/);
+  assert.deepEqual(readdirSync(dir), ['snapshot.json']);
 });
 
 test('catalog counts cover skipped paths and direct children while discovery delivers no skipped evidence', async () => {

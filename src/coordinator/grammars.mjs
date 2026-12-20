@@ -88,9 +88,9 @@ function functionName(node) {
       if (!nested) break;
       name = nested;
     }
-    if (name && !/identifier$/.test(name.type)) return '';
+    if (name && !/identifier$/.test(name.type)) return undefined;
   }
-  return name ? ' ' + name.text : '';
+  return name?.text;
 }
 
 const invocations = new Set([
@@ -150,8 +150,10 @@ function walk(tree, language, { path, text }, add, dependencies) {
           const node = cursor.currentNode;
           if (callable(language, node)) {
             const name = functionName(node);
-            add('function', first.line, last.line, type + name + ' ' + span);
-            dependencies?.definitions.push([name.slice(1).split('::').at(-1), path, first.line, last.line]);
+            // A recovered empty identifier still has a place in the inventory label.
+            const label = name === undefined ? type : type + ' ' + name;
+            add('function', first.line, last.line, label + ' ' + span);
+            dependencies?.definitions.push([name?.split('::').at(-1) ?? '', path, first.line, last.line]);
           } else if (!containers.has(type)) {
             add('expression', first.line, last.line, type + ' ' + span);
             if (dependencies && invocations.has(type)) {
