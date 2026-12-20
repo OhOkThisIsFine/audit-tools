@@ -96,7 +96,7 @@ test('callback attempts are distinct, preserve bills on failure, and never imply
   const session = await openSession(dir, input);
   const initial = session.next();
   await session.run(request => {
-    request.files[0].text = 'edited locally';
+    request.files[0].spans[0][2] = 'edited locally';
     throw Object.assign(new Error('provider failed'), { usage: { outputTokens: 11 } });
   }, 1);
   const report = await session.run(() => ({ usage: { inputTokens: -1 } }), 1);
@@ -149,8 +149,8 @@ test('older journals are rejected explicitly before replay', async t => {
   await openSession(dir, input);
   const path = join(dir, 'snapshot.json');
   const { frozen } = JSON.parse(readFileSync(path, 'utf8'));
-  assert.equal(frozen.version, 5);
-  for (const version of [1, 2, 3, 4]) {
+  assert.equal(frozen.version, 11);
+  for (const version of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
     frozen.version = version;
     writeFileSync(path, JSON.stringify({ frozen, hash: digest(frozen) }));
     await assert.rejects(openSession(dir), /Unsupported journal version/);

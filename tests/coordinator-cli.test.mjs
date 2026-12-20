@@ -28,6 +28,8 @@ test('manual review resumes the same request and keeps the independent check bli
   }));
   const first = coordinate(dir, ['start', 'input.json', ...state]);
   assert.equal(first.phase, 'read');
+  assert.deepEqual(first.catalog, { count: 1, directories: [['', 1]] });
+  assert.deepEqual(first.files[0].spans, [[1, 1, 'export function total(a, b) { return a + b; }']]);
   assert.ok(first.requestId);
   coordinate(dir, ['start', 'input.json', ...state], 2);
   assert.match(coordinate(dir, ['retry', ...state], 2), /No parked work/);
@@ -50,7 +52,7 @@ test('manual review resumes the same request and keeps the independent check bli
   assert.equal(assessment.phase, 'assess');
   writeFileSync(join(dir, 'reply.json'), JSON.stringify({
     requestId: assessment.requestId, leads: [],
-    facts: [{ read: 0, check: 0, lines: [[1, 1]], slots: [[0, assessment.units.length - 1]],
+    facts: [{ read: 0, check: 0, lines: [[1, 1]], slots: [[0, assessment.checklist.count - 1]],
       conclusion: 'Two integer arguments => their sum, 5 for 2 and 3.' }],
   }));
   const report = coordinate(dir, ['submit', 'reply.json', ...state]);
@@ -69,6 +71,10 @@ test('manual batches reserve once, accept out of order and allow private source 
   const batch = coordinate(dir, ['start', 'input.json', ...slots]);
   const [left, right] = batch.requests;
   assert.equal(right.focus, files[0].path);
+  assert.deepEqual(left.catalog, { count: 2, directories: [['', 2]] });
+  assert.deepEqual(coordinate(dir, ['source', ...state, '--request', left.requestId, '--paths', 'other']),
+    ['other.rule']);
+  assert.deepEqual(right.files[0].spans, [[1, 1, files[0].text]]);
   assert.deepEqual(batch.outstanding.map(p => p.phase), ['read', 'check']);
   assert.deepEqual(coordinate(dir, ['next', ...slots]).requests, []);
   assert.deepEqual(coordinate(dir, ['source', ...state, '--request', right.requestId, 'other.rule']), [files[1]]);
@@ -77,6 +83,7 @@ test('manual batches reserve once, accept out of order and allow private source 
   const refill = coordinate(dir, ['submit', 'result.json', ...slots]);
   assert.equal(refill.requests.length, 1);
   assert.equal(refill.requests[0].focus, 'other.rule');
+  assert.deepEqual(refill.requests[0].files[0].spans, [[1, 1, files[1].text]]);
   assert.deepEqual(coordinate(dir, ['next', ...state, '--request', left.requestId]), left);
   coordinate(dir, ['source', ...state, '--request', right.requestId, 'amount.py'], 2);
   const status = coordinate(dir, ['status', ...state]);

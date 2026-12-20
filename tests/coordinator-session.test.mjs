@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { openSession } from '../src/coordinator/session.mjs';
+import { exchange } from '../src/coordinator/host.mjs';
 
 const task = 'Check the constant.';
 const source = { path: 'a.js', text: 'export const one = 1;' };
@@ -21,8 +22,8 @@ function respond(request) {
   const usage = { inputTokens: 1 };
   const conclusion = 'The binding `one = 1` => callers receive the number 1.';
   if (phase !== 'assess') return { requestId, usage, text: conclusion + ' [' + focus + ':1]' };
-  const { lines, units } = request;
-  const fact = { read: 0, check: 0, conclusion, lines, slots: units.length ? [[0, units.length - 1]] : [] };
+  const { lines, checklist } = request;
+  const fact = { read: 0, check: 0, conclusion, lines, slots: checklist.count ? [[0, checklist.count - 1]] : [] };
   return { requestId, usage, facts: [fact], leads: [] };
 }
 
@@ -104,7 +105,12 @@ test('interrupted dispatch requires reconciliation before automatic processing c
   assert.deepEqual(resumed.next(), original.next());
   const pending = resumed.report().delivery.pending;
   assert.ok(pending.invocationId);
-  resumed.submit(respond(original.next()));
+  assert.deepEqual(exchange(resumed, 2, { op: 'claim' }).requests, []);
+  const reply = respond(original.next());
+  assert.equal(exchange(resumed, 2, { op: 'validate', value: reply }).ok, false);
+  const recorded = exchange(resumed, 2, { op: 'submit', value: reply });
+  assert.equal(recorded.submission.reconciled, true);
+  assert.deepEqual(recorded.requests, []);
   const { dispatch } = resumed.report().calls[0];
   assert.equal(dispatch.invocationId, pending.invocationId);
   assert.equal(dispatch.reconciled, true);

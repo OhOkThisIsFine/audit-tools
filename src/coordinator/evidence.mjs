@@ -175,6 +175,20 @@ export function validateCaseParagraphs(indexes, job, parts, sourceLines) {
   }
 }
 
+// Return the first actionable error for every independent item in one
+// correction. Later stages depend on these items and run only on success.
+function checkItems(label, items, inspect) {
+  const problems = [];
+  for (const [index, item] of items.entries()) {
+    try { inspect(item); }
+    catch (error) {
+      if (error.constructor !== Error) throw error;
+      problems.push(label + ' ' + index + ' — ' + error.message);
+    }
+  }
+  requireValue(!problems.length, problems.join('\n'));
+}
+
 export function links(reply, job, sourceLines) {
   const readings = job.readings;
   requireValue(Array.isArray(reply.facts) && Array.isArray(reply.leads), 'Expected facts and leads');
@@ -204,7 +218,7 @@ export function links(reply, job, sourceLines) {
   const credited = new Set();
   const support = [];
   const answers = new Map(), resolutions = new Map();
-  for (const fact of reply.facts) {
+  checkItems('Fact', reply.facts, fact => {
     onlyFields(fact, ['read', 'check', 'lines', 'slots', 'conclusion', 'answers', 'impact', 'finding', 'resolves']);
     const { lines = [], slots = [], conclusion, answers: target, finding, impact, resolves = [] } = fact;
     const selection = new Set();
@@ -217,8 +231,9 @@ export function links(reply, job, sourceLines) {
     const source = common.get(job.focus);
     requireValue(common.size, 'No common cited evidence');
     requireValue(Array.isArray(resolves), 'Expected indexes of raised questions');
+    const resolving = new Set();
     for (const i of resolves) {
-      requireValue(Number.isSafeInteger(i) && job.raised[i] && !resolutions.has(i),
+      requireValue(Number.isSafeInteger(i) && job.raised[i] && !resolutions.has(i) && !resolving.has(i),
         'Unknown or repeated raised question');
       requireValue(job.raised[i].key === job.raised[resolves[0]].key,
         'Resolve distinct cases in separate facts');
@@ -226,12 +241,10 @@ export function links(reply, job, sourceLines) {
         requireValue(common.has(path), 'Resolution needs shared citations for every raised path');
         required.add(path);
       }
-      resolutions.set(i, support.length);
+      resolving.add(i);
     }
     if (resolves.length) {
       requireValue(!assigned.has(left) && !assigned.has(right), 'Distinct cases need separate evidence paragraphs');
-      assigned.add(left);
-      assigned.add(right);
     }
     for (const pair of lines) {
       requireValue(Array.isArray(pair) && pair.length === 2 && pair.every(Number.isSafeInteger) &&
@@ -260,8 +273,8 @@ export function links(reply, job, sourceLines) {
       selection.add(id);
     }
     if (selection.size || target !== undefined || finding !== undefined || resolves.length) {
-      grounded(left, common, sourceLines, required);
-      grounded(right, common, sourceLines, required);
+      grounded(left, common, sourceLines, required, 'Read paragraph ' + fact.read + ' — ');
+      grounded(right, common, sourceLines, required, 'Check paragraph ' + fact.check + ' — ');
       requireValue(calculation(conclusion), 'Conclusion needs a case => effect');
       const results = new Map();
       for (const text of [left.prose, right.prose, conclusion]) {
@@ -271,6 +284,19 @@ export function links(reply, job, sourceLines) {
           'Conflicting observed results. Open a deciding question.');
         results.set(outcome.input, outcome.value);
       }
+    }
+    const entry = { ids: [...selection], fact, index: support.length, finding: undefined };
+    if (finding !== undefined) {
+      const evidence = [];
+      for (const [path, covered] of common) {
+        // The benchmark consumes individual lines. A range's first line
+        // alone could name the signature while omitting the calculation.
+        for (const line of [...covered].sort((a, b) => a - b)) {
+          if (line) evidence.push({ path, line });
+        }
+      }
+      requireValue(nonempty(finding) && evidence.length, 'A finding needs a claim and cited lines');
+      entry.finding = { claim: finding, evidence };
     }
     if (target !== undefined) {
       const lead = job.lead?.batch
@@ -292,23 +318,16 @@ export function links(reply, job, sourceLines) {
       }
       answers.set(lead, { conclusion, impact, answerFact: support.length });
     } else requireValue(impact === undefined, 'Only an answer can reconcile premises');
-    for (const id of selection) credited.add(id);
-    const entry = { ids: [...selection], fact, index: support.length, finding: undefined };
-    support.push(entry);
-    if (finding !== undefined) {
-      const evidence = [];
-      for (const [path, covered] of common) {
-        // The benchmark consumes individual lines. A range's first line
-        // alone could name the signature while omitting the calculation.
-        for (const line of [...covered].sort((a, b) => a - b)) {
-          if (line) evidence.push({ path, line });
-        }
-      }
-      requireValue(nonempty(finding) && evidence.length, 'A finding needs a claim and cited lines');
-      entry.finding = { claim: finding, evidence };
+    // Do not let a rejected fact reserve evidence needed by another fact.
+    if (resolving.size) {
+      for (const i of resolving) resolutions.set(i, support.length);
+      assigned.add(left);
+      assigned.add(right);
     }
-  }
-  for (const lead of reply.leads) {
+    for (const id of selection) credited.add(id);
+    support.push(entry);
+  });
+  checkItems('Lead', reply.leads, lead => {
     const roles = ['read', 'check'].filter(role => lead[role] !== undefined);
     for (const role of roles) passage(lead, role);
     if (lead.reuse !== undefined) {
@@ -318,16 +337,20 @@ export function links(reply, job, sourceLines) {
       const paragraph = readings[role][lead[role]];
       requireValue(lead.cases.length === 1 && !assigned.has(paragraph),
         'Reuse a paragraph for only one independently established case');
-      assigned.add(paragraph);
       const cited = intersection(paragraph, paragraph);
       const paths = lead.paths ?? [job.focus];
       requireValue(paths.every(path => cited.has(path)), 'Reused evidence must cite every assigned path');
       grounded(paragraph, cited, sourceLines, new Set(paths));
+      assigned.add(paragraph);
+    }
+  });
+  const missing = [];
+  for (const role of ['read', 'check']) {
+    for (const i of readings[role].keys()) {
+      if (!used[role].has(i)) missing.push('Unaccounted ' + role + ' paragraph ' + i);
     }
   }
-  for (const role of ['read', 'check']) {
-    requireValue(used[role].size === readings[role].length, 'Unaccounted ' + role + ' paragraph');
-  }
+  requireValue(!missing.length, missing.join('\n'));
   return { credited, support, answers, resolutions };
 }
 

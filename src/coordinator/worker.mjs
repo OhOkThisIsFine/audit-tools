@@ -71,7 +71,10 @@ function invoke(script, cwd, request, onSpawn, lookup) {
     function respond(message) {
       const { id, paths } = message ?? {};
       let response;
-      try { response = { id, files: lookup(paths) }; }
+      try {
+        const files = Object.hasOwn(message ?? {}, 'draft') ? lookup.validate(message.draft) : lookup(paths);
+        response = { id, files };
+      }
       catch (err) { response = { id, error: err.message }; }
       child.send(response, err => { if (err) failed(err); });
     }

@@ -118,6 +118,16 @@ export function comparison(lead) {
   return history(lead);
 }
 
+// Keys live for one decision, before any work can be reserved. Existing
+// groups start with a path array. A conflict (null) or a seed inside a
+// suggested group keeps that case separate from the rest of the group.
+function investigationKey(lead, parents) {
+  if (lead.together === null) return lead;
+  if (lead.together !== undefined) return lead.seed ? lead : lead.together;
+  const waiting = lead.parents.map(parent => parents.indexOf(parent)).sort((a, b) => a - b);
+  return JSON.stringify([lead.seed?.role ?? 'fresh', lead.paths, waiting, lead.premises.map(p => p.index)]);
+}
+
 export function followups(queue, parked, revoke) {
   const leads = [];
 
@@ -137,18 +147,22 @@ export function followups(queue, parked, revoke) {
     // Only the first attempt can reuse a calculation. A retry or new
     // prerequisite calls for fresh work. Keep seeded evidence private.
     if (original && lead.seed) {
-      const { role, index } = lead.seed;
-      const paragraph = original.readings[role][index];
-      next.readings[role] = [paragraph];
-      next.caseParagraphs[role] = [0];
+      const { role } = lead.seed;
+      // Each seed was validated as a distinct, unpaired paragraph. Preserve
+      // its original index on the case and map the assessment in case order.
+      next.readings[role] = items.map(item => original.readings[role][item.seed.index]);
+      next.caseParagraphs[role] = items.map((_, i) => i);
       next.receipts[role] = original.receipts[role];
-      for (const ref of paragraph.refs) next.sources[role].add(ref.path);
+      for (const paragraph of next.readings[role]) {
+        for (const ref of paragraph.refs) next.sources[role].add(ref.path);
+      }
     }
     destination.push(next);
   }
 
   function apply(work, decision, result, { pending, repeats }) {
     const { requestId, focus } = decision;
+    const parents = members(work.lead);
     const groups = new Map();
     for (const { prior, origin } of repeats) prior.origins.push(origin);
     for (const lead of pending) {
@@ -160,15 +174,13 @@ export function followups(queue, parked, revoke) {
         Object.assign(lead, { answer: requestId, conclusion, impact: 'holds' });
         continue;
       }
-      // A reader may have raised this same case as part of a larger group.
-      // Never seed its siblings with a calculation for only this case.
-      const key = lead.seed ? lead : lead.together ?? lead;
+      const key = investigationKey(lead, parents);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(lead);
     }
     for (const items of groups.values()) schedule(items, queue, work);
 
-    for (const lead of members(work.lead)) {
+    for (const lead of parents) {
       lead.last = requestId;
       const answer = result.answers.get(lead);
       if (!answer) {
@@ -193,6 +205,12 @@ export function followups(queue, parked, revoke) {
     }
   }
 
+  function progress() {
+    let answered = 0;
+    for (const lead of leads) if (lead.answer) answered++;
+    return { answered, open: leads.length - answered };
+  }
+
   function report() {
     return leads.map(({ focus, question, paths, origins, initial, premises, children, answer, answerFact, impact, seed }) => ({
       focus, question, paths, origins, decision: initial, answer,
@@ -202,5 +220,5 @@ export function followups(queue, parked, revoke) {
     }));
   }
 
-  return { apply, report };
+  return { apply, progress, report };
 }

@@ -3,9 +3,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
+import { expandChecklist } from '../src/coordinator/checklist.mjs';
 import { openSession, sourceFor } from '../src/coordinator/session.mjs';
 
 const files = ['a.py', 'b.py'].map(path => ({ path, text: 'one = 1' }));
+const full = files.map(({ path, text }, index) => ({ index, path, lines: 1, spans: [[1, 1, text]] }));
 const input = { task: 'Check each constant.', files };
 const text = focus => 'Reading `one` => callers get 1. [' + focus + ':1]';
 
@@ -16,9 +18,9 @@ function workspace(t) {
 }
 
 function reply(packet) {
-  const { phase, focus, requestId, lines, units } = packet;
+  const { phase, focus, requestId, lines, checklist } = packet;
   if (phase !== 'assess') return { requestId, text: text(focus) };
-  return { requestId, leads: [], facts: [{ read: 0, check: 0, lines, slots: [[0, units.length - 1]],
+  return { requestId, leads: [], facts: [{ read: 0, check: 0, lines, slots: [[0, checklist.count - 1]],
     conclusion: 'Reading the binding => the result is 1.' }] };
 }
 
@@ -71,19 +73,20 @@ test('reservations survive restart, out-of-order results and expansion of a sibl
   assert.throws(() => s.submit(reply(b)), /Stale/);
   const [expanded] = s.claim(4).requests;
   assert.equal(expanded.phase, 'check');
-  assert.deepEqual(expanded.files, files);
+  assert.deepEqual(expanded.files, full);
   assert.notEqual(expanded.requestId, b.requestId);
   s.submit(reply(c));
   const [assessB] = s.claim(4).requests;
   assert.equal(assessB.focus, 'b.py');
   assert.equal(assessB.phase, 'assess');
-  assert.throws(() => sourceFor(dir, assessB.requestId, ['a.py']), /reserved manual reader/);
+  assert.throws(() => sourceFor(dir, assessB.requestId, ['a.py']), /outside|exact paths|assessor/i);
   s.submit(reply(assessB));
   s.submit(reply(expanded));
   s.submit(reply(a));
   const [assessA] = s.claim(4).requests;
-  assert.deepEqual(assessA.files, files);
+  assert.deepEqual(assessA.files, [full[0], { ...full[1], spans: [] }]);
   s.submit(reply(assessA));
+  assert.deepEqual(s.report().calls.at(-1).dispatch.ranges, [{ path: 'a.py', start: 1, end: 1 }]);
   assert.equal(s.report().complete, true);
   assert.deepEqual((await openSession(dir)).report(), s.report());
 });
@@ -100,7 +103,7 @@ test('private reads permit citations only on the requesting role and remain reco
   s.submit({ requestId: left.requestId, text: both });
   assert.throws(() => sourceFor(dir, left.requestId, ['b.py']), /outstanding/);
   s.submit(reply(right));
-  assert.deepEqual(s.next().files, files);
+  assert.deepEqual(s.next().files, full);
   const first = s.report().calls[0];
   assert.deepEqual(first.dispatch.consulted, ['b.py']);
   assert.deepEqual(first.dispatch.ranges.at(-1), { path: 'b.py', start: 1, end: 1 });
@@ -121,9 +124,9 @@ test('a leftover dispatch marker cannot authorize lookup after acceptance', asyn
   // Simulate interruption after the journal append but before marker removal.
   writeFileSync(marker, JSON.stringify(sent));
   assert.throws(() => sourceFor(dir, right.requestId, ['a.py']), /outstanding/);
-  delete sent.ordinal; // Early version 4 markers lacked the reservation offset.
+  delete sent.ordinal;
   writeFileSync(marker, JSON.stringify(sent));
-  assert.throws(() => sourceFor(dir, right.requestId, ['a.py']), /outstanding/);
+  assert.throws(() => sourceFor(dir, right.requestId, ['a.py']), /Changed dispatch marker/);
 });
 
 test('an uncloneable callback reply preserves its bill and lets siblings finish', async t => {
@@ -162,7 +165,7 @@ test('independent readers can finish in reverse order for unsupported languages'
       units: [['expression', 1, 1, 'bind name']] } });
   }
   const [assess] = s.claim(2).requests;
-  assert.ok('units' in assess && assess.units.some(u => u[1] === 'expression'));
+  assert.ok('checklist' in assess && expandChecklist(assess.checklist).some(u => u[1] === 'expression'));
   s.submit(reply(assess));
   assert.equal(s.report().complete, true);
 });

@@ -1,43 +1,72 @@
 import { nonempty, requireValue } from './evidence.mjs';
-import { sourceWindows } from './windows.mjs';
+import { directories } from './paths.mjs';
+import { selectDelivered, sourceWindows } from './windows.mjs';
 
-// Group consecutive siblings without normalizing, sorting or changing names.
-// A prefix includes its final slash. An empty prefix denotes the root.
-function directories(paths) {
-  const groups = [];
-  for (const path of paths) {
-    const split = path.lastIndexOf('/') + 1;
-    const prefix = path.slice(0, split);
-    if (groups.at(-1)?.[0] !== prefix) groups.push([prefix, []]);
-    groups.at(-1)[1].push(path.slice(split));
+function guide(packet, windows) {
+  const { phase, catalog, remaining } = packet;
+  const checklist = packet.checklist ?? remaining?.checklist;
+  const notes = ['Spans [first,last,verbatim text] use original lines. "lines" counts all file lines.'];
+  if (checklist?.count) {
+    notes.push('Checklist [kind,rows] starts rows with slots.');
+    if (checklist.groups.some(([key]) => key.includes('@'))) {
+      notes.push('For kind@line, trailing columns are inclusive.');
+    }
   }
-  return groups;
+  if (phase === 'assess') {
+    if (windows.some(f => f.lines && (f.spans.length !== 1 || f.spans[0][0] !== 1 || f.spans[0][1] !== f.lines))) {
+      notes.push('Expand missing spans for context and contrary evidence.');
+    }
+  } else if (catalog) {
+    notes.push('Catalog directories [prefix,file count]. Search [{paths:"substring"}] or all [{paths:""}]. ' +
+      'Join prefix to each name. Cite only inspected source.');
+  } else {
+    notes.push('Join each directory prefix to its names for private frozen lookup.');
+  }
+  notes.push('Private lookups [{symbol},{callers},{find},{path,start,end},{path,enclosing:line}], ' +
+    'optional path and context. Verify candidates and aliases via literal find or full files [path]. ' +
+    'Mix {paths:"term"} with selectors or filenames for {paths,files}.');
+  return notes.join(' ');
 }
 
-// Only the original, single-role packet is authoritative. The view never
-// consults a checkout or writes to the journal, including on expansion.
+// Project once, before hashing and dispatch. Also accept saved requests for
+// local paging and selections without consulting a checkout or the journal.
 export function reviewerView(packet, selections = []) {
   const { requestId, phase, files, available, ...rest } = packet ?? {};
   const assessing = phase === 'assess';
+  const catalog = !assessing && available === undefined &&
+    Array.isArray(rest.catalog?.directories) && Number.isSafeInteger(rest.catalog.count);
+  if (nonempty(rest.guide) && nonempty(requestId) && Array.isArray(files) &&
+      files.every((f, i) => f?.index === i && Array.isArray(f.spans)) &&
+      (assessing ? rest.catalog === undefined && Array.isArray(rest.read) && Array.isArray(rest.check) :
+        ['read', 'check'].includes(phase) && (catalog || Array.isArray(rest.directories)) &&
+        rest.read === undefined && rest.check === undefined)) {
+    return selections.length ? { requestId, files: selectDelivered(files, selections) } : packet;
+  }
   requireValue(nonempty(requestId) && nonempty(rest.focus) && nonempty(rest.instructions) &&
     Array.isArray(files) && files.every(f => nonempty(f?.path) && typeof f.text === 'string') &&
     Array.isArray(rest.excerpts) &&
     (assessing
-      ? available === undefined && Array.isArray(rest.read) && Array.isArray(rest.check)
-      : ['read', 'check'].includes(phase) && Array.isArray(available) && available.every(nonempty) &&
+      ? available === undefined && rest.catalog === undefined && Array.isArray(rest.read) && Array.isArray(rest.check)
+      : ['read', 'check'].includes(phase) &&
+        (catalog || (rest.catalog === undefined && Array.isArray(available) && available.every(nonempty))) &&
         rest.read === undefined && rest.check === undefined),
   'Expected one original review packet');
   const windows = sourceWindows(packet, selections);
   if (selections.length) return { requestId, files: windows };
+  // An excerpt-only focus can now be indexed after a private partial read.
+  // Its original excerpts are already included in the assessor's spans.
+  if (assessing) rest.excerpts = rest.excerpts.filter(e => !windows.some(f => f.path === e.path));
+  // Preserve each role's own evidence and file indices. Put identical inputs
+  // first so a unique ID or perspective cannot split a shared JSON prefix.
+  const { task, settings, instructions, ...details } = rest;
   return {
-    requestId, phase, ...rest,
-    guide: 'File spans are [first line,last line,verbatim text]. lines counts all physical lines. ' +
-      (assessing
-        ? 'Supporting files may show only cited lines or none. Inspect surrounding logic and contrary evidence before judging. '
-        : 'Join each directory prefix to its names for private frozen lookup. ') +
-      'Request full files or ranges by index, e.g. 0 1:2-5. Cite original paths and lines.',
-    ...(assessing ? {} : { directories: directories(available) }),
+    ...(task === undefined ? {} : { task }),
+    ...(settings === undefined ? {} : { settings }),
     files: windows,
+    ...details,
+    ...(assessing || catalog ? {} : { directories: directories(available) }),
+    guide: guide(packet, windows),
+    instructions, phase, requestId,
   };
 }
 

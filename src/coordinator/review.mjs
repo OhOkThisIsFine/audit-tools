@@ -7,16 +7,25 @@ import { additions, identify, reconcile, supplement, validateStructure, validate
 import { job, residual, splitLines, targets } from './assignments.mjs';
 import { boundaries } from './boundaries.mjs';
 import { comparison, followups, questions, pendingQuestions } from './followups.mjs';
+import { mergeRanges } from './selection.mjs';
 
-export async function review(snapshot) {
+export async function review(snapshot, collectDependencies = true) {
   const { files, task, settings, excluded = [] } = snapshot;
   const edges = boundaries(files);
   const plan = planScope(files, settings, edges);
   const selected = [...plan.active, ...plan.retired];
   const retired = new Set(plan.retired.map(f => f.path));
-  const { units, gaps, syntax } = await inventory(selected);
+  const { units, gaps, syntax, dependencies } = await inventory(selected, collectDependencies);
   const syntaxByPath = new Map(syntax.map(row => [row.path, row]));
   const index = new Map(files.map(f => [f.path, f]));
+  // Show every directory, including skipped paths available as evidence.
+  // Names remain searchable through this reader's private frozen lookup.
+  const directories = new Map();
+  for (const path of index.keys()) {
+    const prefix = path.slice(0, path.lastIndexOf('/') + 1);
+    directories.set(prefix, (directories.get(prefix) ?? 0) + 1);
+  }
+  const catalog = { count: index.size, directories: [...directories] };
   const sourceLines = new Map(files.map(f => [f.path, splitLines(f.text)]));
   const grouped = new Map(selected.map(f => [f.path, []]));
   const counts = new Map(files.map(f => [f.path, physicalLines(f.text)]));
@@ -28,7 +37,14 @@ export async function review(snapshot) {
     units.push(unit);
     consumers.get(to).push([from, line]);
   }
-  for (const unit of units) grouped.get(unit.path).push(unit);
+  // Keep the small progress view independent of the full report's inventory walk.
+  const tally = {};
+  function register(unit) {
+    grouped.get(unit.path).push(unit);
+    const row = tally[unit.kind] ??= { required: 0, checked: 0 };
+    row.required++;
+  }
+  for (const unit of units) register(unit);
   const queue = selected.map(f => job(f.path, grouped.get(f.path)));
   const credited = new Map(), activeFindings = new Set();
   const decisions = [], parked = [], reopened = [];
@@ -46,6 +62,11 @@ export async function review(snapshot) {
         if (credited.get(id) !== lead.initial) continue;
         revoked.add(id);
         credited.delete(id);
+      }
+    }
+    if (revoked.size) {
+      for (const unit of grouped.get(lead.focus)) {
+        if (revoked.has(unit.id)) tally[unit.kind].checked--;
       }
     }
     if (entries.length) {
@@ -89,11 +110,17 @@ export async function review(snapshot) {
     const comparing = phase === 'assess';
     const manual = current.units.some(u => u.kind === 'structure');
     const paths = comparing ? new Set([...sources.read, ...sources.check]) : sources[phase];
+    const excerpts = paths.has(focus) ? [] : current.excerpts;
+    // Partial reads add expansion rights for the assessor only. Never turn
+    // these paths into full-file inputs for later independent assignments.
+    if (comparing) {
+      for (const { path } of [...current.slices.read, ...current.slices.check]) paths.add(path);
+    }
     const packet = {
       phase, task, settings, focus, question, files: [...paths].map(p => index.get(p)),
       ...user.context(current, phase),
       ...(retired.has(focus) ? { retirementCandidate: true } : {}),
-      excerpts: paths.has(focus) ? [] : current.excerpts,
+      excerpts,
       ...(lead ? { assigned: current.paths, cases: (lead.batch ?? [lead]).map(q => q.question) } : {}),
     };
     if (comparing) {
@@ -119,31 +146,44 @@ export async function review(snapshot) {
     const connections = current.units.filter(u => u.kind === 'interaction').map(u => [u.start, u.target]);
     return {
       ...packet, instructions: [brief, perspective, guidance, lead && caseGuide].filter(Boolean).join('\n'),
+      excerpts: mergeRanges([...excerpts, ...current.slices[phase]])
+        .filter(e => !paths.has(e.path)).map(e => ({
+          ...e, text: sourceLines.get(e.path).slice(e.start - 1, e.end).join(''),
+        })),
       ...(manual ? { structureRequired: true, grammar: syntaxInfo.grammar,
         diagnosticCount: syntaxInfo.diagnostics.length } : {}),
       ...(connections.length ? { connections } : {}),
       ...(consumers.get(focus).length ? { consumers: consumers.get(focus) } : {}),
-      available: [...index.keys()].filter(p => !paths.has(p)),
+      catalog,
       ...(current.parent && current.units.length ? { remaining: targets(current.units) } : {}),
     };
   }
 
   // Validate the entire turn without modifying state. Journal before applying.
-  function prepare(current, phase, reply, consulted) {
+  function prepare(current, phase, reply, consulted, selectedRanges = []) {
     const { focus, readings, sources } = current;
     const { requestId } = reply;
+    const slices = phase === 'assess' ? [] : mergeRanges([...current.slices[phase], ...selectedRanges]);
+    function retain() {
+      if (phase === 'assess') return;
+      for (const path of consulted) sources[phase].add(path);
+      current.slices[phase] = slices;
+    }
     if (reply.ask !== undefined) {
       const apply = user.ask(current, phase, reply);
       return () => {
         apply();
-        for (const path of consulted) sources[phase].add(path);
+        retain();
       };
     }
     if (reply.need !== undefined) {
       onlyFields(reply, ['requestId', 'need', 'usage']);
       requireValue(phase !== 'assess' && Array.isArray(reply.need) && reply.need.length &&
         reply.need.every(p => index.has(p) && !sources[phase].has(p)), 'Request only new source paths');
-      return () => [...consulted, ...reply.need].forEach(p => sources[phase].add(p));
+      return () => {
+        retain();
+        for (const path of reply.need) sources[phase].add(path);
+      };
     }
     const structure = current.units.find(u => u.kind === 'structure');
     const fields = phase === 'assess' ? ['facts'] : ['text'];
@@ -156,12 +196,14 @@ export async function review(snapshot) {
     const proposed = questions(reply, current, index, phase);
     if (phase !== 'assess') {
       const delivered = new Set([...sources[phase], ...consulted]);
-      const parts = paragraphs(reply.text, delivered, counts, current.excerpts, sourceLines);
+      // Only this reader's delivered spans can support citations. The
+      // assessor may expand those paths after the account has been accepted.
+      const parts = paragraphs(reply.text, delivered, counts, mergeRanges([...current.excerpts, ...slices]), sourceLines);
       if (current.lead) validateCaseParagraphs(reply.caseParagraphs, current, parts, sourceLines);
       if (structure) validateStructure(reply.structure, counts.get(focus));
       if (reply.extraUnits !== undefined) validateUnits(reply.extraUnits, counts.get(focus));
       return () => {
-        sources[phase] = delivered;
+        retain();
         readings[phase] = parts;
         if (current.lead) current.caseParagraphs[phase] = reply.caseParagraphs;
         current.receipts[phase] = requestId;
@@ -172,14 +214,17 @@ export async function review(snapshot) {
           const extra = additions(focus, Object.values(current.structures), all, units.length);
           for (const unit of extra) {
             units.push(unit);
-            all.push(unit);
+            register(unit);
             if (current.units !== all) current.units.push(unit);
           }
           // Newly discovered bodies can overturn an earlier manual inventory,
           // even when the new request concerns only the module.
           if (!structure && extra.length) {
             const manual = all.find(u => u.kind === 'structure');
-            if (manual && credited.delete(manual.id)) queue.push(job(focus, [manual], [focus], requestId));
+            if (manual && credited.delete(manual.id)) {
+              tally.structure.checked--;
+              queue.push(job(focus, [manual], [focus], requestId));
+            }
           }
         }
         current.raised.push(...proposed);
@@ -197,6 +242,9 @@ export async function review(snapshot) {
     }
     return () => {
       queue.splice(queue.indexOf(current), 1);
+      for (const unit of current.units) {
+        if (result.credited.has(unit.id) && !credited.has(unit.id)) tally[unit.kind].checked++;
+      }
       for (const id of result.credited) credited.set(id, requestId);
       for (const entry of result.support) if (entry.finding) activeFindings.add(entry.finding);
       const decision = { requestId, focus, question: current.question, parent: current.parent,
@@ -236,6 +284,25 @@ export async function review(snapshot) {
       }
     }
     destination.push(next);
+  }
+
+  function progress() {
+    const { answered, open } = leads.progress();
+    let retiredPending = 0;
+    for (const work of queue) if (retired.has(work.focus)) retiredPending++;
+    const inventoryComplete = credited.size === units.length && !limits.length;
+    const settled = !user.pending().length && !open;
+    const scopeComplete = inventoryComplete && settled && !queue.length;
+    const unresolved = work => work.raised.length || work.reconsider.length;
+    const interactions = tally.interaction;
+    return {
+      complete: scopeComplete && !plan.report.limited, scopeComplete, inventoryComplete,
+      dependenciesReconciled: settled && interactions?.checked === interactions?.required &&
+        !queue.some(unresolved) && !parked.some(unresolved),
+      pending: queue.length, parked: parked.length, findings: activeFindings.size, decisions: decisions.length,
+      coverage: structuredClone(tally),
+      progress: { activePending: queue.length - retiredPending, retiredPending, answered, open },
+    };
   }
 
   function report() {
@@ -287,5 +354,5 @@ export async function review(snapshot) {
     queue.splice(queue.indexOf(work), 1);
     queue.push(work);
   }
-  return { ready, request, prepare, report, retry, defer, user };
+  return { ready, request, prepare, progress, report, retry, defer, user, dependencies };
 }

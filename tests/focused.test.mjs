@@ -14,8 +14,8 @@ const question = 'What does a negative input of -1 produce?';
 const submit = (s, reply) => s.submit({ requestId: s.next().requestId, ...reply });
 const assess = (s, facts, leads = []) => submit(s, { facts, leads });
 function cover(s) {
-  const { lines, units } = s.next();
-  return { ...fact, lines, slots: [[0, units.length - 1]] };
+  const { lines, checklist } = s.next();
+  return { ...fact, lines, slots: [[0, checklist.count - 1]] };
 }
 function pair(s, leads = []) {
   const request = s.next();
@@ -122,24 +122,29 @@ test('an unanswered speculation cannot be reused as an independent calculation',
 });
 
 const related = [{ cases: [question], read: 0, check: 0 }, { cases: ['Which input yields zero?'], read: 0, check: 0 }];
+const untagged = related.map(({ cases }) => ({ cases }));
 const settle = { ...fact, conclusion: 'Input -1 => output 0.', impact: 'holds' };
 
-test('related cases share one blind investigation but require independent verdicts and survive replay', async t => {
+test('leads citing the same pair share one blind investigation and survive replay', t => independentVerdicts(t, related));
+test('untagged siblings share one investigation but reopen independently', t => independentVerdicts(t, untagged));
+
+async function independentVerdicts(t, leads) {
   const root = mkdtempSync(join(tmpdir(), 'focused-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const dir = join(root, 'journal');
   const s = await openSession(dir, input);
   pair(s);
-  assess(s, [cover(s)], related);
+  assess(s, [cover(s)], leads);
   assert.equal(s.report().pending, 1);
-  for (const { cases } of related) assert.ok(s.next().question.includes(cases[0]));
+  assert.deepEqual(s.next().cases, leads.flatMap(q => q.cases));
+  for (const { cases } of leads) assert.ok(s.next().question.includes(cases[0]));
   assert.ok(!('batch' in s.next()));
   const zero = 'Solving `x + 1` = 0 => only -1 works. [step.py:1]';
   submit(s, { text: offset + '\n\n' + zero, caseParagraphs: [0, 1] });
   submit(s, { text: zero + '\n\n' + offset, caseParagraphs: [1, 0] });
   const p = s.next();
   assert.ok('batch' in p);
-  assert.deepEqual(p.batch.map(q => q.question), related.flatMap(q => q.cases));
+  assert.deepEqual(p.batch.map(q => q.question), leads.flatMap(q => q.cases));
   const first = { ...settle, answers: 0, check: 1 };
   const second = { ...settle, answers: 1, read: 1 };
   assert.throws(() => assess(s, [{ ...first, answers: true }]), /question index/);
@@ -150,6 +155,7 @@ test('related cases share one blind investigation but require independent verdic
   assess(s, [first, { ...second, impact: { reopen: [0] } }]);
   const r = s.report();
   assert.deepEqual(r.leads.map(q => q.answerFact), [0, 1]);
+  assert.deepEqual(r.leads.map(q => q.impact), ['holds', { reopen: [0] }]);
   assert.equal(r.reopened.length, 1);
   assert.equal(r.pending, 1);
   assert.equal(r.coverage.line.checked, 0);
@@ -159,6 +165,33 @@ test('related cases share one blind investigation but require independent verdic
   pair(resumed);
   assess(resumed, [cover(resumed)]);
   assert.equal(resumed.report().complete, true);
+}
+
+test('untagged leads on identical files stay separate when their premises differ', async () => {
+  const s = await openSession(null, input);
+  for (const role of ['read', 'check']) {
+    assert.equal(s.next().phase, role);
+    submit(s, { text: text + '\n\n' + offset });
+  }
+  assess(s, [cover(s), { read: 1, check: 1, conclusion: settle.conclusion }],
+    untagged.map(({ cases }, read) => ({ cases, read })));
+  assert.deepEqual(s.report().leads.map(q => q.premises), [[0], [1]]);
+  assert.deepEqual(s.claim(4).requests.map(p => p.cases), untagged.flatMap(q => [q.cases, q.cases]));
+});
+
+test('automatic prerequisite batches respect each child’s parent scope', async () => {
+  const s = await openSession(null, input);
+  pair(s);
+  assess(s, [cover(s)], untagged);
+  pair(s);
+  const first = 'Are negative inputs accepted?';
+  const other = 'Can zero be returned?';
+  const third = 'Is the input rounded?';
+  assess(s, [], [
+    { cases: [first], forQuestion: 0 }, { cases: [other], forQuestion: 1 }, { cases: [third], forQuestion: 0 },
+  ]);
+  assert.equal(s.report().pending, 2);
+  assert.deepEqual(s.claim(4).requests.map(p => p.cases), [[first, third], [first, third], [other], [other]]);
 });
 
 test('a prerequisite for one question leaves its sibling free to close', async () => {

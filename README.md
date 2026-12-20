@@ -7,7 +7,7 @@ findings without method labels and compare the results case by case.
 ## Try the offline comparison
 
 Use Node.js 22.14 or newer and Git. Run the demo without a checkout
-with `npx audit-tools@0.64.0 bench demo`. For a global install, run
+with `npx audit-tools@0.65.0 bench demo`. For a global install, run
 
 ```sh
 npm install --global audit-tools
@@ -72,15 +72,24 @@ the private records.
 node src/cli.mjs coordinate start examples/coordinator.json --state .audit-tools-review --worker examples/coordinator-worker.mjs
 ```
 
-For in-session review, use `coordinate start input.json --state DIR --jobs N`
-with the host's reviewer capacity. Save each new request privately as
-`packet.json` in its own directory. Give each fresh reviewer the
-[compact evidence view](docs/coordinator.md#compact-evidence-for-one-reviewer)
-with `audit-tools coordinate view packet.json` and access to expand it.
-Submit results as they finish. Readers can ask for frozen source in their
-own context. The coordinator flags formatting errors before accepting a
-reading. Related cases can share an investigation. Each needs its own
-pair of calculations and decision. Automatic Node workers also run concurrently.
+For in-session review, keep [one coordinator](docs/coordinator.md#persistent-manual-review)
+open with `coordinate serve input.json --state DIR --jobs N`. Set `N` to the
+host's reviewer capacity. The host receives new assignments and compact
+progress together. Each request already contains the
+[compact evidence view](docs/coordinator.md#compact-evidence-for-one-reviewer).
+Give each request to a fresh reviewer with private access to frozen source.
+Reviewers can [look up functions, call sites and lines together](docs/coordinator.md#private-source-lookup)
+and expand to full files whenever context matters. Search the frozen path
+catalog with `coordinate source --state DIR --request ID --paths TEXT`.
+In grouped results, prepend the directory prefix to each filename.
+Use `--query queries.json` to search filenames and retrieve known evidence
+in one request. Only delivered source can support citations.
+The checklist groups related labels and keeps every slot explicit. Assessors can expand
+any file indexed in their own packet. Submit results
+as they finish. The coordinator flags formatting errors before accepting a
+reading. The coordinator [groups compatible follow-ups](docs/coordinator.md#answering-and-revisiting-questions)
+from one decision. Each case needs its own pair of calculations and decision.
+Automatic Node workers also run concurrently.
 See [parallel review and scope](docs/coordinator.md#parallel-review-and-scope)
 for recovery and explicitly narrowing a review to active files. Full coverage
 is the default. The example handles only its fixture. No provider is configured.
@@ -95,7 +104,7 @@ To check the shipped command inventory, run
 node src/cli.mjs . --entry examples/commands.ts --expect examples/expected.json --evidence
 ```
 
-Use `npx audit-tools@0.64.0 .` in a target checkout or
+Use `npx audit-tools@0.65.0 .` in a target checkout or
 `audit-tools /path/to/repo` after a global install. The `audit-code`
 command is an alias for `audit-tools`.
 

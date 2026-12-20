@@ -44,12 +44,15 @@ reproducible experiments. The first command resolves the revision and freezes
 tracked text once. Inline input uses `files: [{path, text}]` in place of both
 `repository` and `ref`. The state directory contains source, prompts and
 review results. Keep it outside the target and private. Use one operator per
-directory and the same coordinator version for the run.
+directory and the same coordinator version for the run. For many assignments,
+use [persistent manual review](#persistent-manual-review). For separate
+one-shot commands, use the following sequence.
 
 ```sh
 node src/cli.mjs coordinate start input.json --state review-dir
 node src/cli.mjs coordinate submit reply.json --state review-dir
 node src/cli.mjs coordinate next --state review-dir
+node src/cli.mjs coordinate progress --state review-dir
 node src/cli.mjs coordinate status --state review-dir
 ```
 
@@ -57,8 +60,9 @@ Start prints the first request. Give just that request to a fresh reader.
 Submit their JSON response to obtain the next request. Repeat in separate
 contexts. The second reader does not see the first answer or the first
 reader's file requests. Only the assessor gets both accounts. Use `next` to
-recover the outstanding request and `status` to inspect progress without
-dispatching. Neither needs a live target checkout.
+recover the outstanding request, `progress` for counts and `status` for the
+full report. Neither progress command dispatches work. Separate commands
+reopen the frozen journal each time.
 
 For automatic operation, add `--worker /absolute/path/to/reviewer.mjs` to
 start, submit, answer, next or retry. This trusted Node entry runs once per request
@@ -67,6 +71,76 @@ It must read one JSON request on stdin and emit one JSON response on stdout.
 Honor the public settings, use a fresh context for each independent decision
 and preserve the original source and its coordinates. No provider or external
 service is selected automatically.
+
+## Persistent manual review
+
+Run one trusted host per journal. Keep its stdin and stdout private.
+For a host with two independent reviewer slots, start a new journal with
+
+```sh
+audit-tools coordinate serve input.json --state review-dir --jobs 2
+```
+
+The coordinator parses the snapshot once and keeps the review in memory.
+It sends one JSON line immediately. Send one JSON object per line on stdin
+and read one response per command in the same order. Close stdin to stop.
+The initial response and every refill include `requests` and `progress`.
+`requests` contains only newly reserved assignments. Capacity defaults to
+one and includes previously outstanding work.
+
+1. Give each fresh reviewer **one complete request in its first turn**.
+   Include the instructions and all evidence directly. Keep the host stream,
+   other packets, status, receipts and journal outside that context.
+2. Bind private tools to that request ID in the host. Batch related source
+   questions. Return only that reviewer's source or validation response.
+3. Submit the reply directly when ready. Dispatch new packets from that
+   same response. No separate lint, polling or next-assignment call is needed.
+   A reviewer may still ask for more evidence or leave unsupported work open.
+
+| Example command, one per line | Result |
+|---|---|
+| `{"op":"source","requestId":"ID","queries":[{"paths":"orders"}]}` | Private `files` containing [matching paths and directory groups](#private-source-lookup). |
+| `{"op":"source","requestId":"ID","queries":[{"paths":"orders"},{"symbol":"total"}]}` | Private `paths` with matching names and `files` with the requested source. |
+| `{"op":"source","requestId":"ID","queries":[{"symbol":"total"},{"callers":"total"}]}` | Private `files` with [source matches](#private-source-lookup). A list of exact path strings returns whole files. |
+| `{"op":"validate","value":{"requestId":"ID","text":"..."}}` | Optional draft check for the active manual reservation. Success returns only `ok` and `requestId`. |
+| `{"op":"submit","value":{"requestId":"ID","text":"..."}}` | Record a reply or [host envelope](#delivery-and-overhead). Return `submission` with the outcome, then refill. |
+| `{"op":"answer","value":{"requestId":"ID","answer":"..."}}` | Record operator clarification and refill. |
+| `{"op":"retry"}` | Reopen parked work once pending work is settled, then refill. |
+| `{"op":"claim"}` | Fill free slots only. |
+| `{"op":"next","requestId":"ID"}` | Recover one outstanding `request` by ID. |
+| `{"op":"progress"}` | Return `progress` without dispatch. |
+| `{"op":"report"}` | Return the complete `report` for a checkpoint or final review. |
+
+**Corrections and costs.** A rejected plain draft or manual edit returns
+`ok:false` with `error` and the request ID when known. Send only those
+diagnostics back to the same reviewer. Correct the indicated zero-based
+paragraphs, facts or leads and return the complete reply. Validation neither
+records a call nor grants credit. Include usage for all turns in the final
+attempt. Report actual failures and submit host receipts even if the attempt
+failed. A recorded attempt returns `ok:true` even when `submission.outcome`
+is `failed`. Its ID is retired. Any retry requires a fresh context.
+
+An empty `requests` array can mean the host is full, blocked or finished.
+Inspect `progress.outstanding`, `questionsForUser`, `parked` and `complete`.
+Progress includes coverage by kind, counts for calls, failures, decisions
+and findings, and the completion flags. Request the full report for evidence,
+missing units, usage and provisional decisions.
+
+**Recovery.** On interrupted output, a disk error or a competing writer,
+stop dispatching and reconcile reservations before retrying. Reopen with
+`audit-tools coordinate serve --state review-dir --jobs 2` using the same
+capacity or the current available pool. Omit the input file. Recovery replays
+the journal and preserves outstanding IDs. Match these to running work.
+Use `next` only to recover a lost packet. Never pay for a second copy of
+an outstanding assignment. An uncertain automatic dispatch blocks manual
+claims until reconciled. After submitting the last such result, use `claim`
+to switch to manual review.
+
+For an in-process host, reuse `openSession` and call `session.progress()` or
+`session.report()`. A callback can use `lookup.validate(reply)` during its
+own invocation. A Node worker can use `await validateReply(reply)` imported
+from the same module as `readSource`. Both return true or throw with the
+coordinator's diagnostics. The final submission repeats the checks.
 
 ## Parallel review and scope
 
@@ -114,22 +188,27 @@ or `next --jobs N` to continue in the new mode.
 
 ### Compact evidence for one reviewer
 
-Keep one original request in a private file for each fresh reviewer. For a
-batch, save each member of `requests` separately. Keep the batch, journal,
-other packets and prior answers out of the reviewer's context. The trusted
-host can present the following view and expand it in the same context.
+The CLI, callbacks and Node workers receive compact requests directly.
+Pass one request to each fresh reviewer. For a batch, separate the members
+of `requests` first. Keep the batch, journal, other packets and prior
+answers out of the reviewer's context.
 
-```sh
-audit-tools coordinate view packet.json
-audit-tools coordinate view packet.json 0
-audit-tools coordinate view packet.json 1:12-24 1:38 2
-```
+Send the complete request in its original JSON key order. The task, settings
+and supplied source come first, so independent requests can have identical
+leading text even when their instructions and request IDs differ. File
+indices stay fixed. Keep the host's direction to treat source as evidence
+ahead of the JSON. Avoid prepending a unique ID or sorting the keys. The
+coordinator shares no conversation history or model state. Whether a host
+can reuse identical input prefixes depends on its model and configuration.
 
-The first command delivers the instructions, task, excerpts, questions,
-original slot numbers and all other review fields. Each reader receives
-every line of its supplied files. For private lookups, reconstruct each
-available path by joining a `directories` prefix and one of its names.
-Keep the slash in the prefix. An empty prefix names the root.
+The request includes instructions, task, excerpts, questions, original
+slot numbers and all other review fields. Each reader receives every line
+of its supplied files, direct connections and known consumers. Look beyond
+these links for unrecognized callers, tests or contrary evidence.
+`catalog.count` counts all frozen paths including supplied and skipped
+files. `catalog.directories` gives `[prefix, direct file count]` pairs. An
+empty prefix names the root. Use [private search](#private-source-lookup)
+to find exact names or list the entire inventory.
 
 Only the assessor sees both readings. Its view includes the full focus
 when supplied, all assigned and raised files in the packet, and the union
@@ -137,18 +216,24 @@ of the supporting lines cited by **either** account. Overlapping and
 adjacent ranges appear once. Every supporting file remains indexed, even
 when neither reader cited it. Inspect the surrounding control flow, other
 callers and contrary evidence before judging. Expand any relevant files,
-including uncited ones. Use the full original request if expansion in the
-same context is unavailable.
+including uncited ones, via private source lookup below. If evidence is
+unavailable, leave unsupported judgments open.
 
 Each file has a zero-based `index`, original `path`, physical line count
 `lines` and `spans` of `[first, last, text]` with original line endings.
 An empty span list with positive `lines` means the source is available
-on demand. Index `0` alone returns that entire file. The last example
-requests lines 12 through 24 and line 38 of file 1 plus all of file 2.
-Use the actual indexes and one-based inclusive lines in your packet.
-Selections return just the request ID and selected files. They cannot
-access a path outside the packet. Use private source lookup below to
-follow a new dependency from a reader.
+on demand. For a saved request, use `view` to page or select already
+delivered text. For example, the second command below requests lines
+12 through 24 and line 38 of file 1 plus all of file 2.
+
+```sh
+audit-tools coordinate view packet.json
+audit-tools coordinate view packet.json 1:12-24 1:38 2
+```
+
+Use the actual indexes and one-based inclusive lines in the packet.
+Selections return just the request ID and selected files. If any requested
+line is missing the entire selection fails. Use `source` to expand by path.
 
 There is no default output limit. If the transport imposes a byte limit,
 add `--bytes N` with the host's measured allowance. While more data remains,
@@ -157,40 +242,127 @@ that offset and concatenate stdout bytes in order before parsing JSON.
 Pages end at UTF-8 character boundaries. Recover any clipped output before
 reviewing or recording delivery.
 
-Workers can import `reviewerView` from `audit-tools/src/coordinator/view.mjs`
-and call `reviewerView(request)` or `reviewerView(request, ['0', '1:12-24'])`
-locally. Keep the original packet throughout. The view never starts a
-session, modifies a reservation or grants coverage. Submit replies using
-the original request ID. A view alone cannot attest to full packet delivery.
-Use the original packet for digest verification and omit optional receipts
-unless the host can attest to the actual delivery. Count all expansion
-calls in usage.
+When updating a worker, read `files[].spans` in place of `files[].text`,
+`catalog` and path search in place of `available` or `directories`, and
+`checklist` in place of the numbered `units` array. The same change
+applies to `remaining.checklist`. A saved older packet still retains its
+own filenames and numbering when opened with `view`. Use the complete compact
+request for the receipt digest. A selection alone cannot attest to full
+delivery. In the journal, `calls[].paths` includes indexed files while
+`calls[].dispatch.ranges` counts the spans and subsequent source delivered
+to that role. Neither indexing nor expanding a file grants coverage.
 
 ### Private source lookup
 
-Keep each reader in its own context while following calls and assumptions.
-Give it access to a lookup through the trusted host. For manual review the
-host runs the following command with that reader's outstanding ID and relays
-only the returned files. Never expose the journal to readers.
+Keep each reviewer in its own context while following calls and assumptions.
+Give it access through the trusted host. Start with a specific question and
+batch related lookups together. Expand to the surrounding logic or full file
+whenever omitted context could change the answer. Never expose the journal
+to reviewers. For manual review the host supplies that reviewer's outstanding
+ID and relays only the result.
 
 ```sh
+audit-tools coordinate source --state review-dir --request ID --paths
+audit-tools coordinate source --state review-dir --request ID --paths orders tests/
+audit-tools coordinate source --state review-dir --request ID --symbol total
+audit-tools coordinate source --state review-dir --request ID --callers total --context 2
+audit-tools coordinate source --state review-dir --request ID --find 'total' -- lib/orders.ts
+audit-tools coordinate source --state review-dir --request ID --enclosing 19 lib/orders.ts
+audit-tools coordinate source --state review-dir --request ID --lines 15-23 lib/orders.ts
+audit-tools coordinate source --state review-dir --request ID --query queries.json
 audit-tools coordinate source --state review-dir --request ID -- path/to/file another/path
 ```
+
+Pass `--paths` alone to list every authorized path in frozen order. Add
+case-sensitive literal substrings to match any of them. Use `--` before
+terms starting with a hyphen. Only readers can search the whole snapshot.
+Assessors can search their indexed files. Listing a name delivers no source, authorizes no citation
+and adds no file to the assessment.
+
+The CLI and the `files` field of a `serve` path response mix full strings
+and `[prefix, names]` groups. For example, `["main.js",["lib/orders/",["add.js","tax.js"]]]`
+expands to `main.js`, `lib/orders/add.js` and `lib/orders/tax.js`, in order.
+Concatenate the prefix including its slash with each name. Only consecutive
+siblings that take fewer UTF-8 bytes in compact JSON get grouped. An empty
+result is `[]`. File and line lookups keep their original shapes.
+
+Node workers using `await readSource([{paths:''}])` or
+`await readSource([{paths:'orders'}, {paths:'tests/'}])`, callback lookups
+and `session.source` still receive exact path strings without duplicates.
+Adapters can convert either way with `compactPaths(paths)` and
+`expandPaths(rows)` from `audit-tools/src/coordinator/paths.mjs`.
+
+For one round trip, mix name searches with source selectors or exact file
+strings in a single `--query` file, `serve` command or worker call.
+For example, to discover tests while reading a known entry point and
+looking up a function, save this array as `queries.json`.
+
+```json
+[{"paths":"tests/"},"lib/entry.ts",{"symbol":"total","path":"lib/orders.ts"}]
+```
+
+A mixed request returns `{paths,files}`, plus `ok:true` in `serve`.
+`paths` follows the same grouping rules as a name search on that channel.
+Name matches never select or restrict source. `files` contains the explicitly
+requested whole files in first-request order, then merged source ranges
+for other files. Either result can be empty. An invalid selector or
+unauthorized file rejects the entire call without recording any reads,
+even if another selector asked for that whole file.
+
+Standalone queries retain their array results. For a source-only query file,
+use selector objects such as the following.
+
+```json
+[
+  {"symbol":"total","path":"lib/orders.ts"},
+  {"callers":"total","context":2},
+  {"find":"subtotal"},
+  {"path":"lib/orders.ts","enclosing":19},
+  {"path":"lib/orders.ts","start":15,"end":23}
+]
+```
+
+Line numbers are one-based and inclusive. A line range or enclosing query
+needs a path. Other selectors search all permitted paths unless you specify
+paths. Each selector accepts optional nonnegative `context` lines on either
+side. Results are `{path,start,end,text}` in original coordinates, with
+original line endings. Overlapping or adjacent hits in one batch appear
+once. A bad range or inaccessible path rejects the entire batch.
+
+`symbol` returns indexed function bodies by name. `callers` returns candidate
+call expressions by name. `enclosing` returns the innermost indexed body
+containing a line, or the line itself. Indexes cover recovered syntax in
+the review inventory. Support varies by grammar. SQL has definitions only.
+An unrelated method can match, while aliases, dynamic dispatch, parse gaps
+and files outside the selected review scope can hide matches. Verify the
+binding. An empty result cannot establish absence. Use case-sensitive
+single-line literal `find` across permitted frozen text, including comments
+and skipped files, and follow the evidence beyond the index.
 
 For a Node worker with the package installed locally, use the helper in the
 same worker invocation.
 
 ```js
 import { readSource } from 'audit-tools/src/coordinator/lookup.mjs';
+const hits = await readSource([{ symbol: 'total' }, { callers: 'total' }]);
 const files = await readSource(['path/to/file']);
+const combined = await readSource([{ paths: 'tests/' }, { symbol: 'total' }]);
 ```
 
 With a global install, import the helper by its installed file URL. In
-programmatic `session.run((request, lookup) => ..., capacity)`, a reader
-can call `lookup(paths)` directly. Each returns an array of `{path,text}`
-from the frozen inventory only. Use exact names, including for unfamiliar
-languages. Each lookup records the delivery automatically. The other reader
-sees neither requests nor results. Both readers' sources reach their assessor.
+programmatic `session.run((request, lookup) => ..., capacity)`, call
+`lookup(queries)` directly. Manual hosts can use `session.source(requestId, queries)`.
+All three accept the same query array or a list of exact paths for complete
+`{path,text}` files. Readers can look up any frozen path. For assessors,
+both search and expansion are restricted to paths indexed in their request.
+The other reader sees neither requests nor results.
+
+The coordinator records delivered ranges per request. Reader citations must
+fit within the union of lines delivered to that reader. A gap, even in the
+same file, needs a further lookup. A search or expansion earns no credit
+on its own. On restart the host verifies the saved parser index against the
+snapshot before using it. Line, literal and full-file queries work independently
+of this index.
 Lookups belong to the original call. Include their usage in that call.
 Finish lookups before submitting. An accepted reply retires its request ID
 even if an interruption leaves the dispatch marker on disk.
@@ -271,9 +443,11 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-Use a new directory for this protocol (journal version 5). Packet hashes
-include the instructions. Replay older records with the original package,
-for example `npx audit-tools@0.62.0 coordinate status --state review-dir`.
+Use a new directory for this protocol (journal version 11). Combined
+lookups can record whole files and ranges together. Follow-up grouping
+affects the dispatch order and request IDs. Packet hashes include
+the JSON key order. Replay older records with the original package,
+for example `npx audit-tools@0.63.0 coordinate status --state review-dir`.
 Replay preserves the original decisions. A previously accepted compound
 question may still lack independent evidence for one of its cases.
 
@@ -376,8 +550,34 @@ Compare both accounts with the source. Check each selected operation and
 its exceptions. Evaluate whole functions over all their exits and whole
 modules over their observable interactions and state. Group only selections
 supported by the same calculation. The packet contains zero-based paragraph
-arrays `read` and `check`, remaining line ranges and `units` in the form
-`[slot, kind, label]`. A partial assessment could return
+arrays `read` and `check`, remaining line ranges and a `checklist`.
+Each row in `checklist.groups` starts with its explicit zero-based slot.
+Group positions have no role in credit. `checklist.count` is the number of
+slots. Each group consists of a kind and consecutive rows, for example
+
+```json
+[
+  ["module", ["0 Module"]],
+  ["function", ["1 FunctionDeclaration recent 1:1-3:1"]],
+  ["expression@2", ["2 CallExpression 10-28", "3 Identifier 10-14"]],
+  ["interaction", ["4 Line 2 uses lib/items.js"]]
+]
+```
+
+The suffix `@2` applies line 2 to every row in that group. The trailing
+column pair is inclusive. Slot 3 here means `Identifier 2:10-2:14`.
+Headers without `@` preserve the entire original label after the slot.
+Use the same format for a reader's `remaining.checklist`. The original
+manual `structure.units` and `extraUnits` reply formats are unchanged.
+Workers that need the original `[slot, kind, label]` tuples can use
+
+```js
+import { expandChecklist } from 'audit-tools/src/coordinator/checklist.mjs';
+const rows = expandChecklist(request.checklist);
+```
+
+The decoder checks slot order and count. Review each entry independently,
+even when several names or coordinates coincide. A partial assessment could return
 
 ```json
 {
@@ -452,14 +652,24 @@ what the prose establishes. The coordinator cannot infer omitted cases.
   `{"cases":["What does zero return?"],"read":1,"reuse":true}`.
   Give that case its own lead. A paragraph can seed only one case.
   Choose exactly one unpaired, unassigned paragraph from `read` or `check` with a
-  calculation grounded on every assigned path. A fresh independent reader
-  sees the neutral question. The assessor compares both accounts. Request
-  a full pair when the existing observation is speculative or disputed.
+  calculation grounded on every assigned path. The coordinator can batch
+  separate cases that reuse distinct paragraphs from the same reading.
+  The other reader sees only the neutral cases and their own evidence.
+  The assessor gets the reused paragraphs in case order. Each case keeps
+  its original paragraph index in `leads[].reused`. Request a full pair
+  when the existing observation is speculative or disputed.
 - Cases on one lead share an investigation. Separate leads from one
   assessment with identical source sets can also share one
   investigation if they cite the same paragraph pair or have the same
-  explicit `group` label. Keep different cases distinct. For an assessor
-  packet with `batch`, use separate facts with `"answers":0`, `"answers":1`
+  explicit `group` label. Give distinct labels to keep investigations
+  separate. Conflicting group suggestions leave that case on its own.
+- The coordinator automatically groups first attempts from one decision
+  without grouping hints when their assigned paths, parent questions and
+  ordered premises match. Cases needing two fresh readings stay separate
+  from those with a reused calculation. Opposite roles never share their
+  reused evidence. Retries and returns from prerequisites stay individual
+  and require two fresh readings.
+- For an assessor packet with `batch`, use separate facts with `"answers":0`, `"answers":1`
   and so on, each with its own impact on that question's premises.
   A reader or assessor can set `forQuestion` on a child lead to limit it to
   one batch index. When readers do this, the assessor gets a

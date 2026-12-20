@@ -20,11 +20,29 @@ test('residual views preserve all instructions, excerpts, slots, names and priva
   const { directories, guide, ...actual } = reviewerView(packet);
   assert.deepEqual(actual, expected);
   assert.deepEqual(directories.flatMap(([prefix, names]) => names.map(n => prefix + n)), available);
+  const saved = JSON.parse(JSON.stringify(reviewerView(packet)));
+  assert.deepEqual(reviewerView(saved), saved);
+  const legacy = { requestId: saved.requestId, phase: saved.phase, ...saved };
+  assert.equal(JSON.stringify(reviewerView(legacy)), JSON.stringify(legacy));
   assert.ok(guide);
   for (const invalid of [{ requests: [packet] }, { ...packet, phase: 'assess' },
-    { ...packet, read: ['surprise'] }, { ...packet, check: [] }, reviewerView(packet)]) {
+    { ...packet, read: ['surprise'] }, { ...packet, check: [] }, { ...reviewerView(packet), read: [] }]) {
     assert.throws(() => reviewerView(invalid), /original review packet/);
   }
+});
+
+test('saved views can page and select visible lines but cannot pretend to expand missing evidence', () => {
+  const { available, ...assignment } = packet;
+  const original = { ...assignment, phase: 'assess', read: ['[b:2-3]'], check: ['[b:3]'],
+    files: [{ path: 'b', text: 'before\r\nshown\nmore\nafter' }] };
+  const saved = JSON.parse(JSON.stringify(reviewerView(original)));
+  assert.deepEqual(reviewerView(saved), saved);
+  assert.deepEqual(reviewerView(saved, ['0:3']).files[0].spans, [[3, 3, 'more\n']]);
+  for (const request of [['0'], ['0:1-3'], ['0:3', '0:4']]) {
+    assert.throws(() => reviewerView(saved, request), /private source lookup/);
+  }
+  saved.files[0].spans[0][2] = 'shown\n';
+  assert.throws(() => reviewerView(saved, ['0:3']), /Incomplete source span/);
 });
 
 test('bounded pages preserve UTF-8 characters and resume exactly, even inside one long line', () => {

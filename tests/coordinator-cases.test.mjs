@@ -17,8 +17,8 @@ const assess = (s, facts, leads = []) => submit(s, { facts, leads });
 const fact = { read: 0, check: 0, conclusion: 'Usable line => the prompt returns the buffered text.' };
 const answer = { ...fact, impact: 'holds' };
 function coverage(s) {
-  const { units, lines } = s.next();
-  return { ...fact, lines, slots: [[0, units.length - 1]] };
+  const { checklist, lines } = s.next();
+  return { ...fact, lines, slots: [[0, checklist.count - 1]] };
 }
 
 test('only the independently corroborated case closes, even with identical source and full coverage', async t => {
@@ -110,6 +110,42 @@ test('one reused paragraph never seeds a second case, including a grouped reader
     [[cases[0]], 'read'], [[cases[0]], 'check'], [[cases[1]], 'read'],
   ]);
   assert.deepEqual(s.report().leads.map(q => q.reused), [undefined, { role: 'check', index: 1 }]);
+});
+
+test('automatic batches match the whole assigned path set regardless of order', async () => {
+  const fixture = 'examples/prompt.js';
+  const s = await openSession(null, {
+    ...input, files: [...input.files, { path: fixture, text: 'close([])' }],
+    settings: { activeOnly: true, retiredPaths: ['examples'] },
+  });
+  submit(s, { text: usable });
+  submit(s, { text: usable });
+  const paths = [fixture, 'prompt.js'];
+  const separate = ['Does close change the input?'];
+  assess(s, [coverage(s)], [
+    { cases: [cases[0]], paths }, { cases: separate }, { cases: [cases[1]], paths: [...paths].reverse() },
+  ]);
+  const [left, right, solo, other] = s.claim(4).requests;
+  for (const p of [left, right]) {
+    assert.deepEqual(p.cases, cases);
+    assert.deepEqual(p.assigned, paths);
+  }
+  for (const p of [solo, other]) {
+    assert.deepEqual(p.cases, separate);
+    assert.deepEqual(p.files.map(f => f.path), ['prompt.js']);
+  }
+});
+
+test('conflicting group suggestions stay separate from automatic batches', async () => {
+  const s = await openSession(null, input);
+  const others = ['What if the line is blank?', 'What if a line contains spaces?'];
+  submit(s, { text: usable, leads: [{ cases }, { cases: [others[0]] }] });
+  submit(s, { text: usable, leads: [{ cases: [...cases].reverse() }, { cases: [others[1]] }] });
+  assess(s, [coverage(s)]);
+  assert.equal(s.report().progress.open, 4);
+  assert.deepEqual(s.claim(6).requests.map(p => p.cases), [
+    [cases[0]], [cases[0]], [cases[1]], [cases[1]], others, others,
+  ]);
 });
 
 test('reader-raised cases need distinct local evidence even when both readers raise them', async () => {

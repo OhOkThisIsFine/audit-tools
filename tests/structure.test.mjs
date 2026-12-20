@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { expandChecklist } from '../src/coordinator/checklist.mjs';
 import { ranges } from '../src/coordinator/evidence.mjs';
 import { openSession } from '../src/coordinator/session.mjs';
 
@@ -16,8 +17,8 @@ const text = 'Calling `total` => the argument increases by one and then two. [to
 const submit = (s, data) => s.submit({ requestId: s.next().requestId, ...data });
 
 function judgment(s, conclusion, omit = []) {
-  const { units, lines } = s.next();
-  const slots = ranges(units.map(([slot]) => slot).filter(slot => !omit.includes(slot)));
+  const { checklist, lines } = s.next();
+  const slots = ranges(expandChecklist(checklist).map(([slot]) => slot).filter(slot => !omit.includes(slot)));
   return { facts: [{ read: 0, check: 0, lines, slots, conclusion }], leads: [] };
 }
 
@@ -39,10 +40,11 @@ test('two private inventories combine without losing one-sided bodies or same-li
   const assessment = s.next();
   s = await openSession(path);
   assert.deepEqual(s.next(), assessment);
-  assert.ok('structures' in assessment && 'units' in assessment);
+  assert.ok('structures' in assessment && 'checklist' in assessment);
   assert.deepEqual(assessment.structures.read, source);
-  assert.deepEqual(assessment.units.slice(-3).map(([, , label]) => label), ['total 1-3', 'add one 2-2', 'add two 2-2']);
-  const [slot, , label] = assessment.units.at(-1);
+  const units = expandChecklist(assessment.checklist);
+  assert.deepEqual(units.slice(-3).map(([, , label]) => label), ['total 1-3', 'add one 2-2', 'add two 2-2']);
+  const [slot, , label] = units.at(-1);
   const omitted = s.report().missing.find(u => u.label === label);
   submit(s, judgment(s, 'One SQL body => the argument is incremented by one and then two.', [slot]));
   assert.equal(s.report().complete, false);
@@ -76,11 +78,12 @@ test('disagreement or uncertainty keeps the file open and rediscovery preserves 
     const initial = s.report().missing;
     const pending = initial.filter(u => u.kind === 'structure' || u.kind === 'function').map(u => u.id);
     const assessment = s.next();
-    assert.ok('units' in assessment);
-    const omit = assessment.units.filter(([, kind]) => kind === 'structure' || kind === 'function').map(([slot]) => slot);
+    assert.ok('checklist' in assessment);
+    const units = expandChecklist(assessment.checklist);
+    const omit = units.filter(([, kind]) => kind === 'structure' || kind === 'function').map(([slot]) => slot);
     submit(s, judgment(s, conclusion, omit));
     assert.equal(s.report().complete, false);
-    assert.deepEqual(s.next().files, [file]);
+    assert.deepEqual(s.next().files, [{ index: 0, path: file.path, lines: 3, spans: [[1, 3, file.text]] }]);
     for (const structure of [source, source]) submit(s, { text, structure });
     assert.equal(s.report().coverage.function.required, 1);
     assert.equal(s.report().coverage.expression.required, 1);
@@ -98,8 +101,8 @@ test('one reader can supplement even a clean parse without cueing the second rea
   submit(s, { text: 'Executing the stored `SELECT 1 + 2` => the query would select three. [a.py:1]' });
   const omitted = s.report().missing.find(u => u.label === 'SQL sum 1-1');
   const assessment = s.next();
-  assert.ok('units' in assessment);
-  const [slot] = assessment.units.find(([, , label]) => label === omitted.label);
+  assert.ok('checklist' in assessment);
+  const [slot] = expandChecklist(assessment.checklist).find(([, , label]) => label === omitted.label);
   submit(s, judgment(s, 'The assignment => the query is stored as a string.', [slot]));
   assert.deepEqual(s.report().missing, [omitted]);
   assert.equal(s.report().complete, false);
@@ -141,8 +144,8 @@ test('recovered syntax still needs whole-file evidence and both readings', async
   const reply = judgment(s, 'Incomplete signature => the function cannot load.');
   reply.facts[0].lines = [[1, 1]];
   const assessment = s.next();
-  assert.ok('units' in assessment);
-  const position = assessment.units.findIndex(([, kind]) => kind === 'structure');
+  assert.ok('checklist' in assessment);
+  const position = expandChecklist(assessment.checklist).findIndex(([, kind]) => kind === 'structure');
   assert.ok(position >= 0);
   reply.facts[0].slots = [[position, position]];
   assert.throws(() => submit(s, reply), /outside common evidence/);
