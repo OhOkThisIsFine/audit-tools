@@ -10,10 +10,13 @@ import { isEnvelope, isNodeWorker, usageSummary, validateUsage } from './worker.
 import { createLookup, deliveries, readDependencies, readReservation } from './lookup.mjs';
 import { dependencyIndex, mergeRanges } from './selection.mjs';
 import { previewScope } from './scope.mjs';
-import { reviewerView } from './view.mjs';
+import { reviewGuide, reviewerView } from './view.mjs';
+import { connectionAnchors } from './anchors.mjs';
+import { citationPairs } from './pairing.mjs';
+import { createReviewer } from './reviewer.mjs';
 export { sourceFor } from './lookup.mjs';
 
-const version = 11;
+const version = 12;
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -55,6 +58,22 @@ function hostReceipt(value) {
   return structuredClone(value);
 }
 
+// Hints change the packet digest. Produce them before dispatch, without
+// changing which files were delivered or what a reply must establish.
+function guidedView(packet, dependencies) {
+  const details = {};
+  if (packet.phase === 'assess') {
+    const pairs = citationPairs(packet);
+    if (pairs.length) details.pairs = pairs;
+  } else if (packet.connections?.length) {
+    const anchors = connectionAnchors(packet, dependencies);
+    if (anchors.length) details.anchors = anchors;
+  }
+  const view = reviewerView({ ...packet, ...details });
+  view.guide = reviewGuide(view);
+  return view;
+}
+
 // Omit dir for an ephemeral benchmark attempt. A durable run stores the
 // snapshot once and regenerates requests from its accepted journal on resume.
 export async function openSession(dir, input = undefined) {
@@ -65,7 +84,7 @@ export async function openSession(dir, input = undefined) {
   } else {
     const stored = read(file('snapshot'));
     frozen = stored.frozen;
-    requireValue(frozen?.version === version,
+    requireValue(frozen?.version === version || frozen?.version === 11,
       'Unsupported journal version. Replay with the original coordinator or start a new review.');
     requireValue(stored.hash === hash(frozen), 'Changed snapshot');
     validateCases([frozen.item]);
@@ -113,8 +132,10 @@ export async function openSession(dir, input = undefined) {
   refresh();
 
   function packet(slot) {
-    const raw = state.request(slot.work, slot.phase);
-    return structuredClone(reviewerView({ requestId: slot.requestId, ...raw }));
+    const raw = { requestId: slot.requestId, ...state.request(slot.work, slot.phase) };
+    // Keep the exact dispatch bytes for existing journals, including live
+    // reservations. Never try another projection on a digest mismatch.
+    return structuredClone(frozen.version === 11 ? reviewerView(raw) : guidedView(raw, dependencies));
   }
 
   // An assessor can expand the union supplied by the two readers. A reader
@@ -141,6 +162,20 @@ export async function openSession(dir, input = undefined) {
     const slot = id === undefined ? ready.values().next().value : ready.get(id);
     if (id !== undefined) requireValue(slot, 'Stale or unexpected requestId');
     return slot ? packet(slot) : null;
+  }
+
+  // Keep the journal inside the trusted host. A private tool gets only
+  // the active role's formatted request, lookup and draft check.
+  function reviewer(id) {
+    assertCurrent();
+    requireValue(reservations.get(id)?.channel === 'manual', 'Expected a reserved manual reviewer');
+    return createReviewer(next(id), queries => {
+      assertCurrent();
+      return source(id, queries);
+    }, draft => {
+      assertCurrent();
+      return validate(id, draft);
+    });
   }
 
   function record(entry, replay) {
@@ -457,7 +492,8 @@ export async function openSession(dir, input = undefined) {
     }
   }
   return {
-    next, source, submit, submitResult, progress, report, claim, outstanding, assertCurrent,
+    journalVersion: frozen.version,
+    next, source, reviewer, submit, submitResult, progress, report, claim, outstanding, assertCurrent,
     validate: reply => validate(reply?.requestId, reply),
     answer: value => answer(value), retry: () => retry(), run,
   };

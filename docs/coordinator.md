@@ -120,8 +120,18 @@ attempt. Report actual failures and submit host receipts even if the attempt
 failed. A recorded attempt returns `ok:true` even when `submission.outcome`
 is `failed`. Its ID is retired. Any retry requires a fresh context.
 
-An empty `requests` array can mean the host is full, blocked or finished.
-Inspect `progress.outstanding`, `questionsForUser`, `parked` and `complete`.
+For new journals a routine accepted manual submission returns four counts
+in `progress`. Retire `submission.requestId` and add the newly returned
+requests. `active` counts all remaining reservations including new ones,
+`calls` counts recorded attempts, `parked` counts parked assignments and
+`waiting` counts owner questions. With no new requests and positive
+`active`, wait for the other reviewers.
+
+Expect full progress at startup, on claim, answer, retry, failure,
+reconciliation, a new or merged owner question, or when nobody is active.
+On a lost response or count mismatch, send `{"op":"progress"}` before
+dispatching anything else. This always returns full progress. Inspect
+`progress.outstanding`, `questionsForUser`, `parked` and `complete`.
 Progress includes coverage by kind, counts for calls, failures, decisions
 and findings, and the completion flags. Request the full report for evidence,
 missing units, usage and provisional decisions.
@@ -186,6 +196,42 @@ switch, it returns status. Keep the recorded result and submit only the
 remaining replies. Once `outstanding` is empty, use `next --worker SCRIPT`
 or `next --jobs N` to continue in the new mode.
 
+### Private reviewer tools
+
+In a persistent manual host, call `session.reviewer(requestId)` once for
+each active manual reservation. Bind its methods to just that reviewer.
+Keep the same instance for the duration of that review. This keeps the
+journal private and avoids a full replay per draft.
+
+| Method | Result |
+|---|---|
+| `reviewer.read()` | The assignment with original line numbers, expanded checklist slots, use sites or numbered accounts. |
+| `await reviewer.targets()` | Candidate target definitions in one private reader lookup. Inspect aliases and expand surrounding code as needed. |
+| `await reviewer.source(queries)` | A numbered lookup, including complete rereads and expanded filename results. |
+| `await reviewer.expand(paths)` | Fetch whole files and print only lines missing from earlier returns on this instance. Use `source(paths)` if earlier output was clipped or needs rereading. |
+| `await reviewer.validate(draft)` | Check the current draft with its original ID. Returns true or throws diagnostics. Submission is separate. |
+
+For a Node worker, import `createReviewer` from
+`audit-tools/src/coordinator/reviewer.mjs` and call `createReviewer(request)`.
+For an in-process callback use `createReviewer(request, lookup)`. Preserve
+the original packet for the delivery receipt. Send one representation to
+the reviewer and verify delivery at the model boundary. A formatted view
+normalizes line endings for display. The packet retains the exact source.
+
+The trusted host can also use these commands with a single saved packet.
+Pass only the output to the active reviewer. The first command works offline.
+For clipped displays, use `--bytes` and the reported `--offset` as for
+`view`. The commands with `--state` require an outstanding manual reservation.
+They use the same private source selectors as `source`. The standalone
+draft check reopens the journal. Prefer the persistent tool for repeated calls.
+
+```sh
+audit-tools coordinate read packet.json
+audit-tools coordinate read packet.json --state review-dir --targets
+audit-tools coordinate read packet.json --state review-dir --find total
+audit-tools coordinate read packet.json --state review-dir --validate draft.json
+```
+
 ### Compact evidence for one reviewer
 
 The CLI, callbacks and Node workers receive compact requests directly.
@@ -193,7 +239,7 @@ Pass one request to each fresh reviewer. For a batch, separate the members
 of `requests` first. Keep the batch, journal, other packets and prior
 answers out of the reviewer's context.
 
-Send the complete request in its original JSON key order. The task, settings
+For JSON delivery, send the complete request in its original key order. The task, settings
 and supplied source come first, so independent requests can have identical
 leading text even when their instructions and request IDs differ. File
 indices stay fixed. Keep the host's direction to treat source as evidence
@@ -210,6 +256,15 @@ files. `catalog.directories` gives `[prefix, direct file count]` pairs. An
 empty prefix names the root. Use [private search](#private-source-lookup)
 to find exact names or list the entire inventory.
 
+For each `connections` entry, organize evidence around the original use
+line and target. Keep both citations with the calculation. When available,
+`anchors` rows contain a zero-based connection index and candidate
+`[name, first, last]` definitions. These come from identifiers in the focus
+and named definitions in the frozen target. Names can be ambiguous, and
+some aliases, dynamic calls or unsupported languages have no match.
+Check the actual target privately. Coordinates alone grant no evidence.
+Each reader independently chooses cases, interpretation and extra source.
+
 Only the assessor sees both readings. Its view includes the full focus
 when supplied, all assigned and raised files in the packet, and the union
 of the supporting lines cited by **either** account. Overlapping and
@@ -218,6 +273,14 @@ when neither reader cited it. Inspect the surrounding control flow, other
 callers and contrary evidence before judging. Expand any relevant files,
 including uncited ones, via private source lookup below. If evidence is
 unavailable, leave unsupported judgments open.
+
+After both readings are sealed, optional `pairs` rows map a list of read
+paragraph indexes to a list of check paragraph indexes. Each combination
+shares one or more cited lines. More shared paths appear first, with ties
+in paragraph order. Open observations and incompatible assigned cases
+stay out of the suggestions. Inspect both accounts in full. Confirm the
+same case and effect, keep disagreements open and account for every
+paragraph. No pairing, credit or resolution is automatic.
 
 Each file has a zero-based `index`, original `path`, physical line count
 `lines` and `spans` of `[first, last, text]` with original line endings.
@@ -443,7 +506,11 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-Use a new directory for this protocol (journal version 11). Combined
+New journals use version 12. Existing version 11 journals keep their
+original packet digests and full progress responses, including on later
+assignments. The numbered display works on those saved packets. Automatic
+anchors, citation matches and shorter refills require a new journal.
+Never change a journal version by hand. Combined
 lookups can record whole files and ranges together. Follow-up grouping
 affects the dispatch order and request IDs. Packet hashes include
 the JSON key order. Replay older records with the original package,

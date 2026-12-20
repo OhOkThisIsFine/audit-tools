@@ -74,15 +74,14 @@ export function readReservation(path) {
 }
 
 // A lookup does not need to reconstruct the entire review journal.
-export function sourceFor(dir, requestId, paths) {
+function manualReservation(dir, requestId) {
   requireValue(typeof requestId === 'string' && /^[a-f0-9]{64}$/.test(requestId), 'Invalid requestId');
   const marker = join(dir, 'sent-' + requestId + '.json');
   requireValue(existsSync(marker), 'No outstanding reservation for this requestId');
   const sent = readReservation(marker);
   requireValue(sent.requestId === requestId && ['read', 'check', 'assess'].includes(sent.phase) &&
     sent.dispatch.channel === 'manual' && nonempty(sent.snapshot), 'Expected a reserved manual reviewer');
-  const assessing = sent.phase === 'assess';
-  if (assessing) requireValue(Array.isArray(sent.paths), 'Missing assessor packet paths');
+  if (sent.phase === 'assess') requireValue(Array.isArray(sent.paths), 'Missing assessor packet paths');
   // An accepted reply retires the ID even if cleanup left the marker behind.
   const { ordinal } = sent;
   requireValue(Number.isSafeInteger(ordinal) && ordinal >= 0, 'Invalid reservation offset');
@@ -91,7 +90,19 @@ export function sourceFor(dir, requestId, paths) {
     if (!existsSync(path)) break;
     requireValue(read(path).reply?.requestId !== requestId, 'No outstanding reservation for this requestId');
   }
-  return readFrozen(dir, requestId, paths, sent.snapshot, assessing ? new Set(sent.paths) : undefined);
+  return sent;
+}
+
+// Check even a request that produces no queries, e.g. no named targets.
+export function verifyPacket(dir, packet) {
+  const sent = manualReservation(dir, packet?.requestId);
+  requireValue(sent.dispatch.packetDigest === createHash('sha256').update(JSON.stringify(packet)).digest('hex'),
+    'Saved packet differs from the reserved request');
+}
+
+export function sourceFor(dir, requestId, paths) {
+  const sent = manualReservation(dir, requestId);
+  return readFrozen(dir, requestId, paths, sent.snapshot, sent.phase === 'assess' ? new Set(sent.paths) : undefined);
 }
 
 // The frozen manifest binds the parser output independently of the source.

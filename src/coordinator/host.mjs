@@ -4,6 +4,17 @@ import { onlyFields, requireValue } from './evidence.mjs';
 import { sourceView } from './paths.mjs';
 import { isEnvelope } from './worker.mjs';
 
+// The host retires submission.requestId and adds the new requests. While
+// manual work continues the counts suffice to check that handoff. A claim
+// or explicit progress read always recovers the full list, even after EOF.
+export function refillProgress(progress, submission) {
+  const { calls, outstanding, parked, questionsForUser } = progress;
+  if (submission?.outcome !== 'accepted' || submission.reconciled || !outstanding.length ||
+      outstanding.some(r => r.channel !== 'manual') ||
+      questionsForUser.some(q => q.origins.includes(submission.requestId))) return progress;
+  return { calls, active: outstanding.length, parked, waiting: questionsForUser.length };
+}
+
 // This channel belongs to the trusted host. Only an individual request,
 // lookup result or correction belongs in a reviewer's context.
 export function exchange(session, jobs, command) {
@@ -52,7 +63,8 @@ export function exchange(session, jobs, command) {
   // rejected reply. Reconcile uncertain automatic work before manual claims.
   const blocked = submission?.reconciled || session.outstanding().some(r => r.channel !== 'manual');
   const requests = blocked ? [] : session.claim(jobs).requests;
-  const progress = session.progress();
+  // Existing hosts can depend on the full outstanding list at every step.
+  const progress = session.journalVersion === 11 ? session.progress() : refillProgress(session.progress(), submission);
   return submission ? { ok: true, submission, requests, progress } : { ok: true, requests, progress };
 }
 
