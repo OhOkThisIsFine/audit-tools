@@ -27,7 +27,8 @@ async function review(packet, lookup) {
     let text = conclusion + ' [' + focus + ':1-' + lines + ']';
     await assert.rejects(async () => lookup.validate({ requestId: 'another', text }), /reservation/);
     if (focus === 'a.js') {
-      assert.deepEqual(packet.directories, [['lib/', ['b.js', 'c.js']]]);
+      assert.deepEqual(packet.catalog, { count: 3, directories: [['', 1], ['lib/', 2]] });
+      assert.deepEqual(await lookup([{ paths: 'lib/' }]), ['lib/b.js', 'lib/c.js']);
       await assert.rejects(async () => lookup.validate({ requestId, text: text + ' [lib/b.js:2]' }), /outside/);
       if (phase === 'read') {
         const path = 'lib/b.js';
@@ -42,7 +43,8 @@ async function review(packet, lookup) {
     return draft;
   }
   if (focus === 'a.js') {
-    assert.equal(packet.directories, undefined);
+    assert.equal(packet.catalog, undefined);
+    assert.deepEqual(await lookup([{ paths: '' }]), ['a.js', 'lib/b.js']);
     assert.equal(packet.files.length, 2);
     assert.deepEqual(packet.files[1], {
       index: 1, path: 'lib/b.js', lines: 2, spans: [[2, 2, 'export const one = 1;\r\n']],
@@ -54,7 +56,7 @@ async function review(packet, lookup) {
     assert.deepEqual(await lookup([path]), [files[1]]);
   }
   const draft = { requestId, leads: [], facts: [{ read: 0, check: 0, conclusion, lines: packet.lines,
-    slots: [[0, packet.units.length - 1]] }] };
+    slots: [[0, packet.checklist.count - 1]] }] };
   assert.equal(await lookup.validate(draft), true);
   return draft;
 }

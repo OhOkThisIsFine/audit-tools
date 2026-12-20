@@ -52,14 +52,15 @@ test('serve resumes without redispatch, isolates lookups and accepts corrected r
   const requestId = right.requestId;
   const query = { op: 'source', requestId, queries: [{ path: 'units.js', start: 2, end: 2 }] };
   const text = 'Reading `units` => miles. [units.js:2]';
-  const [resume, claim, source, invalid, valid, unchanged] = serve(slots, [
-    { op: 'claim' }, query,
+  const [resume, claim, names, source, invalid, valid, unchanged] = serve(slots, [
+    { op: 'claim' }, { ...query, queries: [{ paths: 'units' }] }, query,
     { op: 'submit', value: { requestId, text: 'Reading `units` => miles. [units.js:1]' } },
     { op: 'validate', value: { requestId, text } },
     { op: 'progress' },
   ]);
   assert.deepEqual(resume, { ok: true, requests: [], progress: start.progress });
   assert.deepEqual(claim, resume);
+  assert.deepEqual(names, { ok: true, files: ['units.js'] });
   assert.deepEqual(source, { ok: true, files: [{ ...query.queries[0], text: 'export const units = "miles";' }] });
   rejected(invalid, requestId);
   assert.match(invalid.error, /outside delivered source/);

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
+import { expandChecklist } from '../src/coordinator/checklist.mjs';
 import { openSession, sourceFor } from '../src/coordinator/session.mjs';
 
 const files = ['a.py', 'b.py'].map(path => ({ path, text: 'one = 1' }));
@@ -17,9 +18,9 @@ function workspace(t) {
 }
 
 function reply(packet) {
-  const { phase, focus, requestId, lines, units } = packet;
+  const { phase, focus, requestId, lines, checklist } = packet;
   if (phase !== 'assess') return { requestId, text: text(focus) };
-  return { requestId, leads: [], facts: [{ read: 0, check: 0, lines, slots: [[0, units.length - 1]],
+  return { requestId, leads: [], facts: [{ read: 0, check: 0, lines, slots: [[0, checklist.count - 1]],
     conclusion: 'Reading the binding => the result is 1.' }] };
 }
 
@@ -164,7 +165,7 @@ test('independent readers can finish in reverse order for unsupported languages'
       units: [['expression', 1, 1, 'bind name']] } });
   }
   const [assess] = s.claim(2).requests;
-  assert.ok('units' in assess && assess.units.some(u => u[1] === 'expression'));
+  assert.ok('checklist' in assess && expandChecklist(assess.checklist).some(u => u[1] === 'expression'));
   s.submit(reply(assess));
   assert.equal(s.report().complete, true);
 });

@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { expandChecklist } from '../src/coordinator/checklist.mjs';
 import { ranges } from '../src/coordinator/evidence.mjs';
 import { openSession } from '../src/coordinator/session.mjs';
 import { nodeWorker } from '../src/coordinator/worker.mjs';
@@ -13,8 +14,8 @@ const account = 'For 1 and 2 => `a + b` returns 3. [a.js:1-3]';
 const submit = (s, data) => s.submit({ requestId: s.next().requestId, ...data });
 
 function decision(s, extra = {}, omit = []) {
-  const { lines, units } = s.next();
-  const slots = ranges(units.map(([slot]) => slot).filter(slot => !omit.includes(slot)));
+  const { lines, checklist } = s.next();
+  const slots = ranges(expandChecklist(checklist).map(([slot]) => slot).filter(slot => !omit.includes(slot)));
   return {
     facts: [{ read: 0, check: 0, lines, slots,
       conclusion: 'Adding the two quantities => their sum is returned directly.', ...extra }],
@@ -53,8 +54,8 @@ test('an empty assurance, a citation or a declaration alone cannot fill a body',
   submit(another, { text: 'The `total` declaration => callers may pass two arguments. [a.js:1]' });
   submit(another, { text: account });
   const request = another.next();
-  assert.ok('units' in request);
-  const body = request.units.findIndex(([, kind]) => kind === 'function');
+  assert.ok('checklist' in request);
+  const body = expandChecklist(request.checklist).findIndex(([, kind]) => kind === 'function');
   assert.ok(body >= 0);
   assert.throws(() => submit(another, decision(another, { lines: [], slots: [[body, body]] })), /Unit outside/);
   assert.throws(() => submit(another, decision(another)), /Line outside/);
@@ -63,8 +64,8 @@ test('an empty assurance, a citation or a declaration alone cannot fill a body',
 test('slot ranges are packet-local, inclusive and disjoint, and invalid selections grant no partial credit', async () => {
   const s = await pair();
   const packet = s.next();
-  assert.ok('units' in packet);
-  const count = packet.units.length;
+  assert.ok('checklist' in packet);
+  const count = packet.checklist.count;
   assert.ok(count > 2);
   for (const slots of [
     [[0]], [[0, 1, 2]], [[-1, 0]], [[0, count]], [[0, 1.5]], [[1, 0]],
@@ -113,9 +114,10 @@ test('a missing operand remains open despite complete lines, function and module
   submit(s, { text: full });
   submit(s, { text: 'Calling `total` with 1 and 2 => 3, independent of the comment. [a.js:1-4]' });
   const request = s.next();
-  assert.ok('units' in request);
-  assert.deepEqual(request.units.map(([slot]) => slot), request.units.map((_, position) => position));
-  const [slot, kind, label] = request.units.find(([, , name]) => name.startsWith('BinaryExpression'));
+  assert.ok('checklist' in request);
+  const units = expandChecklist(request.checklist);
+  assert.deepEqual(units.map(([slot]) => slot), units.map((_, position) => position));
+  const [slot, kind, label] = units.find(([, , name]) => name.startsWith('BinaryExpression'));
   const omitted = s.report().missing.find(u => u.label === label);
   submit(s, decision(s, {}, [slot]));
   const { coverage, missing, complete } = s.report();
@@ -126,7 +128,7 @@ test('a missing operand remains open despite complete lines, function and module
   assert.deepEqual(missing, [omitted]);
   const residual = s.next();
   assert.ok('remaining' in residual);
-  assert.deepEqual(residual.remaining.units, [[0, kind, label]]);
+  assert.deepEqual(expandChecklist(residual.remaining.checklist), [[0, kind, label]]);
   assert.deepEqual(s.next().excerpts, [{ ...source, start: 1, end: 3 }]);
   assert.deepEqual(s.next().files, []);
   assert.throws(() => submit(s, { text: full }), /outside/);
@@ -151,8 +153,8 @@ test('an extra focus line extends the original excerpt without delivering the en
   submit(s, { text: full });
   submit(s, { text: full });
   const p = s.next();
-  assert.ok('units' in p);
-  const [slot] = p.units.find(([, , label]) => label.startsWith('BinaryExpression'));
+  assert.ok('checklist' in p);
+  const [slot] = expandChecklist(p.checklist).find(([, , label]) => label.startsWith('BinaryExpression'));
   submit(s, decision(s, {}, [slot]));
   s.source(s.next().requestId, [{ path: file.path, start: 4, end: 4 }]);
   submit(s, { text: account.replace('1-3', '1-4') });
@@ -208,8 +210,8 @@ test('a one-sided observation cannot disappear in comparison', async () => {
 test('a fresh lead can cover the missing module but each decision remains explicit', async () => {
   const s = await pair();
   const request = s.next();
-  assert.ok('units' in request);
-  const [moduleSlot, kind, label] = request.units.find(([, type]) => type === 'module');
+  assert.ok('checklist' in request);
+  const [moduleSlot, kind, label] = expandChecklist(request.checklist).find(([, type]) => type === 'module');
   const first = decision(s, { finding: 'A first independent issue.' }, [moduleSlot]);
   first.leads.push({ cases: ['Can a preceding call change this result?'] });
   assert.throws(() => submit(s, { ...first, unresolved: ['unknown'] }), /Unexpected field/);
@@ -217,7 +219,7 @@ test('a fresh lead can cover the missing module but each decision remains explic
   assert.equal(s.report().pending, 1);
   const lead = s.next();
   assert.ok('remaining' in lead);
-  assert.deepEqual(lead.remaining.units, [[0, kind, label]]);
+  assert.deepEqual(expandChecklist(lead.remaining.checklist), [[0, kind, label]]);
   submit(s, { caseParagraphs: [0], text: 'Each call binds local parameters => `a + b` uses only this call’s inputs. [a.js:1-3]' });
   submit(s, { caseParagraphs: [0], text: 'No shared state in `total` => preceding calls cannot change the sum. [a.js:1-3]' });
   submit(s, decision(s, { answers: true, impact: 'holds', finding: 'Another issue at the same site.',

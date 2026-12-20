@@ -17,6 +17,7 @@ audit-tools coordinate retry --state DIR [--jobs N] [--worker SCRIPT]
 audit-tools coordinate next --state DIR --request ID
 audit-tools coordinate view PACKET [INDEX[:LINE[-END]] ...] [--bytes N [--offset N]]
 audit-tools coordinate source --state DIR --request ID PATH...
+audit-tools coordinate source --state DIR --request ID --paths [TEXT ...]
 audit-tools coordinate source --state DIR --request ID SELECTOR [--context N] [-- PATH...]
 audit-tools coordinate source --state DIR --request ID --query FILE
 audit-tools coordinate status --state DIR
@@ -39,6 +40,8 @@ to select delivered files or inclusive line ranges by index. --bytes limits
 stdout to a UTF-8 page and reports the next byte offset on stderr.
 Use next --request to recover one reservation. Use source for private frozen
 files within the same invocation. Assessors can expand only indexed files.
+--paths lists all allowed paths or those containing any supplied literal
+substring (case-sensitive). Use -- before terms starting with a hyphen.
 Use --symbol NAME or --callers NAME for indexed functions and calls.
 --find TEXT searches literal text in all allowed files, even skipped paths.
 Use --lines START[-END] or --enclosing LINE with exact paths. Lines start
@@ -51,7 +54,7 @@ When reservations prevent a mode switch, submit and answer save progress
 and print status. Finish outstanding replies before switching with next.
 status prints the report without dispatching work. Inspect complete for gaps.`;
 
-const selectors = ['symbol', 'callers', 'find', 'lines', 'enclosing', 'query'];
+const selectors = ['paths', 'symbol', 'callers', 'find', 'lines', 'enclosing', 'query'];
 
 async function sourceQueries(values, paths) {
   const selected = selectors.filter(key => values[key] !== undefined);
@@ -62,6 +65,10 @@ async function sourceQueries(values, paths) {
   const [key] = selected;
   const value = values[key];
   if (selected.length !== 1 || !value) throw new Error(usage);
+  if (key === 'paths') {
+    if (values.context !== undefined) throw new Error(usage);
+    return (paths.length ? paths : ['']).map(text => ({ paths: text }));
+  }
   if (key === 'query') {
     if (paths.length || values.context !== undefined) throw new Error(usage);
     const queries = JSON.parse(await readFile(value, 'utf8'));
@@ -96,7 +103,7 @@ export async function coordinateCLI(args) {
       bytes: { type: 'string' }, offset: { type: 'string' },
       symbol: { type: 'string' }, callers: { type: 'string' }, find: { type: 'string' },
       lines: { type: 'string' }, enclosing: { type: 'string' }, context: { type: 'string' },
-      query: { type: 'string' },
+      query: { type: 'string' }, paths: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });

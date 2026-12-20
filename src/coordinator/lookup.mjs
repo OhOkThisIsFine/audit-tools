@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { nonempty, requireValue } from './evidence.mjs';
+import { nonempty, onlyFields, requireValue } from './evidence.mjs';
 import { dependencyIndex, mergeRanges, selectSource } from './selection.mjs';
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -16,6 +16,16 @@ export function createLookup(files, dir = undefined, requestId = undefined,
   function lookup(paths) {
     const names = Array.isArray(paths) ? [...paths] : [];
     if (names.length && names.every(q => q && typeof q === 'object' && !Array.isArray(q))) {
+      if (names.some(q => Object.hasOwn(q, 'paths'))) {
+        const terms = names.map(q => {
+          onlyFields(q, ['paths']);
+          requireValue(typeof q.paths === 'string', 'Expected a literal path substring');
+          return q.paths;
+        });
+        // Match the frozen order even for assessors whose packet follows
+        // evidence order. Discovering names delivers no source lines.
+        return [...index.keys()].filter(path => terms.some(term => path.includes(term))).sort();
+      }
       const rows = selectSource(index, dependencies, names);
       if (rows.length) {
         const ranges = rows.map(({ path, start, end }) => ({ path, start, end }));

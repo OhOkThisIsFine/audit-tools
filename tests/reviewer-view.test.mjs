@@ -39,8 +39,9 @@ test('private views join both accounts only at assessment and preserve the froze
   const session = await openSession(dir, { task: 'Check one.', files });
   const [left, check] = session.claim(2).requests;
   const digests = [digest(left), digest(check)];
-  assert.ok('directories' in left);
-  assert.deepEqual(left.directories, [['lib/', ['left.js', 'right.js', 'unused.js', 'withheld.js']]]);
+  assert.ok('catalog' in left);
+  assert.deepEqual(left.catalog, { count: 5, directories: [['', 1], ['lib/', 4]] });
+  assert.equal('directories' in left, false);
   assert.deepEqual(left.files, [{ index: 0, path: 'a.js', lines: 1, spans: [[1, 1, files[0].text]] }]);
   assert.deepEqual(check.files, left.files);
   assert.equal('available' in check, false);
@@ -58,9 +59,9 @@ test('private views join both accounts only at assessment and preserve the froze
   resumed.submit({ requestId: right.requestId, text: second });
 
   const [view] = resumed.claim(1).requests;
-  assert.ok('units' in view);
+  assert.ok('checklist' in view);
   digests.push(digest(view));
-  assert.equal('directories' in view, false);
+  assert.equal('catalog' in view, false);
   assert.deepEqual(view.read, [first]);
   assert.deepEqual(view.check, [second]);
   assert.deepEqual(view.files, [
@@ -85,7 +86,7 @@ test('private views join both accounts only at assessment and preserve the froze
   assert.deepEqual(recovered.next(view.requestId), view);
   recovered.submit({ requestId: view.requestId, leads: [], facts: [{
     read: 0, check: 0, conclusion: 'The exported constant => callers receive 1.',
-    lines: view.lines, slots: [[0, view.units.length - 1]],
+    lines: view.lines, slots: [[0, view.checklist.count - 1]],
   }] });
   assert.throws(() => sourceFor(dir, view.requestId, ['lib/unused.js']), /outstanding/);
   const report = recovered.report();

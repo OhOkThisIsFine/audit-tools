@@ -99,10 +99,10 @@ const files = [
 ];
 
 function assess(session) {
-  const { requestId, phase, lines, units } = session.next();
+  const { requestId, phase, lines, checklist } = session.next();
   assert.equal(phase, 'assess');
   session.submit({ requestId, facts: [{
-    read: 0, check: 0, lines, slots: [[0, units.length - 1]],
+    read: 0, check: 0, lines, slots: [[0, checklist.count - 1]],
     conclusion: 'Importing state => callers get ready.',
   }], leads: [] });
 }

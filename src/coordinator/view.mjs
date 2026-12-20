@@ -1,6 +1,7 @@
 import { nonempty, requireValue } from './evidence.mjs';
 import { selectDelivered, sourceWindows } from './windows.mjs';
 
+// Offline packets from older hosts must retain all their filenames.
 // Group consecutive siblings without normalizing, sorting or changing names.
 // A prefix includes its final slash. An empty prefix denotes the root.
 function directories(paths) {
@@ -14,15 +15,42 @@ function directories(paths) {
   return groups;
 }
 
+function guide(packet, windows) {
+  const { phase, catalog, remaining } = packet;
+  const checklist = packet.checklist ?? remaining?.checklist;
+  const notes = ['Spans [first,last,verbatim text] use original lines. "lines" counts all file lines.'];
+  if (checklist?.count) {
+    notes.push('Checklist [kind,rows] starts rows with slots.');
+    if (checklist.groups.some(([key]) => key.includes('@'))) {
+      notes.push('For kind@line, trailing columns are inclusive.');
+    }
+  }
+  if (phase === 'assess') {
+    if (windows.some(f => f.lines && (f.spans.length !== 1 || f.spans[0][0] !== 1 || f.spans[0][1] !== f.lines))) {
+      notes.push('Expand missing spans for context and contrary evidence.');
+    }
+  } else if (catalog) {
+    notes.push('Catalog directories are [prefix,file count]. Search frozen paths with [{paths:"substring"}] ' +
+      'or list all with [{paths:""}]. Names alone cannot support citations.');
+  } else {
+    notes.push('Join each directory prefix to its names for private frozen lookup.');
+  }
+  notes.push('Private lookups [{symbol},{callers},{find},{path,start,end},{path,enclosing:line}], ' +
+    'optional path and context. Verify candidates and aliases via literal find or full files [path].');
+  return notes.join(' ');
+}
+
 // Project once, before hashing and dispatch. Also accept saved requests for
 // local paging and selections without consulting a checkout or the journal.
 export function reviewerView(packet, selections = []) {
   const { requestId, phase, files, available, ...rest } = packet ?? {};
   const assessing = phase === 'assess';
+  const catalog = !assessing && available === undefined &&
+    Array.isArray(rest.catalog?.directories) && Number.isSafeInteger(rest.catalog.count);
   if (nonempty(rest.guide) && nonempty(requestId) && Array.isArray(files) &&
       files.every((f, i) => f?.index === i && Array.isArray(f.spans)) &&
-      (assessing ? Array.isArray(rest.read) && Array.isArray(rest.check) :
-        ['read', 'check'].includes(phase) && Array.isArray(rest.directories) &&
+      (assessing ? rest.catalog === undefined && Array.isArray(rest.read) && Array.isArray(rest.check) :
+        ['read', 'check'].includes(phase) && (catalog || Array.isArray(rest.directories)) &&
         rest.read === undefined && rest.check === undefined)) {
     return selections.length ? { requestId, files: selectDelivered(files, selections) } : packet;
   }
@@ -30,8 +58,9 @@ export function reviewerView(packet, selections = []) {
     Array.isArray(files) && files.every(f => nonempty(f?.path) && typeof f.text === 'string') &&
     Array.isArray(rest.excerpts) &&
     (assessing
-      ? available === undefined && Array.isArray(rest.read) && Array.isArray(rest.check)
-      : ['read', 'check'].includes(phase) && Array.isArray(available) && available.every(nonempty) &&
+      ? available === undefined && rest.catalog === undefined && Array.isArray(rest.read) && Array.isArray(rest.check)
+      : ['read', 'check'].includes(phase) &&
+        (catalog || (rest.catalog === undefined && Array.isArray(available) && available.every(nonempty))) &&
         rest.read === undefined && rest.check === undefined),
   'Expected one original review packet');
   const windows = sourceWindows(packet, selections);
@@ -41,14 +70,8 @@ export function reviewerView(packet, selections = []) {
   if (assessing) rest.excerpts = rest.excerpts.filter(e => !windows.some(f => f.path === e.path));
   return {
     requestId, phase, ...rest,
-    guide: 'File spans are [first line,last line,verbatim text]. lines counts all physical lines. ' +
-      (assessing
-        ? 'Supporting files may show only cited lines or none. Inspect surrounding logic and contrary evidence before judging. '
-        : 'Join each directory prefix to its names for private frozen lookup. ') +
-      'Batch private lookups [{symbol}, {callers}, {find}, {path,start,end}, {path,enclosing:line}]. ' +
-      'Optional path and context lines. Indexed names are candidates. Check aliases and missing context ' +
-      'with literal find or full files [path] before deciding. Cite original paths and lines.',
-    ...(assessing ? {} : { directories: directories(available) }),
+    guide: guide(packet, windows),
+    ...(assessing || catalog ? {} : { directories: directories(available) }),
     files: windows,
   };
 }

@@ -18,6 +18,14 @@ export async function review(snapshot, collectDependencies = true) {
   const { units, gaps, syntax, dependencies } = await inventory(selected, collectDependencies);
   const syntaxByPath = new Map(syntax.map(row => [row.path, row]));
   const index = new Map(files.map(f => [f.path, f]));
+  // Show every directory, including skipped paths available as evidence.
+  // Names remain searchable through this reader's private frozen lookup.
+  const directories = new Map();
+  for (const path of index.keys()) {
+    const prefix = path.slice(0, path.lastIndexOf('/') + 1);
+    directories.set(prefix, (directories.get(prefix) ?? 0) + 1);
+  }
+  const catalog = { count: index.size, directories: [...directories] };
   const sourceLines = new Map(files.map(f => [f.path, splitLines(f.text)]));
   const grouped = new Map(selected.map(f => [f.path, []]));
   const counts = new Map(files.map(f => [f.path, physicalLines(f.text)]));
@@ -146,7 +154,7 @@ export async function review(snapshot, collectDependencies = true) {
         diagnosticCount: syntaxInfo.diagnostics.length } : {}),
       ...(connections.length ? { connections } : {}),
       ...(consumers.get(focus).length ? { consumers: consumers.get(focus) } : {}),
-      available: [...index.keys()].filter(p => !paths.has(p)),
+      catalog,
       ...(current.parent && current.units.length ? { remaining: targets(current.units) } : {}),
     };
   }

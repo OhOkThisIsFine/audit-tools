@@ -17,8 +17,8 @@ const assess = (s, facts, leads = []) => submit(s, { facts, leads });
 const fact = { read: 0, check: 0, conclusion: 'Usable line => the prompt returns the buffered text.' };
 const answer = { ...fact, impact: 'holds' };
 function coverage(s) {
-  const { units, lines } = s.next();
-  return { ...fact, lines, slots: [[0, units.length - 1]] };
+  const { checklist, lines } = s.next();
+  return { ...fact, lines, slots: [[0, checklist.count - 1]] };
 }
 
 test('only the independently corroborated case closes, even with identical source and full coverage', async t => {

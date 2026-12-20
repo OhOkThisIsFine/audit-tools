@@ -29,9 +29,9 @@ function submit(session, reply) {
 }
 
 function cover(session, extra = {}, leads = []) {
-  const { lines, units } = session.next();
+  const { lines, checklist } = session.next();
   return submit(session, {
-    facts: [{ ...fact, lines, slots: [[0, units.length - 1]], ...extra }], leads,
+    facts: [{ ...fact, lines, slots: [[0, checklist.count - 1]], ...extra }], leads,
   });
 }
 

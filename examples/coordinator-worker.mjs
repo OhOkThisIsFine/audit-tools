@@ -31,7 +31,7 @@ function respond() {
   };
   return {
     facts: [{
-      read: 0, check: 0, lines: [[1, 3]], slots: [[0, job.units.length - 1]],
+      read: 0, check: 0, lines: [[1, 3]], slots: [[0, job.checklist.count - 1]],
       conclusion: 'Negating count for slice => a suffix for positive counts and the entire array at zero.',
       finding: claim,
     }],

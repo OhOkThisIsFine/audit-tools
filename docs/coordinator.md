@@ -99,7 +99,8 @@ one and includes previously outstanding work.
 
 | Example command, one per line | Result |
 |---|---|
-| `{"op":"source","requestId":"ID","queries":[{"symbol":"total"},{"callers":"total"}]}` | Private `files` with [source matches](#private-source-lookup). A list of paths returns whole files. |
+| `{"op":"source","requestId":"ID","queries":[{"paths":"orders"}]}` | Private `files` containing matching path strings only. |
+| `{"op":"source","requestId":"ID","queries":[{"symbol":"total"},{"callers":"total"}]}` | Private `files` with [source matches](#private-source-lookup). A list of exact path strings returns whole files. |
 | `{"op":"validate","value":{"requestId":"ID","text":"..."}}` | Optional draft check for the active manual reservation. Success returns only `ok` and `requestId`. |
 | `{"op":"submit","value":{"requestId":"ID","text":"..."}}` | Record a reply or [host envelope](#delivery-and-overhead). Return `submission` with the outcome, then refill. |
 | `{"op":"answer","value":{"requestId":"ID","answer":"..."}}` | Record operator clarification and refill. |
@@ -192,10 +193,13 @@ of `requests` first. Keep the batch, journal, other packets and prior
 answers out of the reviewer's context.
 
 The request includes instructions, task, excerpts, questions, original
-slot numbers and all other review fields. Each reader receives
-every line of its supplied files. For private lookups, reconstruct each
-available path by joining a `directories` prefix and one of its names.
-Keep the slash in the prefix. An empty prefix names the root.
+slot numbers and all other review fields. Each reader receives every line
+of its supplied files, direct connections and known consumers. Look beyond
+these links for unrecognized callers, tests or contrary evidence.
+`catalog.count` counts all frozen paths including supplied and skipped
+files. `catalog.directories` gives `[prefix, direct file count]` pairs. An
+empty prefix names the root. Use [private search](#private-source-lookup)
+to find exact names or list the entire inventory.
 
 Only the assessor sees both readings. Its view includes the full focus
 when supplied, all assigned and raised files in the packet, and the union
@@ -229,8 +233,11 @@ that offset and concatenate stdout bytes in order before parsing JSON.
 Pages end at UTF-8 character boundaries. Recover any clipped output before
 reviewing or recording delivery.
 
-When updating a worker, read `files[].spans` in place of `files[].text`
-and `directories` in place of `available`. Use the complete compact
+When updating a worker, read `files[].spans` in place of `files[].text`,
+`catalog` and path search in place of `available` or `directories`, and
+`checklist` in place of the numbered `units` array. The same change
+applies to `remaining.checklist`. A saved older packet still retains its
+own filenames and numbering when opened with `view`. Use the complete compact
 request for the receipt digest. A selection alone cannot attest to full
 delivery. In the journal, `calls[].paths` includes indexed files while
 `calls[].dispatch.ranges` counts the spans and subsequent source delivered
@@ -246,6 +253,8 @@ to reviewers. For manual review the host supplies that reviewer's outstanding
 ID and relays only the result.
 
 ```sh
+audit-tools coordinate source --state review-dir --request ID --paths
+audit-tools coordinate source --state review-dir --request ID --paths orders tests/
 audit-tools coordinate source --state review-dir --request ID --symbol total
 audit-tools coordinate source --state review-dir --request ID --callers total --context 2
 audit-tools coordinate source --state review-dir --request ID --find 'total' -- lib/orders.ts
@@ -255,7 +264,17 @@ audit-tools coordinate source --state review-dir --request ID --query queries.js
 audit-tools coordinate source --state review-dir --request ID -- path/to/file another/path
 ```
 
-For `--query`, supply a JSON array like this one.
+Pass `--paths` alone to list every authorized path in frozen order. Add
+case-sensitive literal substrings to match any of them. Use `--` before
+terms starting with a hyphen. In a worker, use `await readSource([{paths:''}])`
+or `await readSource([{paths:'orders'}, {paths:'tests/'}])`. This returns
+exact strings without duplicates. Only readers can search the whole snapshot.
+Assessors can search their indexed files. Keep name searches separate from
+source queries. Listing a name delivers no source, authorizes no citation
+and adds no file to the assessment.
+
+For `--query`, supply a JSON array of path searches or source queries like
+the following.
 
 ```json
 [
@@ -387,7 +406,7 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-Use a new directory for this protocol (journal version 7). Packet hashes
+Use a new directory for this protocol (journal version 8). Packet hashes
 include the delivery format. Replay older records with the original package,
 for example `npx audit-tools@0.63.0 coordinate status --state review-dir`.
 Replay preserves the original decisions. A previously accepted compound
@@ -492,8 +511,34 @@ Compare both accounts with the source. Check each selected operation and
 its exceptions. Evaluate whole functions over all their exits and whole
 modules over their observable interactions and state. Group only selections
 supported by the same calculation. The packet contains zero-based paragraph
-arrays `read` and `check`, remaining line ranges and `units` in the form
-`[slot, kind, label]`. A partial assessment could return
+arrays `read` and `check`, remaining line ranges and a `checklist`.
+Each row in `checklist.groups` starts with its explicit zero-based slot.
+Group positions have no role in credit. `checklist.count` is the number of
+slots. Each group consists of a kind and consecutive rows, for example
+
+```json
+[
+  ["module", ["0 Module"]],
+  ["function", ["1 FunctionDeclaration recent 1:1-3:1"]],
+  ["expression@2", ["2 CallExpression 10-28", "3 Identifier 10-14"]],
+  ["interaction", ["4 Line 2 uses lib/items.js"]]
+]
+```
+
+The suffix `@2` applies line 2 to every row in that group. The trailing
+column pair is inclusive. Slot 3 here means `Identifier 2:10-2:14`.
+Headers without `@` preserve the entire original label after the slot.
+Use the same format for a reader's `remaining.checklist`. The original
+manual `structure.units` and `extraUnits` reply formats are unchanged.
+Workers that need the original `[slot, kind, label]` tuples can use
+
+```js
+import { expandChecklist } from 'audit-tools/src/coordinator/checklist.mjs';
+const rows = expandChecklist(request.checklist);
+```
+
+The decoder checks slot order and count. Review each entry independently,
+even when several names or coordinates coincide. A partial assessment could return
 
 ```json
 {

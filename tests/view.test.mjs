@@ -20,6 +20,8 @@ test('residual views preserve all instructions, excerpts, slots, names and priva
   const { directories, guide, ...actual } = reviewerView(packet);
   assert.deepEqual(actual, expected);
   assert.deepEqual(directories.flatMap(([prefix, names]) => names.map(n => prefix + n)), available);
+  const saved = JSON.parse(JSON.stringify(reviewerView(packet)));
+  assert.deepEqual(reviewerView(saved), saved);
   assert.ok(guide);
   for (const invalid of [{ requests: [packet] }, { ...packet, phase: 'assess' },
     { ...packet, read: ['surprise'] }, { ...packet, check: [] }, { ...reviewerView(packet), read: [] }]) {

@@ -1,4 +1,5 @@
 import { ranges } from './evidence.mjs';
+import { compactChecklist } from './checklist.mjs';
 
 // A job owns two sealed accounts. Reader requests for source are private.
 export function job(focus, units, paths = [focus], parent = '', lead = null) {
@@ -14,7 +15,7 @@ export function job(focus, units, paths = [focus], parent = '', lead = null) {
 export function targets(units) {
   return {
     lines: ranges(units.filter(u => u.kind === 'line').map(u => u.start)),
-    units: units.filter(u => u.kind !== 'line').map((u, slot) => [slot, u.kind, u.label]),
+    checklist: compactChecklist(units),
   };
 }
 

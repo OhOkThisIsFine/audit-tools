@@ -22,8 +22,8 @@ function respond(request) {
   const usage = { inputTokens: 1 };
   const conclusion = 'The binding `one = 1` => callers receive the number 1.';
   if (phase !== 'assess') return { requestId, usage, text: conclusion + ' [' + focus + ':1]' };
-  const { lines, units } = request;
-  const fact = { read: 0, check: 0, conclusion, lines, slots: units.length ? [[0, units.length - 1]] : [] };
+  const { lines, checklist } = request;
+  const fact = { read: 0, check: 0, conclusion, lines, slots: checklist.count ? [[0, checklist.count - 1]] : [] };
   return { requestId, usage, facts: [fact], leads: [] };
 }
 

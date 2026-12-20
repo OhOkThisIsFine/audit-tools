@@ -14,8 +14,8 @@ const question = 'What does a negative input of -1 produce?';
 const submit = (s, reply) => s.submit({ requestId: s.next().requestId, ...reply });
 const assess = (s, facts, leads = []) => submit(s, { facts, leads });
 function cover(s) {
-  const { lines, units } = s.next();
-  return { ...fact, lines, slots: [[0, units.length - 1]] };
+  const { lines, checklist } = s.next();
+  return { ...fact, lines, slots: [[0, checklist.count - 1]] };
 }
 function pair(s, leads = []) {
   const request = s.next();

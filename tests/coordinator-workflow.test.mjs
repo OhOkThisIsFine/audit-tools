@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { expandChecklist } from '../src/coordinator/checklist.mjs';
 import { openSession } from '../src/coordinator/session.mjs';
 import { ranges } from '../src/coordinator/evidence.mjs';
 
@@ -18,8 +19,8 @@ const pair = s => {
 };
 function accept(s, extra = {}, leads = []) {
   const p = s.next();
-  assert.ok('units' in p && p.phase === 'assess');
-  const slots = ranges(p.units.map(([n]) => n));
+  assert.ok('checklist' in p && p.phase === 'assess');
+  const slots = ranges(expandChecklist(p.checklist).map(([n]) => n));
   submit(s, { facts: [{ read: 0, check: 0, lines: p.lines, slots, conclusion, ...extra }], leads });
 }
 
@@ -34,10 +35,11 @@ test('an independently discovered connection stays open until both accounts trac
   read(s, local);
   read(s, local);
   const p = s.next();
-  assert.ok('units' in p);
-  const interaction = p.units.find(([, kind]) => kind === 'interaction')[0];
+  assert.ok('checklist' in p);
+  const units = expandChecklist(p.checklist);
+  const interaction = units.find(([, kind]) => kind === 'interaction')[0];
   assert.throws(() => accept(s), /both paths/);
-  accept(s, { slots: ranges(p.units.map(([n]) => n).filter(n => n !== interaction)) });
+  accept(s, { slots: ranges(units.map(([n]) => n).filter(n => n !== interaction)) });
   const dependency = s.next();
   assert.ok('consumers' in dependency);
   assert.deepEqual(dependency.consumers, [['caller.py', 1]]);
@@ -78,11 +80,11 @@ test('a child answer returns to the parent assessor, then changed premises revok
   let s = await openSession(dir, { task, files });
   pair(s);
   const p = s.next();
-  assert.ok('units' in p);
+  assert.ok('checklist' in p);
   const lead = { cases: ['What is the effect of a subsequent call?'] };
   const child = { cases: ['Does the calculation retain state?'] };
   submit(s, { facts: [
-    { read: 0, check: 0, conclusion, lines: p.lines, slots: [[1, p.units.length - 1]] },
+    { read: 0, check: 0, conclusion, lines: p.lines, slots: [[1, p.checklist.count - 1]] },
     { read: 0, check: 0, conclusion: 'A later call => it might reuse the result.', slots: [[0, 0]],
       finding: 'Prior input affects subsequent calls.' },
   ], leads: [lead] });
@@ -129,8 +131,8 @@ test('an unchanged residual leaves a combined job for a dedicated pass with encl
   const s = await openSession(null, { task, files });
   pair(s);
   const p = s.next();
-  assert.ok('units' in p);
-  const last = p.units.length - 1;
+  assert.ok('checklist' in p);
+  const last = p.checklist.count - 1;
   accept(s, { slots: [[0, last - 1]] }, [
     { cases: ['How is zero incremented?'] }, { cases: ['What happens to negative inputs?'] },
   ]);
@@ -143,7 +145,7 @@ test('an unchanged residual leaves a combined job for a dedicated pass with encl
   const retry = s.next();
   assert.ok('remaining' in retry);
   assert.equal(retry.question, '');
-  assert.deepEqual(retry.remaining.units, [[0, ...p.units.at(-1).slice(1)]]);
+  assert.deepEqual(expandChecklist(retry.remaining.checklist), [[0, ...expandChecklist(p.checklist).at(-1).slice(1)]]);
   assert.deepEqual(retry.excerpts, [{ ...files[0], start: 1, end: 2 }]);
   pair(s);
   accept(s);

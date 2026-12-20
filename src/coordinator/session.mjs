@@ -13,7 +13,7 @@ import { previewScope } from './scope.mjs';
 import { reviewerView } from './view.mjs';
 export { sourceFor } from './lookup.mjs';
 
-const version = 7;
+const version = 8;
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 const read = path => JSON.parse(readFileSync(path, 'utf8'));

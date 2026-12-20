@@ -79,7 +79,9 @@ progress together. Each request already contains the
 [compact evidence view](docs/coordinator.md#compact-evidence-for-one-reviewer).
 Give each request to a fresh reviewer with private access to frozen source.
 Reviewers can [look up functions, call sites and lines together](docs/coordinator.md#private-source-lookup)
-and expand to full files whenever context matters. Assessors can expand
+and expand to full files whenever context matters. Search the frozen path
+catalog with `coordinate source --state DIR --request ID --paths TEXT`.
+The checklist groups related labels and keeps every slot explicit. Assessors can expand
 any file indexed in their own packet. Submit results
 as they finish. The coordinator flags formatting errors before accepting a
 reading. Related cases can share an investigation. Each needs its own

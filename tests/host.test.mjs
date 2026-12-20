@@ -61,7 +61,7 @@ test('one correction lists independent assessment errors without committing part
   const [first, second] = host(claim).requests;
   for (const { requestId } of [first, second]) host({ op: 'submit', value: { requestId, text } });
   const p = session.next();
-  const fact = { read: 0, check: 0, conclusion: 'The constant => one.', lines: p.lines, slots: [[0, p.units.length - 1]] };
+  const fact = { read: 0, check: 0, conclusion: 'The constant => one.', lines: p.lines, slots: [[0, p.checklist.count - 1]] };
   const value = { requestId: p.requestId, leads: [], facts: [fact, { ...fact, read: 1 }, { ...fact, check: 2 }] };
   const before = session.report();
   for (const op of ['validate', 'submit']) {

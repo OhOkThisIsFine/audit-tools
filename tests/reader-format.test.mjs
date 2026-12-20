@@ -35,9 +35,9 @@ test('a rejected paragraph stays with the original reader across restart and cos
   assert.deepEqual(resumed.next(read.requestId), read);
   resumed.submit({ requestId: read.requestId, text: 'Calling `plus` on 1 and 2 → 3. [add.js:1-2]' });
   const packet = resumed.next();
-  assert.ok(packet.phase === 'assess' && 'units' in packet);
+  assert.ok(packet.phase === 'assess' && 'checklist' in packet);
   resumed.submit({ requestId: packet.requestId, leads: [], facts: [{
-    read: 0, check: 0, lines: packet.lines, slots: [[0, packet.units.length - 1]], conclusion: '1 plus 2 => 3.',
+    read: 0, check: 0, lines: packet.lines, slots: [[0, packet.checklist.count - 1]], conclusion: '1 plus 2 => 3.',
   }] });
   const report = resumed.report();
   assert.equal(report.complete, true);
