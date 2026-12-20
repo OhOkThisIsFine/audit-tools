@@ -134,7 +134,8 @@ test('an unchanged residual leaves a combined job for a dedicated pass with encl
   assert.ok('checklist' in p);
   const last = p.checklist.count - 1;
   accept(s, { slots: [[0, last - 1]] }, [
-    { cases: ['How is zero incremented?'] }, { cases: ['What happens to negative inputs?'] },
+    { cases: ['How is zero incremented?'], group: 'zero' },
+    { cases: ['What happens to negative inputs?'], group: 'negative' },
   ]);
   assert.ok('remaining' in s.next());
   pair(s);
@@ -156,7 +157,10 @@ test('repeat questions reuse answered children and rechecks wait for all affecte
   const s = await openSession(null, { task, files });
   pair(s);
   const child = { cases: ['Is the input changed?'] };
-  accept(s, {}, [{ cases: ['Can a later call differ?'] }, { cases: ['What persists between calls?'] }]);
+  accept(s, {}, [
+    { cases: ['Can a later call differ?'], group: 'later result' },
+    { cases: ['What persists between calls?'], group: 'persistent state' },
+  ]);
   pair(s);
   const changed = { answers: true, impact: { reopen: [0] }, conclusion: 'Each call => a new value.' };
   accept(s, changed);

@@ -85,8 +85,9 @@ In grouped results, prepend the directory prefix to each filename.
 The checklist groups related labels and keeps every slot explicit. Assessors can expand
 any file indexed in their own packet. Submit results
 as they finish. The coordinator flags formatting errors before accepting a
-reading. Related cases can share an investigation. Each needs its own
-pair of calculations and decision. Automatic Node workers also run concurrently.
+reading. The coordinator [groups compatible follow-ups](docs/coordinator.md#answering-and-revisiting-questions)
+from one decision. Each case needs its own pair of calculations and decision.
+Automatic Node workers also run concurrently.
 See [parallel review and scope](docs/coordinator.md#parallel-review-and-scope)
 for recovery and explicitly narrowing a review to active files. Full coverage
 is the default. The example handles only its fixture. No provider is configured.

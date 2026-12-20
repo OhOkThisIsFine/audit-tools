@@ -425,8 +425,9 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-Use a new directory for this protocol (journal version 9). Packet hashes
-include the JSON key order. Replay older records with the original package,
+Use a new directory for this protocol (journal version 10). Follow-up
+grouping affects the dispatch order and request IDs. Packet hashes include
+the JSON key order. Replay older records with the original package,
 for example `npx audit-tools@0.63.0 coordinate status --state review-dir`.
 Replay preserves the original decisions. A previously accepted compound
 question may still lack independent evidence for one of its cases.
@@ -632,14 +633,24 @@ what the prose establishes. The coordinator cannot infer omitted cases.
   `{"cases":["What does zero return?"],"read":1,"reuse":true}`.
   Give that case its own lead. A paragraph can seed only one case.
   Choose exactly one unpaired, unassigned paragraph from `read` or `check` with a
-  calculation grounded on every assigned path. A fresh independent reader
-  sees the neutral question. The assessor compares both accounts. Request
-  a full pair when the existing observation is speculative or disputed.
+  calculation grounded on every assigned path. The coordinator can batch
+  separate cases that reuse distinct paragraphs from the same reading.
+  The other reader sees only the neutral cases and their own evidence.
+  The assessor gets the reused paragraphs in case order. Each case keeps
+  its original paragraph index in `leads[].reused`. Request a full pair
+  when the existing observation is speculative or disputed.
 - Cases on one lead share an investigation. Separate leads from one
   assessment with identical source sets can also share one
   investigation if they cite the same paragraph pair or have the same
-  explicit `group` label. Keep different cases distinct. For an assessor
-  packet with `batch`, use separate facts with `"answers":0`, `"answers":1`
+  explicit `group` label. Give distinct labels to keep investigations
+  separate. Conflicting group suggestions leave that case on its own.
+- The coordinator automatically groups first attempts from one decision
+  without grouping hints when their assigned paths, parent questions and
+  ordered premises match. Cases needing two fresh readings stay separate
+  from those with a reused calculation. Opposite roles never share their
+  reused evidence. Retries and returns from prerequisites stay individual
+  and require two fresh readings.
+- For an assessor packet with `batch`, use separate facts with `"answers":0`, `"answers":1`
   and so on, each with its own impact on that question's premises.
   A reader or assessor can set `forQuestion` on a child lead to limit it to
   one batch index. When readers do this, the assessor gets a
