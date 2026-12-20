@@ -203,4 +203,4 @@ async function exchange(message) {
 }
 
 export const readSource = paths => exchange({ paths });
-export const validateReply = draft => exchange({ draft });
+export const validateReply = (draft, preview = false) => exchange({ draft, preview });

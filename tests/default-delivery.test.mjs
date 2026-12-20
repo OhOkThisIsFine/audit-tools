@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { openSession } from '../src/coordinator/session.mjs';
+import { createReviewer } from '../src/coordinator/reviewer.mjs';
 import { nodeWorker } from '../src/coordinator/worker.mjs';
 
 const files = [
@@ -64,16 +65,24 @@ async function review(packet, lookup) {
   const draft = { requestId, leads: [], facts: [{ read: 0, check: 0, conclusion, lines: packet.lines,
     slots: [[0, packet.checklist.count - 1]] }] };
   assert.equal(await lookup.validate(draft), true);
+  const reviewer = createReviewer(packet, lookup);
+  const partial = { ...draft, facts: [{ read: 0, check: 0, conclusion, lines: packet.lines }] };
+  const slots = draft.facts[0].slots;
+  assert.deepEqual(await reviewer.inspect(partial), { ok: true, requestId,
+    remaining: { lines: [], slots, candidates: [{ facts: [0], slots }] } });
+  assert.equal(await reviewer.validate(partial), true);
   return draft;
 }
 
 function subprocess(root) {
   const path = join(root, 'review.mjs');
   const lookup = new URL('../src/coordinator/lookup.mjs', import.meta.url);
+  const reviewer = new URL('../src/coordinator/reviewer.mjs', import.meta.url);
   writeFileSync(path, `
     import assert from 'node:assert/strict';
     import { readFileSync } from 'node:fs';
     import { readSource, validateReply } from ${JSON.stringify(lookup.href)};
+    import { createReviewer } from ${JSON.stringify(reviewer.href)};
     const files = ${JSON.stringify(files)};
     ${review}
     const packet = JSON.parse(readFileSync(0, 'utf8'));

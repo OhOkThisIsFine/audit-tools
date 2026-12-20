@@ -146,6 +146,51 @@ function literalOutcome(prose) {
   return { input: match[1].trim(), value: /^-?\d/.test(value) ? value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') : value };
 }
 
+// An unselected fact can be valid bookkeeping without meeting the stronger
+// requirements for credit. Apply the same checks when suggesting a selection.
+function checkCalculation(fact, left, right, common, sourceLines, required) {
+  grounded(left, common, sourceLines, required, 'Read paragraph ' + fact.read + ' — ');
+  grounded(right, common, sourceLines, required, 'Check paragraph ' + fact.check + ' — ');
+  requireValue(calculation(fact.conclusion), 'Conclusion needs a case => effect');
+  const results = new Map();
+  for (const text of [left.prose, right.prose, fact.conclusion]) {
+    const outcome = literalOutcome(text);
+    if (!outcome) continue;
+    requireValue(!results.has(outcome.input) || results.get(outcome.input) === outcome.value,
+      'Conflicting observed results. Open a deciding question.');
+    results.set(outcome.input, outcome.value);
+  }
+}
+
+// Only for an already validated draft. A failed additional check removes
+// the suggestion, never the omission. Cache by obligation within this pair.
+export function selectionSupport(job, fact, sourceLines) {
+  if (job.alongside && job.caseParagraphs.read.includes(fact.read)) return;
+  const left = job.readings.read[fact.read], right = job.readings.check[fact.check];
+  const common = intersection(left, right);
+  const source = common.get(job.focus);
+  if (!source) return;
+  function supports(...paths) {
+    try { checkCalculation(fact, left, right, common, sourceLines, new Set(paths)); }
+    catch (error) {
+      if (error.constructor !== Error) throw error;
+      return false;
+    }
+    return true;
+  }
+  if (!supports()) return;
+  const required = new Map();
+  return unit => {
+    if (unit.kind !== 'module') {
+      for (let line = unit.start; line <= unit.end; line++) if (!source.has(line)) return false;
+    }
+    if (unit.kind !== 'interaction' && unit.kind !== 'module') return true;
+    const path = unit.target ?? job.focus;
+    if (!required.has(path)) required.set(path, common.has(path) && supports(job.focus, path));
+    return required.get(path);
+  };
+}
+
 function* selections(pairs, slots) {
   let last = -1;
   for (const pair of pairs) {
@@ -280,17 +325,7 @@ export function links(reply, job, sourceLines) {
       selection.add(id);
     }
     if (selection.size || target !== undefined || finding !== undefined || resolves.length) {
-      grounded(left, common, sourceLines, required, 'Read paragraph ' + fact.read + ' — ');
-      grounded(right, common, sourceLines, required, 'Check paragraph ' + fact.check + ' — ');
-      requireValue(calculation(conclusion), 'Conclusion needs a case => effect');
-      const results = new Map();
-      for (const text of [left.prose, right.prose, conclusion]) {
-        const outcome = literalOutcome(text);
-        if (!outcome) continue;
-        requireValue(!results.has(outcome.input) || results.get(outcome.input) === outcome.value,
-          'Conflicting observed results. Open a deciding question.');
-        results.set(outcome.input, outcome.value);
-      }
+      checkCalculation(fact, left, right, common, sourceLines, required);
     }
     const entry = { ids: [...selection], fact, index: support.length, finding: undefined };
     if (finding !== undefined) {

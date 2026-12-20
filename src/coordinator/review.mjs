@@ -6,10 +6,11 @@ import { assessment, answerGuide, brief, caseGuide, links, onlyFields, paragraph
 import { additions, identify, reconcile, supplement, validateStructure, validateUnits } from './structure.mjs';
 import { job, residual, splitLines, targets } from './assignments.mjs';
 import { boundaries } from './boundaries.mjs';
-import { comparison, followups, questions, pendingQuestions } from './followups.mjs';
+import { caseScope, comparison, followups, questions, pendingQuestions } from './followups.mjs';
 import { mergeRanges } from './selection.mjs';
+import { previewSelections } from './preview.mjs';
 
-export async function review(snapshot, collectDependencies = true, nestedSeeds = true, combineSource = true) {
+export async function review(snapshot, collectDependencies = true, nestedSeeds = true, combineSource = true, overlapSeeds = true) {
   const { files, task, settings, excluded = [] } = snapshot;
   const edges = boundaries(files);
   const plan = planScope(files, settings, edges);
@@ -55,7 +56,7 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
   const credited = new Map(), activeFindings = new Set();
   const decisions = [], parked = [], reopened = [];
   const limits = gaps.concat(excluded.map(e => e.path + ': ' + e.reason));
-  const leads = followups(queue, parked, revoke, nestedSeeds);
+  const leads = followups(queue, parked, revoke, nestedSeeds, overlapSeeds ? index : undefined);
   const user = clarifications();
 
   // Findings and credits may outlive their original assignment. Invalidate
@@ -122,15 +123,15 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
     if (comparing) {
       for (const { path } of [...current.slices.read, ...current.slices.check]) paths.add(path);
     }
-    const mixed = lead?.batch?.some(q => q.paths.length !== current.paths.length);
+    const scope = lead && caseScope(lead.batch ?? [lead], current.paths);
+    const mixed = Boolean(scope?.casePaths);
     const packet = {
       phase, task, settings, focus, question, files: [...paths].map(p => index.get(p)),
       ...user.context(current, phase),
       ...(retired.has(focus) ? { retirementCandidate: true } : {}),
       ...(current.alongside ? { alongside: true } : {}),
       excerpts,
-      ...(lead ? { assigned: current.paths, cases: (lead.batch ?? [lead]).map(q => q.question) } : {}),
-      ...(mixed ? { casePaths: lead.batch.map(q => q.paths) } : {}),
+      ...scope,
     };
     if (comparing) {
       return {
@@ -171,6 +172,21 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
       catalog,
       ...(current.parent && !current.alongside && current.units.length ? { remaining: targets(current.units) } : {}),
     };
+  }
+
+  function structureIssue(current) {
+    const { read, check } = current.structures;
+    if (read.kind !== check.kind || read.kind === 'unknown') return 'Cannot credit unknown or conflicting source structure';
+    if (read.kind === 'passive' && grouped.get(current.focus).some(u => u.kind === 'function')) {
+      return 'Cannot credit passive text with an inventoried function';
+    }
+  }
+
+  // The session validates the entire draft before looking for possible links.
+  function inspect(current, reply) {
+    if (!reply.facts) return;
+    const structure = current.units.some(u => u.kind === 'structure');
+    return previewSelections(current, reply.facts, sourceLines, structure && structureIssue(current));
   }
 
   // Validate the entire turn without modifying state. Journal before applying.
@@ -249,11 +265,8 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
     const result = links(reply, current, sourceLines);
     const raised = pendingQuestions(current, proposed, result);
     if (structure && result.credited.has(structure.id)) {
-      const { read, check } = current.structures;
-      requireValue(read.kind === check.kind && read.kind !== 'unknown',
-        'Cannot credit unknown or conflicting source structure');
-      requireValue(read.kind !== 'passive' || !grouped.get(focus).some(u => u.kind === 'function'),
-        'Cannot credit passive text with an inventoried function');
+      const issue = structureIssue(current);
+      requireValue(!issue, issue);
     }
     return (busy = new Set()) => {
       queue.splice(queue.indexOf(current), 1);
@@ -397,5 +410,5 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
     queue.splice(queue.indexOf(work), 1);
     queue.push(work);
   }
-  return { ready, request, prepare, progress, report, retry, defer, user, dependencies };
+  return { ready, request, prepare, inspect, progress, report, retry, defer, user, dependencies };
 }

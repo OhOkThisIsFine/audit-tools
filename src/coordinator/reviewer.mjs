@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { expandChecklist } from './checklist.mjs';
 import { requireValue } from './evidence.mjs';
 import { readSource, validateReply } from './lookup.mjs';
@@ -5,6 +6,8 @@ import { expandPaths } from './paths.mjs';
 import { mergeRanges } from './selection.mjs';
 import { reviewGuide, reviewerView } from './view.mjs';
 import { physicalSource } from './windows.mjs';
+import { unselected } from './preview.mjs';
+export { unselected };
 
 function numbered(lines, first, last) {
   requireValue(last === undefined || lines.length === last - first + 1, 'Incomplete source span');
@@ -132,30 +135,6 @@ function assignmentReader(packet, history) {
   }
 }
 
-// The validator has already checked every selected range. Report omissions
-// without interpreting a calculation, filling a child slot or issuing credit.
-export function unselected(lines, count, facts) {
-  const missing = (key, assigned) => {
-    // Keep ranges compressed, including when many facts cover the same span.
-    const picked = facts.flatMap(f => f[key] ?? []).sort((a, b) => a[0] - b[0]);
-    const rest = [];
-    let pos = 0;
-    for (const [first, last] of assigned) {
-      let next = first;
-      while (pos < picked.length && picked[pos][0] <= last) {
-        const [start, end] = picked[pos++];
-        if (start > next) rest.push([next, start - 1]);
-        next = Math.max(next, end + 1);
-      }
-      if (next <= last) rest.push([next, last]);
-    }
-    return rest;
-  };
-  const rest = missing('lines', lines);
-  const slots = missing('slots', [[0, count - 1]]);
-  return rest.length || slots.length ? { lines: rest, slots } : undefined;
-}
-
 // Accept raw callback/IPC results as well as the compact host response.
 // Never interpret filename matches as delivered source.
 export function formatSource(result) {
@@ -227,12 +206,12 @@ export function createReviewer(request, lookup = undefined, validate = lookup?.v
     }
     return text;
   }
-  async function validateDraft(draft) {
+  async function validateDraft(draft, preview = false) {
     requireValue(draft?.requestId === requestId, 'Draft belongs to a different request');
-    const result = await validate(draft);
+    const result = await validate(draft, preview);
     if (result?.ok === false) throw new Error(result.error);
     requireValue(result === true || (result?.ok && result.requestId === requestId), 'Expected validation result');
-    return true;
+    return preview ? result : true;
   }
   return {
     read: assignmentReader(packet, history),
@@ -257,12 +236,18 @@ export function createReviewer(request, lookup = undefined, validate = lookup?.v
       const queries = targetQueries(packet);
       return queries.length ? source(queries) : '(no additional indexed targets)\n';
     },
-    validate: validateDraft,
+    validate: draft => validateDraft(draft),
     async inspect(draft) {
       const copy = structuredClone(draft);
-      await validateDraft(copy);
+      const result = await validateDraft(copy, true);
+      // A custom validator may only acknowledge the draft, or return a
+      // preview for stale selections. Keep the packet's omissions authoritative.
       const remaining = copy.facts && unselected(packet.lines, packet.checklist.count, copy.facts);
-      return remaining ? { ok: true, requestId, remaining } : { ok: true, requestId };
+      if (!remaining) return { ok: true, requestId };
+      const preview = result.remaining;
+      if (Array.isArray(preview?.candidates) && isDeepStrictEqual(preview.lines, remaining.lines) &&
+        isDeepStrictEqual(preview.slots, remaining.slots)) remaining.candidates = preview.candidates;
+      return { ok: true, requestId, remaining };
     },
   };
 }

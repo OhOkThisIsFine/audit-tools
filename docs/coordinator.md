@@ -124,8 +124,15 @@ Before submission, check any `remaining.lines` and `remaining.slots` against
 the two calculations. Each list gives inclusive ranges in this assignment.
 They identify omissions even when selected facts overlap. Correct an oversight
 only if the evidence justifies it. Leave unsupported items for fresh review.
-This preview concerns line and slot selections only. Questions can remain
-open even when every slot is selected.
+When possible, `remaining.candidates` groups omitted ranges by the
+zero-based indexes of facts in the current draft that could support them.
+For example, `{"facts":[0,3],"lines":[[8,10]],"slots":[[4,4]]}` points
+to facts 0 and 3. Compare each fact's `read` and `check` paragraphs and
+the cited source. Check the actual behavior and contrary evidence before
+selecting any range. A candidate can pass the mechanical checks even when
+neither explanation establishes that behavior. Nothing is selected
+automatically. Omissions without candidates stay in the full lists.
+Questions can remain open even when every slot is selected.
 
 For new journals a routine accepted manual submission returns four counts
 in `progress`. Retire `submission.requestId` and add the newly returned
@@ -218,7 +225,7 @@ journal private and avoids a full replay per draft.
 | `await reviewer.source(queries)` | A numbered lookup, including complete rereads and expanded filename results. |
 | `await reviewer.expand(paths)` | Fetch whole files and print only lines missing from earlier returns on this instance. Use `source(paths)` if earlier output was clipped or needs rereading. |
 | `await reviewer.validate(draft)` | Check the current draft with its original ID. Returns true or throws diagnostics. Submission is separate. |
-| `await reviewer.inspect(draft)` | Validate once and return the same omission preview as the manual `validate` command. |
+| `await reviewer.inspect(draft)` | Validate once and return the same omission and candidate preview as the manual `validate` command. A custom validator that only returns true supports omissions alone. |
 
 The complete display concatenates `brief`, `source`, `accounts` and
 `checklist` in order. A host can deliver these separately and revisit
@@ -532,12 +539,13 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-New journals use version 14. Versions 11 through 13 retain their
+New journals use version 15. Versions 11 through 14 retain their
 original scheduling and packet digests, including outstanding assignments.
 Version 11 also retains full progress responses and lacks automatic anchors
 and citation matches. The section display and draft preview work on all
-four versions. Grouping follow-ups with nested file sets requires version 13
-or later. Scheduling questions alongside first source reviews requires version 14.
+five versions. Nested file sets require version 13 or later, and scheduling
+questions alongside first source reviews requires version 14 or later.
+Pairing partially overlapping follow-ups requires version 15.
 Never change a journal version by hand. Combined
 lookups can record whole files and ranges together. Follow-up grouping
 affects the dispatch order and request IDs. Packet hashes include
@@ -769,8 +777,15 @@ what the prose establishes. The coordinator cannot infer omitted cases.
   others. The same decision, waiting parents and ordered premises must
   match, with no grouping hints or conflicts. The coordinator uses the
   smallest containing maximal set, breaking ties by first appearance.
-  This never combines unrelated file sets into a new larger scope.
-  In such a batch, `assigned` lists all files in the investigation.
+- After grouping nested scopes, the coordinator can pair two first
+  investigations that share a file and need the same missing reader.
+  Both must reuse distinct calculations from the same account and decision,
+  have the same ordered premises and have no parents or grouping hints.
+  The coordinator tries the largest positive byte savings first. It counts
+  repeated file contents and instructions against the size of the combined
+  case list and path metadata. A pair cannot absorb another investigation.
+  The new reader gets each required file once and sees no prior calculations.
+- In a batch with different scopes, `assigned` lists all files in the investigation.
   `casePaths[i]` lists exactly the paths required for `cases[i]`.
   Both readers still need evidence for that case on each of those paths.
   A retry uses the original case's file set.
