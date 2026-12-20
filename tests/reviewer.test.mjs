@@ -141,6 +141,7 @@ test('validation previews only omitted ranges, never grants credit or hides a pa
   ] };
   const expected = { ok: true, requestId, remaining: {
     lines: [[1, 1]], slots: [[0, 0], [4, p.checklist.count - 1]],
+    candidates: [{ facts: [0, 1], lines: [[1, 1]], slots: [[0, 0], [4, p.checklist.count - 1]] }],
   } };
   const before = session.report();
   assert.deepEqual(await reviewer.inspect(draft), expected);
@@ -154,6 +155,18 @@ test('validation previews only omitted ranges, never grants credit or hides a pa
   const missing = session.report().missing.filter(u => u.path === p.focus);
   assert.equal(missing.length, p.checklist.count - 3 + 1);
   await assert.rejects(reviewer.inspect(draft), /reservation/);
+});
+
+test('a stale preview from a custom validator cannot hide omissions or supply candidates for another selection', async () => {
+  const requestId = 'draft';
+  const packet = { phase: 'assess', requestId, instructions: 'Compare', focus: 'app.ts', files: input.files,
+    read: [], check: [], excerpts: [], lines: [[1, 2]], checklist: { count: 1, groups: [['module', ['0 Module']]] } };
+  const stale = { lines: [[1, 1]], slots: [], candidates: [{ facts: [0], lines: [[1, 1]] }] };
+  for (const accepted of [true, { ok: true, requestId, remaining: stale }]) {
+    const tool = createReviewer(packet, undefined, () => accepted);
+    assert.deepEqual(await tool.inspect({ requestId, facts: [], leads: [] }),
+      { ok: true, requestId, remaining: { lines: [[1, 2]], slots: [[0, 0]] } });
+  }
 });
 
 test('private expansion fills gaps once and never suppresses an explicit full read', async t => {

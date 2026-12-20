@@ -7,7 +7,7 @@ findings without method labels and compare the results case by case.
 ## Try the offline comparison
 
 Use Node.js 22.14 or newer and Git. Run the demo without a checkout
-with `npx audit-tools@0.68.0 bench demo`. For a global install, run
+with `npx audit-tools@0.69.0 bench demo`. For a global install, run
 
 ```sh
 npm install --global audit-tools
@@ -85,7 +85,9 @@ For numbered source and explicit checklist slots, use
 [`session.reviewer(requestId)`](docs/coordinator.md#private-reviewer-tools)
 in the host or `audit-tools coordinate read packet.json` for one saved packet.
 Revisit just the two sealed accounts with `--section accounts`. The draft
-check shows omitted lines and slots before the assessor submits.
+check shows omitted lines and slots before the assessor submits. It points
+to draft facts with matching evidence so the assessor can check the
+explanation before changing any selection.
 Reviewers can [look up functions, call sites and lines together](docs/coordinator.md#private-source-lookup)
 and expand to full files whenever context matters. Search the frozen path
 catalog with `coordinate source --state DIR --request ID --paths TEXT`.
@@ -96,7 +98,9 @@ The checklist groups related labels and keeps every slot explicit. Assessors can
 any file indexed in their own packet. Submit results
 as they finish. The coordinator flags formatting errors before accepting a
 reading. The coordinator [groups compatible follow-ups](docs/coordinator.md#answering-and-revisiting-questions)
-from one decision. When a question needs two fresh readers and names a
+from one decision. Two investigations with overlapping files can share the
+missing reader when their existing calculations came from the same account.
+When a question needs two fresh readers and names a
 file still awaiting its first review, they can investigate it alongside
 that review. The file needs its own evidence for coverage. Each case
 keeps its own pair of calculations and decision.
@@ -115,7 +119,7 @@ To check the shipped command inventory, run
 node src/cli.mjs . --entry examples/commands.ts --expect examples/expected.json --evidence
 ```
 
-Use `npx audit-tools@0.68.0 .` in a target checkout or
+Use `npx audit-tools@0.69.0 .` in a target checkout or
 `audit-tools /path/to/repo` after a global install. The `audit-code`
 command is an alias for `audit-tools`.
 

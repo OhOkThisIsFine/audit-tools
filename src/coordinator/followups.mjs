@@ -1,5 +1,5 @@
 import { job } from './assignments.mjs';
-import { nonempty, onlyFields, requireValue } from './evidence.mjs';
+import { brief, caseGuide, nonempty, onlyFields, requireValue } from './evidence.mjs';
 
 const members = lead => lead?.batch ?? (lead ? [lead] : []);
 
@@ -144,9 +144,70 @@ function investigationKey(lead, parents, paths = lead.paths) {
   return JSON.stringify([lead.seed?.role ?? 'fresh', paths, waiting, lead.premises.map(p => p.index)]);
 }
 
-// Only an automatic seed can borrow a larger first investigation. Resolve
-// exact groups first, so a subset cannot bridge two incomparable scopes.
-function investigations(pending, parents, nestedSeeds) {
+function questionText(items) {
+  return items.length === 1 ? items[0].question : items.map((q, i) => i + '. ' + q.question).join('\n');
+}
+
+export function caseScope(items, paths) {
+  const scope = { assigned: paths, cases: items.map(q => q.question) };
+  if (items.some(q => q.paths.length !== paths.length)) scope.casePaths = items.map(q => q.paths);
+  return scope;
+}
+
+// Compare only the fields that vary with the cases. Count the repeated
+// instructions and shared file bodies, ignoring savings on headings,
+// numbering, the catalog and the rest of the request.
+function caseBytes({ items, paths }) {
+  const scope = caseScope(items, paths);
+  return Buffer.byteLength(brief) + Buffer.byteLength(caseGuide(Boolean(scope.casePaths))) +
+    Buffer.byteLength(JSON.stringify({ question: questionText(items), ...scope }));
+}
+
+// Each call concerns one originating assessment. Pair whole first attempts
+// only within one sealed account and premise set. Never extend a union
+// transitively through another match.
+function pairSeeds(batches, pending, files) {
+  const order = new Map(pending.map((q, i) => [q, i]));
+  const peers = new Map(), sizes = new Map(), costs = new Map(), choices = [];
+  function cost(batch) {
+    if (!costs.has(batch)) costs.set(batch, caseBytes(batch));
+    return costs.get(batch);
+  }
+  function combine(first, second) {
+    const paths = [...new Set([...first.paths, ...second.paths])].sort();
+    const items = [...first.items, ...second.items].sort((a, b) => order.get(a) - order.get(b));
+    return { items, paths };
+  }
+  for (const batch of batches) {
+    const [lead] = batch.items;
+    if (!lead.seed || lead.parents.length || lead.together !== undefined) continue;
+    const key = investigationKey(lead, [], []);
+    if (!peers.has(key)) peers.set(key, []);
+    for (const first of peers.get(key)) {
+      const shared = first.paths.filter(path => batch.paths.includes(path));
+      if (!shared.length) continue;
+      let saved = cost(first) + cost(batch) - caseBytes(combine(first, batch));
+      for (const path of shared) {
+        if (!sizes.has(path)) sizes.set(path, Buffer.byteLength(files.get(path).text));
+        saved += sizes.get(path);
+      }
+      if (saved > 0) choices.push({ first, second: batch, saved });
+    }
+    peers.get(key).push(batch);
+  }
+  const replacements = new Map();
+  for (const { first, second } of choices.sort((a, b) => b.saved - a.saved)) {
+    if (replacements.has(first) || replacements.has(second)) continue;
+    const pair = combine(first, second);
+    replacements.set(first, pair);
+    replacements.set(second, pair);
+  }
+  return new Set([...batches].map(batch => replacements.get(batch) ?? batch));
+}
+
+// Resolve exact and contained scopes first, preserving the original grouping
+// for journals that predate pairing partially overlapping scopes.
+function investigations(pending, parents, nestedSeeds, files) {
   const exact = new Map(), peers = new Map(), order = new Map();
   for (const lead of pending) {
     if (lead.answerFact !== undefined) continue;
@@ -180,15 +241,15 @@ function investigations(pending, parents, nestedSeeds) {
     batch.items.push(lead);
     batches.add(batch);
   }
-  return batches;
+  return files && batches.size > 1 ? pairSeeds(batches, pending, files) : batches;
 }
 
-export function followups(queue, parked, revoke, nestedSeeds) {
+export function followups(queue, parked, revoke, nestedSeeds, files) {
   const leads = [];
 
   function schedule(items, destination, original = undefined, paths = items[0].paths) {
     const lead = items.length === 1 ? items[0] : {
-      ...items[0], paths, batch: items, question: items.map((q, i) => i + '. ' + q.question).join('\n'),
+      ...items[0], paths, batch: items, question: questionText(items),
     };
     const next = job(lead.focus, [], lead.paths, lead.last, lead);
     for (const item of items) {
@@ -228,7 +289,7 @@ export function followups(queue, parked, revoke, nestedSeeds) {
         Object.assign(lead, { answer: requestId, conclusion, impact: 'holds' });
       }
     }
-    for (const { items, paths } of investigations(pending, parents, nestedSeeds)) {
+    for (const { items, paths } of investigations(pending, parents, nestedSeeds, files)) {
       schedule(items, queue, work, paths);
     }
 

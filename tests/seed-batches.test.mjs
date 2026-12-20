@@ -118,27 +118,37 @@ test('nested prerequisites for different parents stay separate and inherit no cl
   ]);
 });
 
-test('a subset chooses the smallest maximal scope and breaks ties by first appearance without forming unions', async () => {
-  const s = await openSession(null, input);
+async function legacyJournal(t, version) {
+  const dir = journal(t);
+  await openSession(dir, input);
+  const file = join(dir, 'snapshot.json');
+  const { frozen } = JSON.parse(readFileSync(file, 'utf8'));
+  frozen.version = version;
+  const hash = createHash('sha256').update(JSON.stringify(frozen)).digest('hex');
+  writeFileSync(file, JSON.stringify({ frozen, hash }));
+  return dir;
+}
+
+test('v13 and v14 keep the smallest containing scope and first tie without forming unions', async t => {
   const paths = [[focus], [a, focus], [a, b, focus], [c, focus], [d, focus], [focus]];
-  seed(s, paths);
-  const { requests } = s.claim(paths.length);
-  assert.deepEqual(requests.map(p => [p.assigned, p.cases, p.casePaths]), [
-    [paths[3], [0, 3, 5].map(question), [paths[0], paths[3], paths[5]]],
-    [paths[2], [1, 2].map(question), [paths[1], paths[2]]],
-    [paths[4], [question(4)], undefined],
-  ]);
+  for (const version of [13, 14]) {
+    const dir = await legacyJournal(t, version);
+    const s = await openSession(dir);
+    seed(s, paths);
+    const { requests } = s.claim(paths.length);
+    assert.deepEqual(requests.map(p => [p.assigned, p.cases, p.casePaths]), [
+      [paths[3], [0, 3, 5].map(question), [paths[0], paths[3], paths[5]]],
+      [paths[2], [1, 2].map(question), [paths[1], paths[2]]],
+      [paths[4], [question(4)], undefined],
+    ]);
+    const resumed = await openSession(dir);
+    for (const packet of requests) assert.deepEqual(resumed.next(packet.requestId), packet);
+  }
 });
 
 test('v11 and v12 journals keep distinct nested assignments and replay outstanding dispatches', async t => {
   for (const version of [11, 12]) {
-    const dir = journal(t);
-    await openSession(dir, input);
-    const file = join(dir, 'snapshot.json');
-    const { frozen } = JSON.parse(readFileSync(file, 'utf8'));
-    frozen.version = version;
-    const hash = createHash('sha256').update(JSON.stringify(frozen)).digest('hex');
-    writeFileSync(file, JSON.stringify({ frozen, hash }));
+    const dir = await legacyJournal(t, version);
     const s = await openSession(dir);
     seed(s);
     const { requests } = s.claim(2);
