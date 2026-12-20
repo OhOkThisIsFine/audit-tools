@@ -10,6 +10,7 @@ export function questions(reply, work, index, phase) {
     const fields = ['cases', 'paths'];
     if (phase === 'assess') fields.push('read', 'check', 'reuse', 'group');
     if (work.lead?.batch) fields.push('forQuestion');
+    if (work.alongside) fields.push('forSource');
     onlyFields(lead, fields);
     requireValue(Array.isArray(lead.cases) && lead.cases.length && lead.cases.every(nonempty),
       'Give cases as a list of independently decidable questions');
@@ -19,6 +20,10 @@ export function questions(reply, work, index, phase) {
     requireValue(Array.isArray(paths) && paths.length && paths.every(p => index.has(p)),
       'A lead needs known source paths');
     const scope = [...new Set(paths)].sort();
+    if (lead.forSource !== undefined) {
+      requireValue(lead.forSource === true && lead.forQuestion === undefined && scope.includes(work.focus),
+        'An independent source lead must include the focus file and have no parent question');
+    }
     let parents = members(work.lead);
     if (lead.forQuestion !== undefined) {
       requireValue(Number.isSafeInteger(lead.forQuestion) && parents[lead.forQuestion],
@@ -29,6 +34,8 @@ export function questions(reply, work, index, phase) {
     for (const prior of ancestors) {
       for (const parent of prior.parents) ancestors.add(parent);
     }
+    // Independent source questions still cannot repeat an assigned case.
+    if (lead.forSource) parents = [];
     const { read, check, group, reuse } = lead;
     if (group !== undefined) requireValue(nonempty(group), 'Expected a shared investigation group label');
     // Group the investigation, never the question identity or verdict.
@@ -41,7 +48,7 @@ export function questions(reply, work, index, phase) {
         requireValue(key !== prior.key, 'Repeated ancestor question. Leave the answer open for retry.');
       }
       return { key, question, paths: scope, origin: reply.requestId, parents, forQuestion: lead.forQuestion,
-        read, check, together, reuse };
+        forSource: lead.forSource, read, check, together, reuse };
     });
   });
 }
@@ -86,6 +93,15 @@ export function pendingQuestions(work, proposed, result) {
     lead.origins.push(origin);
     for (const parent of parents) if (!lead.parents.includes(parent)) lead.parents.push(parent);
     for (const item of result.support) {
+      // Include findings as well as answers in the boundary between cases
+      // and the source review. A prerequisite can affect ordinary coverage
+      // only if the assessor explicitly links the relevant paragraphs.
+      if (work.alongside && answerFact === undefined) {
+        const index = work.caseParagraphs.read.indexOf(item.fact.read);
+        if (index < 0) {
+          if (!q.forSource && read === undefined && check === undefined) continue;
+        } else if (q.forSource || (q.forQuestion !== undefined && q.forQuestion !== index)) continue;
+      }
       const relevant = answerFact !== undefined ? answerFact === item.index :
         (read === undefined && check === undefined) || read === item.fact.read || check === item.fact.check;
       if (relevant && !lead.premises.includes(item)) lead.premises.push(item);
@@ -93,7 +109,7 @@ export function pendingQuestions(work, proposed, result) {
   }
   // A prerequisite can only change decisions for parents waiting on it.
   // Check after deduplication because repeated origins may add more parents.
-  if (work.lead?.batch) {
+  if (work.lead?.batch || work.alongside) {
     for (const lead of pending.values()) {
       if (lead.answerFact !== undefined) continue;
       lead.premises = lead.premises.filter(({ fact }) => fact.answers === undefined &&

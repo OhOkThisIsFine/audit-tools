@@ -9,7 +9,7 @@ import { boundaries } from './boundaries.mjs';
 import { comparison, followups, questions, pendingQuestions } from './followups.mjs';
 import { mergeRanges } from './selection.mjs';
 
-export async function review(snapshot, collectDependencies = true, nestedSeeds = true) {
+export async function review(snapshot, collectDependencies = true, nestedSeeds = true, combineSource = true) {
   const { files, task, settings, excluded = [] } = snapshot;
   const edges = boundaries(files);
   const plan = planScope(files, settings, edges);
@@ -46,6 +46,12 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
   }
   for (const unit of units) register(unit);
   const queue = selected.map(f => job(f.path, grouped.get(f.path)));
+  // Only initial, active source assignments can host a fresh investigation.
+  // Keep source order even as work moves through the queue.
+  const untouched = new Set(queue.filter(({ focus }) => {
+    const info = syntaxByPath.get(focus);
+    return combineSource && !retired.has(focus) && counts.get(focus) && info.grammar && !info.manual;
+  }));
   const credited = new Map(), activeFindings = new Set();
   const decisions = [], parked = [], reopened = [];
   const limits = gaps.concat(excluded.map(e => e.path + ': ' + e.reason));
@@ -121,6 +127,7 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
       phase, task, settings, focus, question, files: [...paths].map(p => index.get(p)),
       ...user.context(current, phase),
       ...(retired.has(focus) ? { retirementCandidate: true } : {}),
+      ...(current.alongside ? { alongside: true } : {}),
       excerpts,
       ...(lead ? { assigned: current.paths, cases: (lead.batch ?? [lead]).map(q => q.question) } : {}),
       ...(mixed ? { casePaths: lead.batch.map(q => q.paths) } : {}),
@@ -128,6 +135,7 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
     if (comparing) {
       return {
         ...packet, instructions: [assessment, manual && reconcile, lead && answerGuide(mixed),
+          current.alongside && 'Assess the full focus file separately. Select lines and slots only with non-case paragraphs. Use forSource:true on independent leads about the focus file. Other leads are prerequisites. Link source paragraphs explicitly if a prerequisite affects their credit.',
           current.reconsider.length && 'Reassess changed premises against each new answer before restoring credit.',
         ].filter(Boolean).join('\n'),
         ...targets(current.units),
@@ -137,6 +145,8 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
           raisedPaths: current.raised.map(q => q.paths) } : {}),
         ...(current.raised.some(q => q.forQuestion !== undefined)
           ? { raisedForQuestion: current.raised.map(q => q.forQuestion ?? null) } : {}),
+        ...(current.raised.some(q => q.forSource)
+          ? { raisedForSource: current.raised.map(q => Boolean(q.forSource)) } : {}),
         ...(Object.keys(current.structures).length ? { structures: current.structures } : {}),
         read: readings.read.map(p => p.body), check: readings.check.map(p => p.body),
       };
@@ -147,7 +157,9 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
     const guidance = manual ? identify : canSupplement(current) ? supplement : '';
     const connections = current.units.filter(u => u.kind === 'interaction').map(u => [u.start, u.target]);
     return {
-      ...packet, instructions: [brief, perspective, guidance, lead && caseGuide(mixed)].filter(Boolean).join('\n'),
+      ...packet, instructions: [brief, perspective, guidance,
+        current.alongside && 'Review the entire focus file and its interactions first. Then address each assigned case in a separate paragraph. Use forSource:true on independent leads about the focus file. Other leads are prerequisites.',
+        lead && caseGuide(mixed, current.alongside)].filter(Boolean).join('\n'),
       excerpts: mergeRanges([...excerpts, ...current.slices[phase]])
         .filter(e => !paths.has(e.path)).map(e => ({
           ...e, text: sourceLines.get(e.path).slice(e.start - 1, e.end).join(''),
@@ -157,7 +169,7 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
       ...(connections.length ? { connections } : {}),
       ...(consumers.get(focus).length ? { consumers: consumers.get(focus) } : {}),
       catalog,
-      ...(current.parent && current.units.length ? { remaining: targets(current.units) } : {}),
+      ...(current.parent && !current.alongside && current.units.length ? { remaining: targets(current.units) } : {}),
     };
   }
 
@@ -168,6 +180,7 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
     const slices = phase === 'assess' ? [] : mergeRanges([...current.slices[phase], ...selectedRanges]);
     function retain() {
       if (phase === 'assess') return;
+      untouched.delete(current);
       for (const path of consulted) sources[phase].add(path);
       current.slices[phase] = slices;
     }
@@ -242,7 +255,7 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
       requireValue(read.kind !== 'passive' || !grouped.get(focus).some(u => u.kind === 'function'),
         'Cannot credit passive text with an inventoried function');
     }
-    return () => {
+    return (busy = new Set()) => {
       queue.splice(queue.indexOf(current), 1);
       for (const unit of current.units) {
         if (result.credited.has(unit.id) && !credited.has(unit.id)) tally[unit.kind].checked++;
@@ -253,16 +266,43 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
         sources: current.receipts, facts: reply.facts,
         ...(Object.keys(current.structures).length ? { structures: current.structures } : {}) };
       decisions.push(decision);
+      const firstNew = queue.length;
       leads.apply(current, decision, result, raised);
       const rest = current.units.filter(u => !result.credited.has(u.id));
       if (rest.length) route(current, rest, requestId);
+      if (untouched.size && !retired.has(focus)) pairSources(queue.slice(firstNew), requestId, busy);
       if (retired.size) queue.sort((a, b) => Number(retired.has(a.focus)) - Number(retired.has(b.focus)));
     };
   }
 
+  function pairSources(added, requestId, busy) {
+    // Route residual coverage first. Keep seeds, prerequisites and retries
+    // on their own schedules. A whole batch must fit the same source.
+    const choices = [];
+    for (const work of added) {
+      const { lead } = work;
+      if (lead?.initial !== requestId || work.units.length) continue;
+      const cases = lead.batch ?? [lead];
+      if (cases.some(q => q.seed || q.parents.length)) continue;
+      const hosts = [...untouched].filter(host => !busy.has(host) && cases.every(q => q.paths.includes(host.focus)));
+      if (hosts.length) choices.push({ work, hosts });
+    }
+    // Give less flexible questions first choice, breaking ties in queue order.
+    choices.sort((a, b) => a.hosts.length - b.hosts.length);
+    for (const { work, hosts } of choices) {
+      const host = hosts.find(candidate => untouched.has(candidate));
+      if (!host) continue;
+      untouched.delete(host);
+      // Replace the object so both roles get new IDs. The lead retains its
+      // original focus for impact, revocation and any later retry.
+      queue[queue.indexOf(host)] = { ...work, focus: host.focus, units: host.units, alongside: true };
+      queue.splice(queue.indexOf(work), 1);
+    }
+  }
+
   function route(current, rest, parent) {
     const { focus } = current;
-    const stalled = current.parent && rest.length === current.units.length;
+    const stalled = current.parent && !current.alongside && rest.length === current.units.length;
     // A question that made no progress on attached coverage should not pass
     // the same bundle on to another unrelated question. Give it its own turn.
     if (!stalled && !current.reconsider.length) {
@@ -353,6 +393,7 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
     parked.length = 0;
   }
   function defer(work) {
+    untouched.delete(work);
     queue.splice(queue.indexOf(work), 1);
     queue.push(work);
   }

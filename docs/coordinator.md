@@ -532,11 +532,12 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-New journals use version 13. Version 11 and 12 journals retain their
+New journals use version 14. Versions 11 through 13 retain their
 original scheduling and packet digests, including outstanding assignments.
 Version 11 also retains full progress responses and lacks automatic anchors
 and citation matches. The section display and draft preview work on all
-three versions. Grouping follow-ups with nested file sets requires version 13.
+four versions. Grouping follow-ups with nested file sets requires version 13
+or later. Scheduling questions alongside first source reviews requires version 14.
 Never change a journal version by hand. Combined
 lookups can record whole files and ranges together. Follow-up grouping
 affects the dispatch order and request IDs. Packet hashes include
@@ -773,6 +774,26 @@ what the prose establishes. The coordinator cannot infer omitted cases.
   `casePaths[i]` lists exactly the paths required for `cases[i]`.
   Both readers still need evidence for that case on each of those paths.
   A retry uses the original case's file set.
+- A new investigation needing two fresh readers can share the first
+  review of an active, nonempty file with a parsed inventory. Every case
+  must already name that file. The coordinator keeps the file's queue
+  position and takes at most one whole investigation. Among new groups
+  from one decision it tries those with fewer eligible files first, then
+  breaks ties in queue order. Prerequisites, retries, reused evidence and
+  groups already carrying unfinished coverage stay separate.
+- With `alongside:true`, review the entire `focus` file first, including
+  interactions, extra units and contrary evidence. Use separate paragraphs
+  for the questions in `cases`. Each still requires every `assigned` path.
+  Only the assessor sees earlier judgments. Select source lines and slots
+  using paired paragraphs outside `caseParagraphs`. An answer can reopen
+  the original decision. Missing source coverage stays with the focus file.
+- In these joint requests, readers and assessors may set `forSource:true`
+  on a new lead independent of the assigned questions. Include the focus
+  path and omit `forQuestion`. Use only source paragraphs for such a lead.
+  The assessor sees any such flags in `raisedForSource`, parallel to
+  `raised`. Other open leads remain prerequisites for the assigned cases.
+  When a prerequisite could also change source credit, the assessor must
+  explicitly link the affected source paragraphs with `read` or `check`.
 - For an assessor packet with `batch`, use separate facts with `"answers":0`, `"answers":1`
   and so on, each with its own impact on that question's premises.
   A reader or assessor can set `forQuestion` on a child lead to limit it to
@@ -824,6 +845,12 @@ of distinct defects.
   Readers must pursue dependencies beyond their starting module. A reader's
   initial complete file and the path list must fit the worker interface.
   Report truncation as a failure.
+- Reserving either reader protects both source packets. A failed attempt,
+  a request for more source or a clarification also prevents a later
+  pairing. The journal preserves concurrent reader reservations at
+  scheduling time so replay respects them even after a reply retires its
+  reservation. An unreserved preview can expire when the work changes.
+  Claim requests before handing them to concurrent reviewers.
 - Git exclusions such as binary or invalid UTF-8 content stay visible and
   block completion. Unresolved structure also blocks completion. Parsers
   and readers can miss constructs. Responsibilities spanning multiple files
