@@ -39,7 +39,7 @@ test('citations must belong to each reading, including independently requested f
   assert.equal(s.next().files.length, 2);
   assert.throws(() => submit(s, { need: ['b.js'] }), /source paths/);
   submit(s, { text: extra });
-  assert.deepEqual(s.next().files, [source]);
+  assert.deepEqual(s.next().files, [{ index: 0, path: source.path, lines: 3, spans: [[1, 3, source.text]] }]);
   assert.throws(() => submit(s, { text: extra }), /outside/);
   submit(s, { text: account });
   assert.throws(() => submit(s, decision(s)), /No common/);
@@ -131,10 +131,14 @@ test('a missing operand remains open despite complete lines, function and module
   assert.deepEqual(s.next().files, []);
   assert.throws(() => submit(s, { text: full }), /outside/);
   submit(s, { need: ['a.js'] });
-  assert.deepEqual(s.next().files, [file]);
+  assert.deepEqual(s.next().files, [{ index: 0, path: file.path, lines: 4, spans: [[1, 4, file.text]] }]);
   submit(s, { text: full });
   assert.throws(() => submit(s, { text: full }), /outside/);
+  assert.deepEqual(s.source(s.next().requestId, ['a.js']), [file]);
   submit(s, { text: 'For 1 and 2 => `a + b` evaluates to 3. [a.js:2]' });
+  const call = s.report().calls.at(-1);
+  assert.deepEqual(call.excerpts, [{ path: 'a.js', start: 1, end: 3 }]);
+  assert.deepEqual(call.dispatch.ranges, [{ path: 'a.js', start: 1, end: 4 }]);
   assert.throws(() => submit(s, decision(s, { slots: [[slot, slot]] })), /packet slots/);
   submit(s, decision(s));
   assert.equal(s.report().complete, true);

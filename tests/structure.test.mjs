@@ -80,7 +80,7 @@ test('disagreement or uncertainty keeps the file open and rediscovery preserves 
     const omit = assessment.units.filter(([, kind]) => kind === 'structure' || kind === 'function').map(([slot]) => slot);
     submit(s, judgment(s, conclusion, omit));
     assert.equal(s.report().complete, false);
-    assert.deepEqual(s.next().files, [file]);
+    assert.deepEqual(s.next().files, [{ index: 0, path: file.path, lines: 3, spans: [[1, 3, file.text]] }]);
     for (const structure of [source, source]) submit(s, { text, structure });
     assert.equal(s.report().coverage.function.required, 1);
     assert.equal(s.report().coverage.expression.required, 1);

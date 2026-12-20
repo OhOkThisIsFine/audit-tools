@@ -7,11 +7,12 @@ import { nonempty, onlyFields, requireValue } from './evidence.mjs';
 import { physicalLines } from './inventory.mjs';
 import { review } from './review.mjs';
 import { isEnvelope, isNodeWorker, usageSummary, validateUsage } from './worker.mjs';
-import { createLookup, consulted } from './lookup.mjs';
+import { createLookup, consulted, readReservation } from './lookup.mjs';
 import { previewScope } from './scope.mjs';
+import { reviewerView } from './view.mjs';
 export { sourceFor } from './lookup.mjs';
 
-const version = 5;
+const version = 6;
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -76,6 +77,7 @@ export async function openSession(dir, input = undefined) {
   const calls = [];
   const contexts = new Set();
   const responseBytes = { readers: 0, assessments: 0, selections: 0 };
+  const byPath = new Map(frozen.item.files.map(f => [f.path, f]));
   const lengths = new Map(frozen.item.files.map(({ path, text }) => [path, physicalLines(text)]));
   const snapshot = hash(frozen);
   let chain = snapshot;
@@ -104,7 +106,27 @@ export async function openSession(dir, input = undefined) {
   refresh();
 
   function packet(slot) {
-    return { requestId: slot.requestId, ...structuredClone(state.request(slot.work, slot.phase)) };
+    const raw = state.request(slot.work, slot.phase);
+    return structuredClone(reviewerView({ requestId: slot.requestId, ...raw }));
+  }
+
+  // An assessor can expand the union supplied by the two readers. A reader
+  // has an independent lookup over the frozen inventory, as before.
+  function lookupFor(request) {
+    const files = request.phase === 'assess'
+      ? request.files.map(f => byPath.get(f.path)) : frozen.item.files;
+    return createLookup(files, dir, request.requestId);
+  }
+
+  // A lookup after next() binds that role to this manual handoff. Without a
+  // reservation a restarted host could dispatch the same work a second time.
+  const manualLookups = new Map();
+  function source(id, paths) {
+    requireValue(ready.has(id) && !automatic && (!reservations.size || reservations.get(id)?.channel === 'manual'),
+      'Expected a manual request');
+    if (!reservations.has(id)) reserve(ready.get(id), 'manual');
+    if (!manualLookups.has(id)) manualLookups.set(id, lookupFor(next(id)));
+    return manualLookups.get(id)(paths);
   }
 
   function next(id = undefined) {
@@ -154,9 +176,12 @@ export async function openSession(dir, input = undefined) {
       requireValue(!contexts.has(receipt.contextId), 'Host reused a review context');
     }
     const extra = dispatch.consulted ?? [];
-    requireValue(Array.isArray(extra) && (!extra.length || slot.phase !== 'assess') &&
-      extra.every(p => lengths.has(p)), 'Invalid lookup paths');
-    const apply = failed ? () => state.defer(slot.work) : state.prepare(slot.work, slot.phase, reply, extra);
+    const indexed = new Set(request.files.map(f => f.path));
+    const assessing = slot.phase === 'assess';
+    requireValue(Array.isArray(extra) && extra.every(p => assessing ? indexed.has(p) : lengths.has(p)),
+      'Invalid lookup paths');
+    const apply = failed ? () => state.defer(slot.work) : state.prepare(slot.work, slot.phase, reply,
+      assessing ? [] : extra);
     record({ reply, dispatch }, replay);
     apply();
     refresh(slot);
@@ -170,17 +195,25 @@ export async function openSession(dir, input = undefined) {
     } else if (reply.text) responseBytes.readers += Buffer.byteLength(reply.text);
     if (receipt) contexts.add(receipt.contextId);
     const excerpts = request.excerpts.map(({ path, start, end }) => ({ path, start, end }));
-    const paths = [...new Set([...request.files.map(f => f.path), ...extra])];
-    const full = paths.map(path => {
+    const paths = [...new Set([...indexed, ...extra])];
+    const expanded = new Set(extra);
+    const spans = request.files.flatMap(({ path, lines, spans }) => {
+      if (expanded.has(path)) return [];
+      if (!lines) return [{ path, start: 0, end: 0 }];
+      return spans.map(([start, end]) => ({ path, start, end }));
+    });
+    const full = [...expanded].map(path => {
       const end = lengths.get(path);
       return { path, start: end ? 1 : 0, end };
     });
+    const ranges = [...spans, ...full, ...excerpts.filter(e => !expanded.has(e.path))];
     calls.push({
       requestId: request.requestId, phase: request.phase, focus: request.focus,
       paths, usage: reply.usage, excerpts,
-      dispatch: { ...dispatch, ranges: [...full, ...excerpts], outcome: failed ? 'failed' : 'accepted' },
+      dispatch: { ...dispatch, ranges, outcome: failed ? 'failed' : 'accepted' },
       ...(failed ? { error: String(reply.error) } : {}),
     });
+    manualLookups.delete(request.requestId);
     if (reservations.delete(request.requestId) && dir) {
       // The entry already retired this ID. Recovery ignores a leftover marker.
       try { unlinkSync(file('sent-' + request.requestId)); } catch { /* best effort */ }
@@ -202,10 +235,13 @@ export async function openSession(dir, input = undefined) {
     for (const name of entries) {
       const id = /^sent-([a-f0-9]{64})\.json$/.exec(name)?.[1];
       if (!ready.has(id)) continue;
-      const sent = read(join(dir, name));
+      const sent = readReservation(join(dir, name));
       const { dispatch } = sent;
+      const request = next(id);
       requireValue(sent.requestId === id && sent.snapshot === snapshot && sent.phase === ready.get(id).phase &&
-        dispatch?.packetDigest === hash(next(id)) && ['manual', 'node', 'callback'].includes(dispatch.channel) &&
+        dispatch?.packetDigest === hash(request) &&
+        (sent.phase !== 'assess' || hash(sent.paths ?? []) === hash(request.files.map(f => f.path))) &&
+        ['manual', 'node', 'callback'].includes(dispatch.channel) &&
         (dispatch.channel === 'manual' || nonempty(dispatch.invocationId)) &&
         dispatch.receipt === null && dispatch.freshProcess === null && dispatch.reconciled === false,
         'Changed dispatch marker');
@@ -227,7 +263,7 @@ export async function openSession(dir, input = undefined) {
     const manual = calls.filter(c => c.dispatch.channel === 'manual').length;
     const reported = calls.filter(c => c.dispatch.receipt).length;
     const reviewReport = state.report();
-    const delivered = new Set(calls.flatMap(c => c.paths));
+    const delivered = new Set(calls.flatMap(c => c.dispatch.ranges.map(r => r.path)));
     const skippedEvidence = reviewReport.scopePlan.skipped.filter(p => delivered.has(p));
     return structuredClone({
       snapshot: frozen.item.digest, scope: reviewReport.scopePlan.limited ? 'selected files' : 'supplied files',
@@ -247,7 +283,9 @@ export async function openSession(dir, input = undefined) {
     const { requestId, phase } = request;
     if (dir) {
       requireValue(!existsSync(file(ordinal)), 'Journal advanced. Reopen the session.');
-      create(file('sent-' + requestId), { requestId, phase, snapshot, ordinal, dispatch });
+      const paths = phase === 'assess' ? request.files.map(f => f.path) : undefined;
+      const marker = { requestId, phase, snapshot, ordinal, dispatch, paths };
+      create(file('sent-' + requestId), { ...marker, digest: hash(marker) });
     }
     reservations.set(requestId, dispatch);
     return request;
@@ -301,10 +339,8 @@ export async function openSession(dir, input = undefined) {
     const pending = reservations.get(id);
     requireValue(pending || !reservations.size, 'Reply is not for a reserved requestId');
     const dispatch = pending ? { ...pending, reconciled: pending.channel !== 'manual' } : dispatchFor(next(id), 'manual');
-    if (dir && pending) {
-      const paths = consulted(dir, id);
-      if (paths.length) dispatch.consulted = paths;
-    }
+    const paths = dir && pending ? consulted(dir, id) : manualLookups.get(id)?.paths;
+    if (paths?.length) dispatch.consulted = paths;
     if (wrapped) receive(id, dispatch, value);
     else accept(structuredClone(value), dispatch);
     return dispatch.reconciled;
@@ -325,7 +361,7 @@ export async function openSession(dir, input = undefined) {
     async function invoke(slot, request) {
       const id = slot.requestId;
       const dispatch = { ...reservations.get(id) };
-      const lookup = slot.phase === 'assess' ? undefined : createLookup(frozen.item.files, dir, id);
+      const lookup = lookupFor(request);
       let result;
       try {
         result = channel === 'node'
@@ -353,5 +389,5 @@ export async function openSession(dir, input = undefined) {
       if (!receive(slot.requestId, dispatch, result)) failed.add(slot.work);
     }
   }
-  return { next, submit, report, claim, outstanding, answer: value => answer(value), retry: () => retry(), run };
+  return { next, source, submit, report, claim, outstanding, answer: value => answer(value), retry: () => retry(), run };
 }

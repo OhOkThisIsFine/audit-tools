@@ -26,18 +26,28 @@ function directory(dir, requestId) {
   return join(dir, 'source-' + requestId);
 }
 
-// Readers get a specific lookup capability, never other accounts or a live
-// checkout. A lookup does not need to reconstruct the entire review journal.
+// Check the same reservation on both the fast lookup path and journal replay.
+export function readReservation(path) {
+  const { digest, ...sent } = read(path);
+  requireValue(digest === createHash('sha256').update(JSON.stringify(sent)).digest('hex'),
+    'Changed dispatch marker for outstanding reservation');
+  return sent;
+}
+
+// A lookup does not need to reconstruct the entire review journal.
 export function sourceFor(dir, requestId, paths) {
   requireValue(typeof requestId === 'string' && /^[a-f0-9]{64}$/.test(requestId), 'Invalid requestId');
   const marker = join(dir, 'sent-' + requestId + '.json');
   requireValue(existsSync(marker), 'No outstanding reservation for this requestId');
-  const sent = read(marker);
-  requireValue(sent.requestId === requestId && ['read', 'check'].includes(sent.phase) &&
-    sent.dispatch.channel === 'manual' && nonempty(sent.snapshot), 'Expected a reserved manual reader');
+  const sent = readReservation(marker);
+  requireValue(sent.requestId === requestId && ['read', 'check', 'assess'].includes(sent.phase) &&
+    sent.dispatch.channel === 'manual' && nonempty(sent.snapshot), 'Expected a reserved manual reviewer');
+  if (sent.phase === 'assess') {
+    requireValue(Array.isArray(sent.paths) && Array.isArray(paths) && paths.every(p => sent.paths.includes(p)),
+      'Source outside assessor packet');
+  }
   // An accepted reply retires the ID even if cleanup left the marker behind.
-  // Earlier version 4 markers lack an offset, so check from the first entry.
-  const { ordinal = 0 } = sent;
+  const { ordinal } = sent;
   requireValue(Number.isSafeInteger(ordinal) && ordinal >= 0, 'Invalid reservation offset');
   for (let i = ordinal; ; i++) {
     const path = join(dir, i + '.json');

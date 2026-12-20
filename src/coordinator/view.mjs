@@ -1,5 +1,5 @@
 import { nonempty, requireValue } from './evidence.mjs';
-import { sourceWindows } from './windows.mjs';
+import { selectDelivered, sourceWindows } from './windows.mjs';
 
 // Group consecutive siblings without normalizing, sorting or changing names.
 // A prefix includes its final slash. An empty prefix denotes the root.
@@ -14,11 +14,18 @@ function directories(paths) {
   return groups;
 }
 
-// Only the original, single-role packet is authoritative. The view never
-// consults a checkout or writes to the journal, including on expansion.
+// Project once, before hashing and dispatch. Also accept saved requests for
+// local paging and selections without consulting a checkout or the journal.
 export function reviewerView(packet, selections = []) {
   const { requestId, phase, files, available, ...rest } = packet ?? {};
   const assessing = phase === 'assess';
+  if (nonempty(rest.guide) && nonempty(requestId) && Array.isArray(files) &&
+      files.every((f, i) => f?.index === i && Array.isArray(f.spans)) &&
+      (assessing ? Array.isArray(rest.read) && Array.isArray(rest.check) :
+        ['read', 'check'].includes(phase) && Array.isArray(rest.directories) &&
+        rest.read === undefined && rest.check === undefined)) {
+    return selections.length ? { requestId, files: selectDelivered(files, selections) } : packet;
+  }
   requireValue(nonempty(requestId) && nonempty(rest.focus) && nonempty(rest.instructions) &&
     Array.isArray(files) && files.every(f => nonempty(f?.path) && typeof f.text === 'string') &&
     Array.isArray(rest.excerpts) &&
@@ -35,7 +42,7 @@ export function reviewerView(packet, selections = []) {
       (assessing
         ? 'Supporting files may show only cited lines or none. Inspect surrounding logic and contrary evidence before judging. '
         : 'Join each directory prefix to its names for private frozen lookup. ') +
-      'Request full files or ranges by index, e.g. 0 1:2-5. Cite original paths and lines.',
+      'Use private source lookup with exact paths for full files. Cite original paths and lines.',
     ...(assessing ? {} : { directories: directories(available) }),
     files: windows,
   };

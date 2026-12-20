@@ -25,11 +25,11 @@ next prints the current JSON request. submit accepts a JSON reply with its
 requestId and prints the next request or final report. Use separate readers.
 --jobs N fills available reviewer slots, counting requests already outstanding.
 Manual batches contain new requests and an outstanding list. Submit in any order.
-Save each request privately. Use view on one packet for compact evidence, then
-view with file indexes for full text or inclusive line ranges. --bytes limits
+Each request already contains compact evidence. Use view on a saved packet
+to select delivered files or inclusive line ranges by index. --bytes limits
 stdout to a UTF-8 page and reports the next byte offset on stderr.
 Use next --request to recover one reservation. Use source for private frozen
-file lookup within the same reader invocation, without submitting a reply.
+files within the same invocation. Assessors can expand only indexed files.
 answer records {requestId,answer} for an open question in questionsForUser.
 retry reopens parked questions and coverage gaps for fresh review.
 --worker runs a trusted Node script for each request and prints the report.
@@ -117,5 +117,6 @@ export async function coordinateCLI(args) {
     else if (jobs !== undefined) output = batch;
     else output = batch.requests[0] ?? session.next(batch.outstanding[0].requestId);
   }
-  process.stdout.write(JSON.stringify(output, null, 2) + '\n');
+  const indent = output.requests || output.phase ? undefined : 2;
+  process.stdout.write(JSON.stringify(output, null, indent) + '\n');
 }

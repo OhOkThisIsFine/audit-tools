@@ -1,13 +1,29 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { openSession, sourceFor } from '../src/coordinator/session.mjs';
-import { reviewerView } from '../src/coordinator/view.mjs';
 
 const digest = packet => createHash('sha256').update(JSON.stringify(packet)).digest('hex');
+
+test('manual lookup after next binds the role across a restart and never leaks to the checker', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'next lookup '));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const files = [{ path: 'a.js', text: 'const a = 1;' }, { path: 'b.js', text: 'const b = 1;' }];
+  for (const journal of [null, join(dir, 'state')]) {
+    let session = await openSession(journal, { task: 'Compare numbers', files });
+    const first = session.next();
+    assert.deepEqual(session.source(first.requestId, ['b.js']), [files[1]]);
+    if (journal) session = await openSession(journal);
+    assert.deepEqual(session.claim(1).requests, []);
+    session.submit({ requestId: first.requestId, text: 'Both `a` and `b` => 1. [a.js:1] [b.js:1]' });
+    assert.throws(() => session.source(first.requestId, ['b.js']), /manual request/);
+    assert.deepEqual(session.report().calls[0].dispatch.consulted, ['b.js']);
+    assert.deepEqual(session.next().files.map(f => f.path), ['a.js']);
+  }
+});
 
 test('private views join both accounts only at assessment and preserve the frozen dispatch on replay', async t => {
   const root = mkdtempSync(join(tmpdir(), 'review views '));
@@ -18,34 +34,32 @@ test('private views join both accounts only at assessment and preserve the froze
     { path: 'lib/left.js', text: 'const first = 1;\r\nconst second = 2;' },
     { path: 'lib/right.js', text: '// inputs\nconst minimum = 1;' },
     { path: 'lib/unused.js', text: 'const zero = 0;' },
+    { path: 'lib/withheld.js', text: 'const hidden = 1;' },
   ];
   const session = await openSession(dir, { task: 'Check one.', files });
-  const [read, check] = session.claim(2).requests;
-  const digests = [digest(read), digest(check)];
-  const left = reviewerView(read);
-  assert.deepEqual(left.directories, [['lib/', ['left.js', 'right.js', 'unused.js']]]);
+  const [left, check] = session.claim(2).requests;
+  const digests = [digest(left), digest(check)];
+  assert.ok('directories' in left);
+  assert.deepEqual(left.directories, [['lib/', ['left.js', 'right.js', 'unused.js', 'withheld.js']]]);
   assert.deepEqual(left.files, [{ index: 0, path: 'a.js', lines: 1, spans: [[1, 1, files[0].text]] }]);
-  const before = reviewerView(check);
-  assert.deepEqual(before.files, left.files);
-  assert.equal('available' in before, false);
-  assert.throws(() => reviewerView(check, ['1']));
+  assert.deepEqual(check.files, left.files);
+  assert.equal('available' in check, false);
 
-  sourceFor(dir, read.requestId, ['lib/left.js', 'lib/unused.js']);
+  sourceFor(dir, left.requestId, ['lib/left.js', 'lib/unused.js']);
   const first = 'Exporting `one` => the same value as `first`. [a.js:1] [lib/left.js:1]';
   session.submit({ requestId: left.requestId, text: first });
   const resumed = await openSession(dir);
-  const right = reviewerView(resumed.next(check.requestId));
-  assert.deepEqual(right, before);
+  const right = resumed.next(check.requestId);
+  assert.deepEqual(right, check);
   assert.equal('read' in right, false);
   assert.equal('check' in right, false);
   sourceFor(dir, check.requestId, ['lib/right.js']);
   const second = 'Reading `one` => matches `minimum`. [a.js:1] [lib/right.js:2]';
   resumed.submit({ requestId: right.requestId, text: second });
 
-  const [packet] = resumed.claim(1).requests;
-  assert.ok('units' in packet);
-  digests.push(digest(packet));
-  const view = reviewerView(packet);
+  const [view] = resumed.claim(1).requests;
+  assert.ok('units' in view);
+  digests.push(digest(view));
   assert.equal('directories' in view, false);
   assert.deepEqual(view.read, [first]);
   assert.deepEqual(view.check, [second]);
@@ -55,21 +69,34 @@ test('private views join both accounts only at assessment and preserve the froze
     { index: 2, path: 'lib/unused.js', lines: 1, spans: [] },
     { index: 3, path: 'lib/right.js', lines: 2, spans: [[2, 2, 'const minimum = 1;']] },
   ]);
-  assert.deepEqual(reviewerView(packet, ['1:2-2', '2']), {
-    requestId: packet.requestId, files: [
-      { index: 1, path: 'lib/left.js', lines: 2, spans: [[2, 2, 'const second = 2;']] },
-      { index: 2, path: 'lib/unused.js', lines: 1, spans: [[1, 1, files[3].text]] },
-    ],
-  });
-  assert.deepEqual([read, check, packet].map(digest), digests);
-  assert.deepEqual(view.units, packet.units);
-  resumed.submit({ requestId: view.requestId, leads: [], facts: [{
+  // A refused batch must not record the first path as expanded.
+  assert.throws(() => sourceFor(dir, view.requestId, ['lib/right.js', 'lib/withheld.js']),
+    /outside|exact paths|assessor/i);
+  const marker = join(dir, 'sent-' + view.requestId + '.json');
+  const saved = readFileSync(marker, 'utf8');
+  const altered = JSON.parse(saved);
+  altered.paths.push('lib/withheld.js');
+  writeFileSync(marker, JSON.stringify(altered));
+  assert.throws(() => sourceFor(dir, view.requestId, ['lib/withheld.js']), /Changed dispatch marker/);
+  await assert.rejects(openSession(dir), /Changed dispatch marker/);
+  writeFileSync(marker, saved);
+  assert.deepEqual(sourceFor(dir, view.requestId, ['lib/left.js', 'lib/unused.js']), [files[1], files[3]]);
+  const recovered = await openSession(dir);
+  assert.deepEqual(recovered.next(view.requestId), view);
+  recovered.submit({ requestId: view.requestId, leads: [], facts: [{
     read: 0, check: 0, conclusion: 'The exported constant => callers receive 1.',
     lines: view.lines, slots: [[0, view.units.length - 1]],
   }] });
-  const report = resumed.report();
+  assert.throws(() => sourceFor(dir, view.requestId, ['lib/unused.js']), /outstanding/);
+  const report = recovered.report();
   assert.deepEqual(report.calls.map(c => c.dispatch.packetDigest), digests);
-  assert.deepEqual(report.coverage.module, { required: 4, checked: 1 });
-  assert.deepEqual(report.coverage.line, { required: 6, checked: 1 });
+  assert.deepEqual(report.calls.at(-1).dispatch.ranges, [
+    { path: 'a.js', start: 1, end: 1 },
+    { path: 'lib/right.js', start: 2, end: 2 },
+    { path: 'lib/left.js', start: 1, end: 2 },
+    { path: 'lib/unused.js', start: 1, end: 1 },
+  ]);
+  assert.deepEqual(report.coverage.module, { required: 5, checked: 1 });
+  assert.deepEqual(report.coverage.line, { required: 7, checked: 1 });
   assert.deepEqual((await openSession(dir)).report(), report);
 });

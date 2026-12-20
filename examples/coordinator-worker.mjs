@@ -4,13 +4,17 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
 const example = JSON.parse(readFileSync(new URL('./coordinator.json', import.meta.url), 'utf8'));
+const [{ path, text }] = example.files;
+const expectedFiles = [{ index: 0, path, lines: 3, spans: [[1, 3, text]] }];
 const job = JSON.parse(readFileSync(0, 'utf8'));
 const question = 'What happens when a positive count exceeds the number of entries?';
 const claim = 'Requesting zero entries from a nonempty array returns the entire array.';
 
 function respond() {
   const { phase, task, files, settings } = job;
-  if (!isDeepStrictEqual({ task, files, settings }, example)) return { error: 'Only examples/coordinator.json is supported' };
+  if (!isDeepStrictEqual({ task, files, settings }, { ...example, files: expectedFiles })) {
+    return { error: 'Only examples/coordinator.json is supported' };
+  }
   if (job.question === question) {
     if (phase === 'read') return { caseParagraphs: [0], text: 'Two items, count 3 => `slice(-count)` clamps the start to 0 and returns both. [recent.js:1-3]' };
     if (phase === 'check') return { caseParagraphs: [0], text: 'A `slice` start before the array => all available items in order. [recent.js:2]' };

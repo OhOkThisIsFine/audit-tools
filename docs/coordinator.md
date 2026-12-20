@@ -114,19 +114,13 @@ or `next --jobs N` to continue in the new mode.
 
 ### Compact evidence for one reviewer
 
-Keep one original request in a private file for each fresh reviewer. For a
-batch, save each member of `requests` separately. Keep the batch, journal,
-other packets and prior answers out of the reviewer's context. The trusted
-host can present the following view and expand it in the same context.
+The CLI, callbacks and Node workers receive compact requests directly.
+Pass one request to each fresh reviewer. For a batch, separate the members
+of `requests` first. Keep the batch, journal, other packets and prior
+answers out of the reviewer's context.
 
-```sh
-audit-tools coordinate view packet.json
-audit-tools coordinate view packet.json 0
-audit-tools coordinate view packet.json 1:12-24 1:38 2
-```
-
-The first command delivers the instructions, task, excerpts, questions,
-original slot numbers and all other review fields. Each reader receives
+The request includes instructions, task, excerpts, questions, original
+slot numbers and all other review fields. Each reader receives
 every line of its supplied files. For private lookups, reconstruct each
 available path by joining a `directories` prefix and one of its names.
 Keep the slash in the prefix. An empty prefix names the root.
@@ -137,18 +131,24 @@ of the supporting lines cited by **either** account. Overlapping and
 adjacent ranges appear once. Every supporting file remains indexed, even
 when neither reader cited it. Inspect the surrounding control flow, other
 callers and contrary evidence before judging. Expand any relevant files,
-including uncited ones. Use the full original request if expansion in the
-same context is unavailable.
+including uncited ones, via private source lookup below. If evidence is
+unavailable, leave unsupported judgments open.
 
 Each file has a zero-based `index`, original `path`, physical line count
 `lines` and `spans` of `[first, last, text]` with original line endings.
 An empty span list with positive `lines` means the source is available
-on demand. Index `0` alone returns that entire file. The last example
-requests lines 12 through 24 and line 38 of file 1 plus all of file 2.
-Use the actual indexes and one-based inclusive lines in your packet.
-Selections return just the request ID and selected files. They cannot
-access a path outside the packet. Use private source lookup below to
-follow a new dependency from a reader.
+on demand. For a saved request, use `view` to page or select already
+delivered text. For example, the second command below requests lines
+12 through 24 and line 38 of file 1 plus all of file 2.
+
+```sh
+audit-tools coordinate view packet.json
+audit-tools coordinate view packet.json 1:12-24 1:38 2
+```
+
+Use the actual indexes and one-based inclusive lines in the packet.
+Selections return just the request ID and selected files. If any requested
+line is missing the entire selection fails. Use `source` to expand by path.
 
 There is no default output limit. If the transport imposes a byte limit,
 add `--bytes N` with the host's measured allowance. While more data remains,
@@ -157,21 +157,19 @@ that offset and concatenate stdout bytes in order before parsing JSON.
 Pages end at UTF-8 character boundaries. Recover any clipped output before
 reviewing or recording delivery.
 
-Workers can import `reviewerView` from `audit-tools/src/coordinator/view.mjs`
-and call `reviewerView(request)` or `reviewerView(request, ['0', '1:12-24'])`
-locally. Keep the original packet throughout. The view never starts a
-session, modifies a reservation or grants coverage. Submit replies using
-the original request ID. A view alone cannot attest to full packet delivery.
-Use the original packet for digest verification and omit optional receipts
-unless the host can attest to the actual delivery. Count all expansion
-calls in usage.
+When updating a worker, read `files[].spans` in place of `files[].text`
+and `directories` in place of `available`. Use the complete compact
+request for the receipt digest. A selection alone cannot attest to full
+delivery. In the journal, `calls[].paths` includes indexed files while
+`calls[].dispatch.ranges` counts the spans and subsequent source delivered
+to that role. Neither indexing nor expanding a file grants coverage.
 
 ### Private source lookup
 
-Keep each reader in its own context while following calls and assumptions.
+Keep each reviewer in its own context while following calls and assumptions.
 Give it access to a lookup through the trusted host. For manual review the
-host runs the following command with that reader's outstanding ID and relays
-only the returned files. Never expose the journal to readers.
+host runs the following command with that reviewer's outstanding ID and relays
+only the returned files. Never expose the journal to reviewers.
 
 ```sh
 audit-tools coordinate source --state review-dir --request ID -- path/to/file another/path
@@ -186,11 +184,12 @@ const files = await readSource(['path/to/file']);
 ```
 
 With a global install, import the helper by its installed file URL. In
-programmatic `session.run((request, lookup) => ..., capacity)`, a reader
-can call `lookup(paths)` directly. Each returns an array of `{path,text}`
-from the frozen inventory only. Use exact names, including for unfamiliar
-languages. Each lookup records the delivery automatically. The other reader
-sees neither requests nor results. Both readers' sources reach their assessor.
+programmatic `session.run((request, lookup) => ..., capacity)`, call
+`lookup(paths)` directly. Manual hosts can use `session.source(requestId, paths)`.
+Each returns an array of `{path,text}` from the frozen inventory. Readers
+can look up any exact frozen path. Assessors can expand only the paths
+indexed in their request. Each lookup records the delivery automatically.
+The other reader sees neither requests nor results.
 Lookups belong to the original call. Include their usage in that call.
 Finish lookups before submitting. An accepted reply retires its request ID
 even if an interruption leaves the dispatch marker on disk.
@@ -271,9 +270,9 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-Use a new directory for this protocol (journal version 5). Packet hashes
-include the instructions. Replay older records with the original package,
-for example `npx audit-tools@0.62.0 coordinate status --state review-dir`.
+Use a new directory for this protocol (journal version 6). Packet hashes
+include the delivery format. Replay older records with the original package,
+for example `npx audit-tools@0.63.0 coordinate status --state review-dir`.
 Replay preserves the original decisions. A previously accepted compound
 question may still lack independent evidence for one of its cases.
 

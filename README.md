@@ -73,12 +73,11 @@ node src/cli.mjs coordinate start examples/coordinator.json --state .audit-tools
 ```
 
 For in-session review, use `coordinate start input.json --state DIR --jobs N`
-with the host's reviewer capacity. Save each new request privately as
-`packet.json` in its own directory. Give each fresh reviewer the
-[compact evidence view](docs/coordinator.md#compact-evidence-for-one-reviewer)
-with `audit-tools coordinate view packet.json` and access to expand it.
-Submit results as they finish. Readers can ask for frozen source in their
-own context. The coordinator flags formatting errors before accepting a
+with the host's reviewer capacity. Each request already contains the
+[compact evidence view](docs/coordinator.md#compact-evidence-for-one-reviewer).
+Give each request to a fresh reviewer with private access to frozen source.
+Assessors can expand any file indexed in their own packet. Submit results
+as they finish. The coordinator flags formatting errors before accepting a
 reading. Related cases can share an investigation. Each needs its own
 pair of calculations and decision. Automatic Node workers also run concurrently.
 See [parallel review and scope](docs/coordinator.md#parallel-review-and-scope)

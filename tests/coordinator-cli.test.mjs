@@ -28,6 +28,8 @@ test('manual review resumes the same request and keeps the independent check bli
   }));
   const first = coordinate(dir, ['start', 'input.json', ...state]);
   assert.equal(first.phase, 'read');
+  assert.deepEqual(first.directories, []);
+  assert.deepEqual(first.files[0].spans, [[1, 1, 'export function total(a, b) { return a + b; }']]);
   assert.ok(first.requestId);
   coordinate(dir, ['start', 'input.json', ...state], 2);
   assert.match(coordinate(dir, ['retry', ...state], 2), /No parked work/);
@@ -69,6 +71,8 @@ test('manual batches reserve once, accept out of order and allow private source 
   const batch = coordinate(dir, ['start', 'input.json', ...slots]);
   const [left, right] = batch.requests;
   assert.equal(right.focus, files[0].path);
+  assert.deepEqual(left.directories, [['', ['other.rule']]]);
+  assert.deepEqual(right.files[0].spans, [[1, 1, files[0].text]]);
   assert.deepEqual(batch.outstanding.map(p => p.phase), ['read', 'check']);
   assert.deepEqual(coordinate(dir, ['next', ...slots]).requests, []);
   assert.deepEqual(coordinate(dir, ['source', ...state, '--request', right.requestId, 'other.rule']), [files[1]]);
@@ -77,6 +81,7 @@ test('manual batches reserve once, accept out of order and allow private source 
   const refill = coordinate(dir, ['submit', 'result.json', ...slots]);
   assert.equal(refill.requests.length, 1);
   assert.equal(refill.requests[0].focus, 'other.rule');
+  assert.deepEqual(refill.requests[0].files[0].spans, [[1, 1, files[1].text]]);
   assert.deepEqual(coordinate(dir, ['next', ...state, '--request', left.requestId]), left);
   coordinate(dir, ['source', ...state, '--request', right.requestId, 'amount.py'], 2);
   const status = coordinate(dir, ['status', ...state]);
