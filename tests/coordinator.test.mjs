@@ -144,6 +144,28 @@ test('a missing operand remains open despite complete lines, function and module
   assert.equal(s.report().complete, true);
 });
 
+test('an extra focus line extends the original excerpt without delivering the entire file', async () => {
+  const file = { ...source, text: source.text + '// additional\n// unrelated\n' };
+  const s = await openSession(null, { task, files: [file] });
+  const full = account.replace('1-3', '1-5');
+  submit(s, { text: full });
+  submit(s, { text: full });
+  const p = s.next();
+  assert.ok('units' in p);
+  const [slot] = p.units.find(([, , label]) => label.startsWith('BinaryExpression'));
+  submit(s, decision(s, {}, [slot]));
+  s.source(s.next().requestId, [{ path: file.path, start: 4, end: 4 }]);
+  submit(s, { text: account.replace('1-3', '1-4') });
+  assert.throws(() => submit(s, { text: account.replace('1-3', '1-4') }), /outside/);
+  submit(s, { text: account });
+  const judge = s.next();
+  assert.deepEqual(judge.excerpts, []);
+  assert.deepEqual(judge.files[0].spans, [[1, 4, source.text + '// additional\n']]);
+  assert.deepEqual(s.source(judge.requestId, [file.path]), [file]);
+  submit(s, decision(s));
+  assert.equal(s.report().complete, true);
+});
+
 test('reviewers can raise a lead once each and a later checked answer closes both origins', async () => {
   const s = await openSession(null, { task, files: [source] });
   const leads = [{ cases: ['What happens with zero items?'] }];

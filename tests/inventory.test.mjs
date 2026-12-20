@@ -60,6 +60,53 @@ test('locate separate decisions, operands and calls sharing a line', async () =>
   ]);
 });
 
+test('the dependency index records named calls and enclosing bodies without changing replay coverage', async () => {
+  const path = 'handlers.ts';
+  const text = [
+    'declare function missing(): void;',
+    'class Box {',
+    '  constructor() {}',
+    '  run() {',
+    '    return service?.send?.(',
+    '      [1].map(x => normalize(x)));',
+    '  }',
+    '}',
+    'const make = (() => new Box()) satisfies Factory;',
+    'const api = { handler: () => (make!)() };',
+    'api.work = function () { api["handler"](); };',
+    'function normalize(x: number) { return x; }',
+    'api[dynamic](); // skipped()',
+    'const message = "fake()";',
+  ].join('\r\n');
+  const { dependencies, ...ledger } = await inventory([{ path, text }]);
+  assert.deepEqual(dependencies.definitions, [
+    ['Box', path, 3, 3], ['run', path, 4, 7], ['', path, 6, 6],
+    ['make', path, 9, 9], ['handler', path, 10, 10], ['work', path, 11, 11], ['normalize', path, 12, 12],
+  ]);
+  assert.deepEqual(dependencies.calls, [
+    ['send', path, 5, 6], ['map', path, 6, 6], ['normalize', path, 6, 6],
+    ['Box', path, 9, 9], ['make', path, 10, 10], ['handler', path, 11, 11],
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(dependencies)), dependencies);
+  assert.deepEqual(await inventory([{ path, text }], false),
+    { ...ledger, dependencies: { definitions: [], calls: [] } });
+});
+
+test('Python candidate names and calls use physical lines and retain anonymous enclosing bodies', async () => {
+  const path = 'example.py';
+  const text = [
+    '# not_a_call()', 'def run():', '    return client.send(', '        lambda x: convert(x))',
+    'message = "fake()"', 'factory()()', 'handlers[name]()',
+  ].join('\r\n');
+  const { dependencies, ...ledger } = await inventory([{ path, text }]);
+  assert.deepEqual(dependencies, {
+    definitions: [['run', path, 2, 4], ['', path, 4, 4]],
+    calls: [['send', path, 3, 4], ['convert', path, 4, 4], ['factory', path, 6, 6]],
+  });
+  assert.deepEqual(await inventory([{ path, text }], false),
+    { ...ledger, dependencies: { definitions: [], calls: [] } });
+});
+
 test('mix grammars and keep both recovered syntax and mandatory review on parse errors', async () => {
   const { units, gaps, syntax } = await inventory([
     { path: 'a.py', text: 'def f():\n    pass' },

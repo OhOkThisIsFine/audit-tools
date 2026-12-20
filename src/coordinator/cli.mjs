@@ -16,6 +16,8 @@ audit-tools coordinate retry --state DIR [--jobs N] [--worker SCRIPT]
 audit-tools coordinate next --state DIR --request ID
 audit-tools coordinate view PACKET [INDEX[:LINE[-END]] ...] [--bytes N [--offset N]]
 audit-tools coordinate source --state DIR --request ID PATH...
+audit-tools coordinate source --state DIR --request ID SELECTOR [--context N] [-- PATH...]
+audit-tools coordinate source --state DIR --request ID --query FILE
 audit-tools coordinate status --state DIR
 
 preview shows scope candidates for user confirmation without dispatching.
@@ -30,6 +32,11 @@ to select delivered files or inclusive line ranges by index. --bytes limits
 stdout to a UTF-8 page and reports the next byte offset on stderr.
 Use next --request to recover one reservation. Use source for private frozen
 files within the same invocation. Assessors can expand only indexed files.
+Use --symbol NAME or --callers NAME for indexed functions and calls.
+--find TEXT searches literal text in all allowed files, even skipped paths.
+Use --lines START[-END] or --enclosing LINE with exact paths. Lines start
+at one. --context adds lines on each side. --query takes a JSON array of
+selectors. Verify which definition each candidate call reaches.
 answer records {requestId,answer} for an open question in questionsForUser.
 retry reopens parked questions and coverage gaps for fresh review.
 --worker runs a trusted Node script for each request and prints the report.
@@ -37,18 +44,59 @@ When reservations prevent a mode switch, submit and answer save progress
 and print status. Finish outstanding replies before switching with next.
 status prints the report without dispatching work. Inspect complete for gaps.`;
 
+const selectors = ['symbol', 'callers', 'find', 'lines', 'enclosing', 'query'];
+
+async function sourceQueries(values, paths) {
+  const selected = selectors.filter(key => values[key] !== undefined);
+  if (!selected.length) {
+    if (!paths.length || values.context !== undefined) throw new Error(usage);
+    return paths;
+  }
+  const [key] = selected;
+  const value = values[key];
+  if (selected.length !== 1 || !value) throw new Error(usage);
+  if (key === 'query') {
+    if (paths.length || values.context !== undefined) throw new Error(usage);
+    const queries = JSON.parse(await readFile(value, 'utf8'));
+    if (!Array.isArray(queries) || !queries.length ||
+        queries.some(q => !q || typeof q !== 'object' || Array.isArray(q))) {
+      throw new Error('Expected a nonempty JSON array of source queries');
+    }
+    return queries;
+  }
+  let query;
+  if (key === 'lines') {
+    if (!paths.length || !/^[1-9]\d*(?:-[1-9]\d*)?$/.test(value)) throw new Error(usage);
+    const [start, end] = value.split('-').map(Number);
+    query = { start, end: end ?? start };
+  } else if (key === 'enclosing') {
+    if (!paths.length || !/^[1-9]\d*$/.test(value)) throw new Error(usage);
+    query = { enclosing: Number(value) };
+  } else query = { [key]: value };
+  if (values.context !== undefined) {
+    if (!/^(0|[1-9]\d*)$/.test(values.context)) throw new Error(usage);
+    query = { ...query, context: Number(values.context) };
+  }
+  return paths.length ? paths.map(path => ({ ...query, path })) : [query];
+}
+
 export async function coordinateCLI(args) {
-  const { values, positionals } = parseArgs({
-    args, allowPositionals: true,
+  const { values, positionals, tokens } = parseArgs({
+    args, allowPositionals: true, tokens: true,
     options: {
       state: { type: 'string' }, worker: { type: 'string' },
       jobs: { type: 'string' }, request: { type: 'string' },
       bytes: { type: 'string' }, offset: { type: 'string' },
+      symbol: { type: 'string' }, callers: { type: 'string' }, find: { type: 'string' },
+      lines: { type: 'string' }, enclosing: { type: 'string' }, context: { type: 'string' },
+      query: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help || !args.length) return console.log(usage);
   const [action, path] = positionals;
+  if (action !== 'source' && (values.context !== undefined ||
+      selectors.some(key => values[key] !== undefined))) throw new Error(usage);
   if (action === 'view') {
     if (!path || Object.keys(values).some(key => !['bytes', 'offset'].includes(key)) ||
         (values.offset !== undefined && values.bytes === undefined)) throw new Error(usage);
@@ -71,8 +119,10 @@ export async function coordinateCLI(args) {
         values.worker !== undefined || !values.request.trim()))) throw new Error(usage);
   const dir = values.state && resolve(values.state);
   if (action === 'source') {
-    if (!values.request || !path) throw new Error(usage);
-    const files = sourceFor(dir, values.request, positionals.slice(1));
+    const options = tokens.filter(token => token.kind === 'option').map(token => token.name);
+    if (!values.request || new Set(options).size !== options.length) throw new Error(usage);
+    const queries = await sourceQueries(values, positionals.slice(1));
+    const files = sourceFor(dir, values.request, queries);
     process.stdout.write(JSON.stringify(files) + '\n');
     return;
   }

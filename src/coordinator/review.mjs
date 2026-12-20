@@ -7,14 +7,15 @@ import { additions, identify, reconcile, supplement, validateStructure, validate
 import { job, residual, splitLines, targets } from './assignments.mjs';
 import { boundaries } from './boundaries.mjs';
 import { comparison, followups, questions, pendingQuestions } from './followups.mjs';
+import { mergeRanges } from './selection.mjs';
 
-export async function review(snapshot) {
+export async function review(snapshot, collectDependencies = true) {
   const { files, task, settings, excluded = [] } = snapshot;
   const edges = boundaries(files);
   const plan = planScope(files, settings, edges);
   const selected = [...plan.active, ...plan.retired];
   const retired = new Set(plan.retired.map(f => f.path));
-  const { units, gaps, syntax } = await inventory(selected);
+  const { units, gaps, syntax, dependencies } = await inventory(selected, collectDependencies);
   const syntaxByPath = new Map(syntax.map(row => [row.path, row]));
   const index = new Map(files.map(f => [f.path, f]));
   const sourceLines = new Map(files.map(f => [f.path, splitLines(f.text)]));
@@ -89,11 +90,17 @@ export async function review(snapshot) {
     const comparing = phase === 'assess';
     const manual = current.units.some(u => u.kind === 'structure');
     const paths = comparing ? new Set([...sources.read, ...sources.check]) : sources[phase];
+    const excerpts = paths.has(focus) ? [] : current.excerpts;
+    // Partial reads add expansion rights for the assessor only. Never turn
+    // these paths into full-file inputs for later independent assignments.
+    if (comparing) {
+      for (const { path } of [...current.slices.read, ...current.slices.check]) paths.add(path);
+    }
     const packet = {
       phase, task, settings, focus, question, files: [...paths].map(p => index.get(p)),
       ...user.context(current, phase),
       ...(retired.has(focus) ? { retirementCandidate: true } : {}),
-      excerpts: paths.has(focus) ? [] : current.excerpts,
+      excerpts,
       ...(lead ? { assigned: current.paths, cases: (lead.batch ?? [lead]).map(q => q.question) } : {}),
     };
     if (comparing) {
@@ -119,6 +126,10 @@ export async function review(snapshot) {
     const connections = current.units.filter(u => u.kind === 'interaction').map(u => [u.start, u.target]);
     return {
       ...packet, instructions: [brief, perspective, guidance, lead && caseGuide].filter(Boolean).join('\n'),
+      excerpts: mergeRanges([...excerpts, ...current.slices[phase]])
+        .filter(e => !paths.has(e.path)).map(e => ({
+          ...e, text: sourceLines.get(e.path).slice(e.start - 1, e.end).join(''),
+        })),
       ...(manual ? { structureRequired: true, grammar: syntaxInfo.grammar,
         diagnosticCount: syntaxInfo.diagnostics.length } : {}),
       ...(connections.length ? { connections } : {}),
@@ -129,21 +140,30 @@ export async function review(snapshot) {
   }
 
   // Validate the entire turn without modifying state. Journal before applying.
-  function prepare(current, phase, reply, consulted) {
+  function prepare(current, phase, reply, consulted, selectedRanges = []) {
     const { focus, readings, sources } = current;
     const { requestId } = reply;
+    const slices = phase === 'assess' ? [] : mergeRanges([...current.slices[phase], ...selectedRanges]);
+    function retain() {
+      if (phase === 'assess') return;
+      for (const path of consulted) sources[phase].add(path);
+      current.slices[phase] = slices;
+    }
     if (reply.ask !== undefined) {
       const apply = user.ask(current, phase, reply);
       return () => {
         apply();
-        for (const path of consulted) sources[phase].add(path);
+        retain();
       };
     }
     if (reply.need !== undefined) {
       onlyFields(reply, ['requestId', 'need', 'usage']);
       requireValue(phase !== 'assess' && Array.isArray(reply.need) && reply.need.length &&
         reply.need.every(p => index.has(p) && !sources[phase].has(p)), 'Request only new source paths');
-      return () => [...consulted, ...reply.need].forEach(p => sources[phase].add(p));
+      return () => {
+        retain();
+        for (const path of reply.need) sources[phase].add(path);
+      };
     }
     const structure = current.units.find(u => u.kind === 'structure');
     const fields = phase === 'assess' ? ['facts'] : ['text'];
@@ -156,12 +176,14 @@ export async function review(snapshot) {
     const proposed = questions(reply, current, index, phase);
     if (phase !== 'assess') {
       const delivered = new Set([...sources[phase], ...consulted]);
-      const parts = paragraphs(reply.text, delivered, counts, current.excerpts, sourceLines);
+      // Only this reader's delivered spans can support citations. The
+      // assessor may expand those paths after the account has been accepted.
+      const parts = paragraphs(reply.text, delivered, counts, mergeRanges([...current.excerpts, ...slices]), sourceLines);
       if (current.lead) validateCaseParagraphs(reply.caseParagraphs, current, parts, sourceLines);
       if (structure) validateStructure(reply.structure, counts.get(focus));
       if (reply.extraUnits !== undefined) validateUnits(reply.extraUnits, counts.get(focus));
       return () => {
-        sources[phase] = delivered;
+        retain();
         readings[phase] = parts;
         if (current.lead) current.caseParagraphs[phase] = reply.caseParagraphs;
         current.receipts[phase] = requestId;
@@ -287,5 +309,5 @@ export async function review(snapshot) {
     queue.splice(queue.indexOf(work), 1);
     queue.push(work);
   }
-  return { ready, request, prepare, report, retry, defer, user };
+  return { ready, request, prepare, report, retry, defer, user, dependencies };
 }

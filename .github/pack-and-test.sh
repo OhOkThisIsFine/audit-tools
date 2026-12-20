@@ -40,6 +40,12 @@ node -e '
   assert.deepEqual(request.files, [{ index: 0, path, lines, spans: [[1, lines, text]] }])
   assert.ok(request.requestId && request.phase === "read")
 ' "$dir/mixed.json" "$dir/packet.json"
+request=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).requestId' "$dir/packet.json")
+"$bin/audit-tools" coordinate source --state "$dir/mixed" --request "$request" --symbol double > "$dir/body.json"
+node -e '
+  const [input, result] = process.argv.slice(1).map(p => JSON.parse(require("node:fs").readFileSync(p, "utf8")))
+  require("node:assert/strict").deepEqual(result, [{ ...input.files[0], start: 1, end: 2 }])
+' "$dir/mixed.json" "$dir/body.json"
 "$bin/audit-tools" coordinate status --state "$dir/mixed" > "$dir/mixed-results.json"
 node -e '
   const { missing } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))

@@ -76,7 +76,9 @@ For in-session review, use `coordinate start input.json --state DIR --jobs N`
 with the host's reviewer capacity. Each request already contains the
 [compact evidence view](docs/coordinator.md#compact-evidence-for-one-reviewer).
 Give each request to a fresh reviewer with private access to frozen source.
-Assessors can expand any file indexed in their own packet. Submit results
+Reviewers can [look up functions, call sites and lines together](docs/coordinator.md#private-source-lookup)
+and expand to full files whenever context matters. Assessors can expand
+any file indexed in their own packet. Submit results
 as they finish. The coordinator flags formatting errors before accepting a
 reading. Related cases can share an investigation. Each needs its own
 pair of calculations and decision. Automatic Node workers also run concurrently.

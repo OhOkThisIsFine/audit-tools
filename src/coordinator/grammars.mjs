@@ -93,6 +93,31 @@ function functionName(node) {
   return name ? ' ' + name.text : '';
 }
 
+const invocations = new Set([
+  'call', 'call_expression', 'method_invocation', 'function_call_expression', 'member_call_expression',
+  'nullsafe_member_call_expression', 'scoped_call_expression', 'object_creation_expression', 'new_expression', 'command',
+]);
+
+// Follow only fields that identify a static callee. In particular, a call
+// returning another callable must not be counted twice as the same target.
+function callName(node) {
+  const field = name => node.childForFieldName(name);
+  let target = field('function') ?? field('method') ?? field('name') ?? field('type');
+  if (!target && node.type === 'object_creation_expression') target = node.firstNamedChild;
+  switch (target?.type) {
+    case 'attribute': target = target.childForFieldName('attribute'); break;
+    case 'field_expression':
+    case 'selector_expression': target = target.childForFieldName('field'); break;
+    case 'qualified_identifier':
+    case 'scoped_identifier': target = target.childForFieldName('name'); break;
+    case 'variable': target = target.childForFieldName('method') ?? target.childForFieldName('field') ??
+        target.childForFieldName('name'); break;
+    case 'command_name': target = target.firstNamedChild; break;
+  }
+  return target && ['identifier', 'field_identifier', 'type_identifier', 'name', 'word'].includes(target.type)
+    ? target.text : '';
+}
+
 // Keep the named constructs and operands, including distinct terms on a
 // single line. Pure grouping nodes and comments already have line coverage.
 const containers = new Set([
@@ -102,7 +127,7 @@ const containers = new Set([
   'string_content', 'string_start', 'string_end',
 ]);
 
-function walk(tree, language, { path, text }, add) {
+function walk(tree, language, { path, text }, add, dependencies) {
   const position = positions(text);
   const diagnostics = new Set();
   const cursor = tree.walk();
@@ -124,9 +149,15 @@ function walk(tree, language, { path, text }, add) {
           }
           const node = cursor.currentNode;
           if (callable(language, node)) {
-            add('function', first.line, last.line, type + functionName(node) + ' ' + span);
+            const name = functionName(node);
+            add('function', first.line, last.line, type + name + ' ' + span);
+            dependencies?.definitions.push([name.slice(1).split('::').at(-1), path, first.line, last.line]);
           } else if (!containers.has(type)) {
             add('expression', first.line, last.line, type + ' ' + span);
+            if (dependencies && invocations.has(type)) {
+              const name = callName(node);
+              if (name) dependencies.calls.push([name, path, first.line, last.line]);
+            }
           }
         }
       }
@@ -140,7 +171,7 @@ function walk(tree, language, { path, text }, add) {
 
 // PostgreSQL reports UTF-8 byte offsets. Convert each slice once, including
 // gaps between statements, so non-ASCII literals cannot shift later spans.
-async function sqlStatements({ text }, add) {
+async function sqlStatements({ path, text }, add, dependencies) {
   const { parse } = await import('libpg-query');
   const { stmts } = await parse(text);
   const bytes = Buffer.from(text);
@@ -160,13 +191,15 @@ async function sqlStatements({ text }, add) {
     const name = declaration?.funcname.map(n => 'String' in n ? n.String.sval : '').join('.');
     const label = Object.keys(stmt)[0] + (name ? ' ' + name : '');
     const span = first.line + ':' + first.column + '-' + last.line + ':' + last.column;
-    add(declaration || 'DoStmt' in stmt ? 'function' : 'expression', first.line, last.line, label + ' ' + span);
+    const body = declaration || 'DoStmt' in stmt;
+    add(body ? 'function' : 'expression', first.line, last.line, label + ' ' + span);
+    if (body) dependencies?.definitions.push([name ?? '', path, first.line, last.line]);
   }
   return [];
 }
 
-export async function scanGrammar(language, file, add) {
-  if (language === 'postgresql') return sqlStatements(file, add);
+export async function scanGrammar(language, file, add, dependencies = undefined) {
+  if (language === 'postgresql') return sqlStatements(file, add, dependencies);
   const grammar = await load(language);
   const parser = new Parser();
   try {
@@ -174,7 +207,7 @@ export async function scanGrammar(language, file, add) {
     const tree = parser.parse(file.text);
     if (!tree) return [file.path + ': incomplete ' + language + ' parse'];
     try {
-      return walk(tree, language, file, add);
+      return walk(tree, language, file, add, dependencies);
     } finally {
       tree.delete();
     }

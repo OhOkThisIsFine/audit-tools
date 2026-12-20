@@ -2,22 +2,35 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { nonempty, requireValue } from './evidence.mjs';
+import { dependencyIndex, mergeRanges, selectSource } from './selection.mjs';
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 
 // One lookup per reader. Source names are keys in the frozen inventory, never
 // filesystem arguments. Reject the entire request before recording any reads.
-export function createLookup(files, dir = undefined, requestId = undefined) {
+export function createLookup(files, dir = undefined, requestId = undefined,
+  dependencies = dependencyIndex(() => ({ definitions: [], calls: [] }))) {
   const index = new Map(files.map(({ path, text }) => [path, text]));
   const seen = new Set();
+  const slices = [];
   function lookup(paths) {
     const names = Array.isArray(paths) ? [...paths] : [];
+    if (names.length && names.every(q => q && typeof q === 'object' && !Array.isArray(q))) {
+      const rows = selectSource(index, dependencies, names);
+      if (rows.length) {
+        const ranges = rows.map(({ path, start, end }) => ({ path, start, end }));
+        if (dir) record(directory(dir, requestId), ranges);
+        for (const range of ranges) slices.push(range);
+      }
+      return rows;
+    }
     requireValue(names.length && names.every(path => index.has(path)), 'Request exact paths from the frozen snapshot');
     if (dir) record(directory(dir, requestId), names);
     for (const path of names) seen.add(path);
     return names.map(path => ({ path, text: index.get(path) }));
   }
   Object.defineProperty(lookup, 'paths', { get: () => [...seen] });
+  Object.defineProperty(lookup, 'ranges', { get: () => mergeRanges(slices) });
   return lookup;
 }
 
@@ -42,10 +55,8 @@ export function sourceFor(dir, requestId, paths) {
   const sent = readReservation(marker);
   requireValue(sent.requestId === requestId && ['read', 'check', 'assess'].includes(sent.phase) &&
     sent.dispatch.channel === 'manual' && nonempty(sent.snapshot), 'Expected a reserved manual reviewer');
-  if (sent.phase === 'assess') {
-    requireValue(Array.isArray(sent.paths) && Array.isArray(paths) && paths.every(p => sent.paths.includes(p)),
-      'Source outside assessor packet');
-  }
+  const assessing = sent.phase === 'assess';
+  if (assessing) requireValue(Array.isArray(sent.paths), 'Missing assessor packet paths');
   // An accepted reply retires the ID even if cleanup left the marker behind.
   const { ordinal } = sent;
   requireValue(Number.isSafeInteger(ordinal) && ordinal >= 0, 'Invalid reservation offset');
@@ -54,16 +65,30 @@ export function sourceFor(dir, requestId, paths) {
     if (!existsSync(path)) break;
     requireValue(read(path).reply?.requestId !== requestId, 'No outstanding reservation for this requestId');
   }
-  return readFrozen(dir, requestId, paths, sent.snapshot);
+  return readFrozen(dir, requestId, paths, sent.snapshot, assessing ? new Set(sent.paths) : undefined);
+}
+
+// The frozen manifest binds the parser output independently of the source.
+export function readDependencies(dir, expectedHash) {
+  const data = readFileSync(join(dir, 'dependencies.json'));
+  requireValue(createHash('sha256').update(data).digest('hex') === expectedHash, 'Changed dependency index');
+  return JSON.parse(data.toString('utf8'));
 }
 
 // The CLI checks the reservation before entering here. Lookups need only the
 // frozen inventory and its identity, not a replay of other reviewers' work.
-export function readFrozen(dir, requestId, paths, expectedHash = undefined) {
+export function readFrozen(dir, requestId, paths, expectedHash = undefined, allowed = undefined) {
   const { frozen, hash } = read(join(dir, 'snapshot.json'));
   requireValue(frozen && (expectedHash === undefined || expectedHash === hash) &&
     hash === createHash('sha256').update(JSON.stringify(frozen)).digest('hex'), 'Changed snapshot');
-  return createLookup(frozen.item.files, dir, requestId)(paths);
+  // Older coordinators only understand path receipts. Never append range
+  // records to a journal that cannot replay them, even for literal searches.
+  if (Array.isArray(paths) && paths.some(p => typeof p === 'object')) {
+    requireValue(nonempty(frozen.dependencyDigest), 'Targeted lookup requires a new review journal');
+  }
+  const files = allowed ? frozen.item.files.filter(f => allowed.has(f.path)) : frozen.item.files;
+  const dependencies = dependencyIndex(() => readDependencies(dir, frozen.dependencyDigest));
+  return createLookup(files, dir, requestId, dependencies)(paths);
 }
 
 // Persist offered paths before returning the source. This includes automatic
@@ -77,18 +102,32 @@ function record(root, paths) {
 }
 
 // A crash during a write must never leave partial input for submission.
-export function consulted(dir, requestId) {
+export function deliveries(dir, requestId) {
   const root = directory(dir, requestId);
-  if (!existsSync(root)) return [];
+  if (!existsSync(root)) return { paths: [], ranges: [] };
   const seen = new Set();
+  const ranges = [];
   for (const name of readdirSync(root)) {
     if (!name.endsWith('.json')) continue;
     const paths = JSON.parse(readFileSync(join(root, name), 'utf8'));
-    requireValue(Array.isArray(paths) && paths.length && paths.every(p => typeof p === 'string'),
-      'Invalid source lookup record');
-    for (const path of paths) seen.add(path);
+    requireValue(Array.isArray(paths) && paths.length, 'Invalid source lookup record');
+    if (typeof paths[0] === 'string') {
+      requireValue(paths.every(p => typeof p === 'string'), 'Invalid source lookup record');
+      for (const path of paths) seen.add(path);
+    } else {
+      for (const row of paths) {
+        requireValue(nonempty(row?.path) && Number.isSafeInteger(row.start) && row.start >= 1 &&
+          Number.isSafeInteger(row.end) && row.end >= row.start, 'Invalid source lookup record');
+        ranges.push(row);
+      }
+    }
   }
-  return [...seen].sort();
+  return { paths: [...seen].sort(), ranges: mergeRanges(ranges) };
+}
+
+export function consulted(dir, requestId) {
+  const { paths, ranges } = deliveries(dir, requestId);
+  return [...new Set([...paths, ...ranges.map(r => r.path)])].sort();
 }
 
 // One private IPC channel per reader, including concurrent source lookups.

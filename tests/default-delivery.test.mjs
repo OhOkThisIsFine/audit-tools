@@ -28,7 +28,10 @@ async function review(packet, lookup) {
     if (focus === 'a.js') {
       assert.deepEqual(packet.directories, [['lib/', ['b.js', 'c.js']]]);
       if (phase === 'read') {
-        assert.deepEqual(await lookup(['lib/b.js']), [files[1]]);
+        const path = 'lib/b.js';
+        assert.deepEqual(await lookup([{ path, start: 2, end: 2 }]), [
+          { path, start: 2, end: 2, text: 'export const one = 1;\r\n' },
+        ]);
         text += ' [lib/b.js:2]';
       }
     }
@@ -42,6 +45,8 @@ async function review(packet, lookup) {
     });
     const path = packet.files[1].path;
     await assert.rejects(async () => lookup([path, 'lib/c.js']));
+    await assert.rejects(async () => lookup([{ find: 'one', path: 'lib/c.js' }]));
+    assert.deepEqual((await lookup([{ find: 'one' }])).map(row => row.path), [focus, path]);
     assert.deepEqual(await lookup([path]), [files[1]]);
   }
   return { requestId, leads: [], facts: [{ read: 0, check: 0, conclusion, lines: packet.lines,
@@ -75,6 +80,9 @@ for (const channel of ['callback', 'node']) {
     assert.equal(result.complete, true);
     assert.equal(result.calls.length, files.length * 3);
     const pair = result.calls.filter(call => call.focus === 'a.js');
+    assert.deepEqual(pair.find(call => call.phase === 'read').dispatch.selected, [
+      { path: 'lib/b.js', start: 2, end: 2 },
+    ]);
     assert.deepEqual(pair.find(call => call.phase === 'check').paths, ['a.js']);
     assert.deepEqual(pair.find(call => call.phase === 'assess').paths, ['a.js', 'lib/b.js']);
     assert.deepEqual((await openSession(dir)).report(), result);

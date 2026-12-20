@@ -36,13 +36,18 @@ export function reviewerView(packet, selections = []) {
   'Expected one original review packet');
   const windows = sourceWindows(packet, selections);
   if (selections.length) return { requestId, files: windows };
+  // An excerpt-only focus can now be indexed after a private partial read.
+  // Its original excerpts are already included in the assessor's spans.
+  if (assessing) rest.excerpts = rest.excerpts.filter(e => !windows.some(f => f.path === e.path));
   return {
     requestId, phase, ...rest,
     guide: 'File spans are [first line,last line,verbatim text]. lines counts all physical lines. ' +
       (assessing
         ? 'Supporting files may show only cited lines or none. Inspect surrounding logic and contrary evidence before judging. '
         : 'Join each directory prefix to its names for private frozen lookup. ') +
-      'Use private source lookup with exact paths for full files. Cite original paths and lines.',
+      'Batch private lookups [{symbol}, {callers}, {find}, {path,start,end}, {path,enclosing:line}]. ' +
+      'Optional path and context lines. Indexed names are candidates. Check aliases and missing context ' +
+      'with literal find or full files [path] before deciding. Cite original paths and lines.',
     ...(assessing ? {} : { directories: directories(available) }),
     files: windows,
   };

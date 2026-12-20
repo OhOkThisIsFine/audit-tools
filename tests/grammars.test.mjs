@@ -5,10 +5,11 @@ import { grammarFor, scanGrammar } from '../src/coordinator/grammars.mjs';
 async function scan(path, text) {
   const language = grammarFor(path, text);
   const functions = [], expressions = [];
+  const dependencies = { definitions: [], calls: [] };
   const gaps = await scanGrammar(language, { path, text }, (kind, start, end, label) => {
     (kind === 'function' ? functions : expressions).push({ start, end, label });
-  });
-  return { functions, expressions, gaps };
+  }, dependencies);
+  return { functions, expressions, gaps, dependencies };
 }
 
 test('detects script interpreters and leaves other formats to their inventory', () => {
@@ -43,27 +44,48 @@ test('pinned grammars enumerate executable bodies, including nested anonymous fu
     ['x.c', 'int *read(int *x) { return x; }', 1],
     ['x.cpp', 'int A::read(int x) { return [](int n) {return n+1;}(x); }', 2],
     ['x.php', '<?php function read($x) { return fn($n) => $n+$x; }', 2],
-    ['x.lua', 'local function read(x) return function(n) return n+x end end', 2],
+    ['x.lua', 'local function read(x) obj.f(); obj:g(); return function(n) return n+x end end', 2],
     ['script', '#!/usr/bin/env bash\nread() { echo "$@"; }', 1],
   ];
   for (const [path, text, expected] of examples) {
-    const { functions, expressions, gaps } = await scan(path, text);
+    const { functions, expressions, gaps, dependencies } = await scan(path, text);
     assert.deepEqual(gaps, [], String(path));
     assert.equal(functions.length, expected, String(path));
     assert.match(functions[0].label, /read /);
+    assert.equal(dependencies.definitions.length, functions.length);
+    if (path === 'x.lua') assert.deepEqual(dependencies.calls.map(row => row[0]), ['f', 'g']);
     assert.ok(expressions.length);
   }
 });
 
 test('SQL statement offsets survive Unicode, quoted semicolons and a final unterminated statement', async () => {
-  const { functions, expressions, gaps } = await scan('suite.sql.in', [
+  const { functions, expressions, gaps, dependencies } = await scan('suite.sql.in', [
     "SELECT '😀';", 'CREATE OR REPLACE FUNCTION tests.total(i integer) RETURNS integer AS $$',
     '  SELECT i + 1;', '$$ LANGUAGE SQL;', 'SELECT tests.total(1)',
   ].join('\r\n'));
   assert.deepEqual(gaps, []);
   assert.equal(functions.length, 1);
+  assert.deepEqual(dependencies.definitions, [['tests.total', 'suite.sql.in', 2, 4]]);
   assert.match(functions[0].label, /tests\.total 2:1-4:15$/);
   assert.deepEqual(expressions.map(e => [e.start, e.end]), [[1, 1], [5, 5]]);
+});
+
+test('direct invocation candidates come from grammar fields for functions, methods and constructors', async () => {
+  for (const [path, text, names] of [
+    ['X.java', 'class X { void run() { new Y(); obj.f(); } }', ['Y', 'f']],
+    ['x.rb', 'def run(); obj.f(1); end', ['f']],
+    ['x.rs', 'fn run() { obj.f(); X::g(); }', ['f', 'g']],
+    ['x.go', 'package p\nfunc run() { obj.f() }', ['f']],
+    ['x.c', 'int run() { return f(); }', ['f']],
+    ['x.cpp', 'void X::run() { obj.f(); X::g(); }', ['f', 'g']],
+    ['x.php', '<?php function run() { $obj->f(); X::g(); }', ['f', 'g']],
+    ['x.sh', 'run() { f 1; }', ['f']],
+  ]) {
+    const { gaps, dependencies } = await scan(path, text);
+    assert.deepEqual(gaps, [], String(path));
+    assert.deepEqual(dependencies.definitions.map(row => row[0]), ['run'], String(path));
+    assert.deepEqual(dependencies.calls.map(row => row[0]), names, String(path));
+  }
 });
 
 test('one physical line retains its separate boolean decision, terms and operands', async () => {

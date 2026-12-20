@@ -21,7 +21,8 @@ function selected(files, selections) {
 
 function initial(packet) {
   const assess = packet.phase === 'assess';
-  const required = new Set([packet.focus, ...packet.assigned ?? [], ...packet.raisedPaths?.flat() ?? []]);
+  const required = new Set([...packet.assigned ?? [], ...packet.raisedPaths?.flat() ?? []]);
+  if (!packet.excerpts?.some(e => e.path === packet.focus)) required.add(packet.focus);
   const chosen = new Map();
   const byPath = new Map();
   for (const [index, { path }] of packet.files.entries()) {
@@ -32,6 +33,7 @@ function initial(packet) {
   // Keep the union for comparison, including one-sided and open observations.
   // References outside files can point to the packet's separate excerpts.
   if (assess) {
+    for (const { path, start, end } of packet.excerpts ?? []) byPath.get(path)?.ranges.push([start, end]);
     for (const body of [...packet.read, ...packet.check]) {
       for (const { path, start, end } of citations(body)) byPath.get(path)?.ranges.push([start, end]);
     }
@@ -50,7 +52,7 @@ function mergeRanges(index, lines, ranges) {
   return merged;
 }
 
-function physicalSource(text) {
+export function physicalSource(text) {
   const source = splitLines(text);
   if (source.at(-1) === '') source.pop();
   return source;

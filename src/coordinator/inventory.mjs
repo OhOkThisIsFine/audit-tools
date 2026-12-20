@@ -29,7 +29,37 @@ function describe(node, kind) {
   return syntax;
 }
 
-function scanScript({ path, text }, add, gaps) {
+function wrapper(node) {
+  return ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node) ||
+    ts.isAsExpression(node) || ts.isTypeAssertionExpression(node) || ts.isSatisfiesExpression(node);
+}
+
+// Candidate names only. A property access can name many different methods,
+// and an indexed access with a dynamic key does not identify one at all.
+function referenceName(node) {
+  while (wrapper(node)) node = node.expression;
+  if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) return node.text;
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  const key = ts.isElementAccessExpression(node) ? node.argumentExpression :
+    ts.isComputedPropertyName(node) ? node.expression : node;
+  if (ts.isStringLiteralLike(key) || ts.isNumericLiteral(key)) return key.text;
+  return '';
+}
+
+function definitionName(node) {
+  if (ts.isClassStaticBlockDeclaration(node)) return '';
+  if (node.name) return referenceName(node.name);
+  while (wrapper(node.parent)) node = node.parent;
+  const parent = node.parent;
+  if (parent.name && (ts.isConstructorDeclaration(node) || parent.initializer === node)) {
+    return referenceName(parent.name);
+  }
+  if (ts.isBinaryExpression(parent) && parent.right === node &&
+      parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) return referenceName(parent.left);
+  return '';
+}
+
+function scanScript({ path, text }, add, gaps, dependencies) {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
   const position = offset => source.getLineAndCharacterOfPosition(offset);
   // createSourceFile exposes parser diagnostics without resolving imports or reading a project.
@@ -41,6 +71,7 @@ function scanScript({ path, text }, add, gaps) {
   }
 
   // Walk the recovered tree even on parse errors. Synthetic nodes cannot earn source credit.
+  /** @type {ts.Node[]} */
   const pending = [source];
   while (pending.length) {
     const node = pending.pop();
@@ -52,6 +83,12 @@ function scanScript({ path, text }, add, gaps) {
         const last = position(node.end - 1);
         const span = `${first.line + 1}:${first.character + 1}-${last.line + 1}:${last.character + 1}`;
         add(kind, first.line + 1, last.line + 1, describe(node, kind) + ' ' + span);
+        if (dependencies && kind === 'function') {
+          dependencies.definitions.push([definitionName(node), path, first.line + 1, last.line + 1]);
+        } else if (dependencies && (ts.isCallExpression(node) || ts.isNewExpression(node))) {
+          const name = referenceName(node.expression);
+          if (name) dependencies.calls.push([name, path, first.line + 1, last.line + 1]);
+        }
       }
     }
     const children = [];
@@ -61,10 +98,12 @@ function scanScript({ path, text }, add, gaps) {
 }
 
 // IDs are local to one immutable snapshot. Sorting paths makes assignment order immaterial.
-export async function inventory(files) {
+export async function inventory(files, collectDependencies = true) {
   const units = [];
   const gaps = [];
   const syntax = [];
+  const dependencies = { definitions: [], calls: [] };
+  const collect = collectDependencies ? dependencies : undefined;
   const byPath = new Map();
   for (const file of files) {
     if (!file || typeof file.path !== 'string' || !file.path || typeof file.text !== 'string') {
@@ -85,9 +124,9 @@ export async function inventory(files) {
     const language = script ? 'typescript' : grammarFor(path, file.text);
     const diagnostics = [];
     try {
-      if (script) scanScript(file, add, diagnostics);
+      if (script) scanScript(file, add, diagnostics, collect);
       else if (language) {
-        for (const issue of await scanGrammar(language, file, add)) diagnostics.push(issue);
+        for (const issue of await scanGrammar(language, file, add, collect)) diagnostics.push(issue);
       }
     } catch (error) {
       diagnostics.push('Incomplete syntax inventory for ' + path + ': ' + error.message);
@@ -99,5 +138,5 @@ export async function inventory(files) {
     if (manual) add('structure', 1, count, 'Reconcile independent source inventories');
     syntax.push({ path, grammar: language ?? null, manual, diagnostics });
   }
-  return { units, gaps, syntax };
+  return { units, gaps, syntax, dependencies };
 }

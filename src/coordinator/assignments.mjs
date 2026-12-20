@@ -5,6 +5,7 @@ export function job(focus, units, paths = [focus], parent = '', lead = null) {
   return {
     focus, units, paths, parent, lead, question: lead?.question ?? '',
     sources: { read: new Set(paths), check: new Set(paths) },
+    slices: { read: [], check: [] },
     receipts: {}, excerpts: [], structures: {}, raised: [], reconsider: [],
     readings: { read: [], check: [] }, caseParagraphs: {},
   };

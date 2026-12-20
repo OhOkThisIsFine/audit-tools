@@ -42,6 +42,7 @@ test('manual lookup checks snapshot identity and records only requested names pe
   assert.throws(() => readFrozen(dir, '../a', ['empty']), /requestId/);
   assert.throws(() => readFrozen(dir, a, ['empty'], b), /snapshot/);
   assert.throws(() => readFrozen(dir, a, ['snapshot.json'], hash), /exact paths/);
+  assert.throws(() => readFrozen(dir, a, [{ find: 'a' }], hash), /new review journal/);
   assert.deepEqual(consulted(dir, a), []);
   assert.deepEqual(readFrozen(dir, a, ['empty', 'b.ext'], hash), [files[2], files[1]]);
   assert.deepEqual(readFrozen(dir, a, ['b.ext', 'a/source'], hash), [files[1], files[0]]);

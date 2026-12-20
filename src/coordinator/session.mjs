@@ -7,12 +7,13 @@ import { nonempty, onlyFields, requireValue } from './evidence.mjs';
 import { physicalLines } from './inventory.mjs';
 import { review } from './review.mjs';
 import { isEnvelope, isNodeWorker, usageSummary, validateUsage } from './worker.mjs';
-import { createLookup, consulted, readReservation } from './lookup.mjs';
+import { createLookup, deliveries, readDependencies, readReservation } from './lookup.mjs';
+import { dependencyIndex, mergeRanges } from './selection.mjs';
 import { previewScope } from './scope.mjs';
 import { reviewerView } from './view.mjs';
 export { sourceFor } from './lookup.mjs';
 
-const version = 6;
+const version = 7;
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -69,9 +70,13 @@ export async function openSession(dir, input = undefined) {
     requireValue(stored.hash === hash(frozen), 'Changed snapshot');
     validateCases([frozen.item]);
   }
-  const state = await review({ ...frozen.item, settings: frozen.settings });
+  const fresh = input !== undefined;
+  const state = await review({ ...frozen.item, settings: frozen.settings }, fresh);
+  const dependencies = dependencyIndex(() => fresh ? state.dependencies : readDependencies(dir, frozen.dependencyDigest));
+  if (fresh) frozen.dependencyDigest = hash(state.dependencies);
   if (dir && input !== undefined) {
     mkdirSync(dir);
+    create(file('dependencies'), state.dependencies);
     create(file('snapshot'), { frozen, hash: hash(frozen) });
   }
   const calls = [];
@@ -115,7 +120,7 @@ export async function openSession(dir, input = undefined) {
   function lookupFor(request) {
     const files = request.phase === 'assess'
       ? request.files.map(f => byPath.get(f.path)) : frozen.item.files;
-    return createLookup(files, dir, request.requestId);
+    return createLookup(files, dir, request.requestId, dependencies);
   }
 
   // A lookup after next() binds that role to this manual handoff. Without a
@@ -176,12 +181,16 @@ export async function openSession(dir, input = undefined) {
       requireValue(!contexts.has(receipt.contextId), 'Host reused a review context');
     }
     const extra = dispatch.consulted ?? [];
+    const selected = dispatch.selected ?? [];
     const indexed = new Set(request.files.map(f => f.path));
     const assessing = slot.phase === 'assess';
-    requireValue(Array.isArray(extra) && extra.every(p => assessing ? indexed.has(p) : lengths.has(p)),
-      'Invalid lookup paths');
+    const allowed = path => assessing ? indexed.has(path) : lengths.has(path);
+    requireValue(Array.isArray(extra) && extra.every(allowed), 'Invalid lookup paths');
+    requireValue(Array.isArray(selected) && selected.every(r => allowed(r?.path) &&
+      Number.isSafeInteger(r.start) && Number.isSafeInteger(r.end) &&
+      r.start >= 1 && r.start <= r.end && r.end <= lengths.get(r.path)), 'Invalid lookup ranges');
     const apply = failed ? () => state.defer(slot.work) : state.prepare(slot.work, slot.phase, reply,
-      assessing ? [] : extra);
+      assessing ? [] : extra, selected);
     record({ reply, dispatch }, replay);
     apply();
     refresh(slot);
@@ -195,7 +204,7 @@ export async function openSession(dir, input = undefined) {
     } else if (reply.text) responseBytes.readers += Buffer.byteLength(reply.text);
     if (receipt) contexts.add(receipt.contextId);
     const excerpts = request.excerpts.map(({ path, start, end }) => ({ path, start, end }));
-    const paths = [...new Set([...indexed, ...extra])];
+    const paths = [...new Set([...indexed, ...extra, ...selected.map(r => r.path)])];
     const expanded = new Set(extra);
     const spans = request.files.flatMap(({ path, lines, spans }) => {
       if (expanded.has(path)) return [];
@@ -210,7 +219,8 @@ export async function openSession(dir, input = undefined) {
     calls.push({
       requestId: request.requestId, phase: request.phase, focus: request.focus,
       paths, usage: reply.usage, excerpts,
-      dispatch: { ...dispatch, ranges, outcome: failed ? 'failed' : 'accepted' },
+      dispatch: { ...dispatch, ranges: selected.length ? mergeRanges([...ranges, ...selected]) : ranges,
+        outcome: failed ? 'failed' : 'accepted' },
       ...(failed ? { error: String(reply.error) } : {}),
     });
     manualLookups.delete(request.requestId);
@@ -339,8 +349,9 @@ export async function openSession(dir, input = undefined) {
     const pending = reservations.get(id);
     requireValue(pending || !reservations.size, 'Reply is not for a reserved requestId');
     const dispatch = pending ? { ...pending, reconciled: pending.channel !== 'manual' } : dispatchFor(next(id), 'manual');
-    const paths = dir && pending ? consulted(dir, id) : manualLookups.get(id)?.paths;
-    if (paths?.length) dispatch.consulted = paths;
+    const lookup = dir && pending ? deliveries(dir, id) : manualLookups.get(id);
+    if (lookup?.paths.length) dispatch.consulted = lookup.paths;
+    if (lookup?.ranges.length) dispatch.selected = lookup.ranges;
     if (wrapped) receive(id, dispatch, value);
     else accept(structuredClone(value), dispatch);
     return dispatch.reconciled;
@@ -370,7 +381,9 @@ export async function openSession(dir, input = undefined) {
       } catch (error) {
         result = { error: error?.message || 'Worker failed', usage: error?.usage };
       }
-      if (lookup?.paths.length) dispatch.consulted = lookup.paths;
+      const { paths, ranges } = lookup;
+      if (paths.length) dispatch.consulted = paths;
+      if (ranges.length) dispatch.selected = ranges;
       return { slot, dispatch, result };
     }
 

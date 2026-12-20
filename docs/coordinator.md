@@ -167,29 +167,74 @@ to that role. Neither indexing nor expanding a file grants coverage.
 ### Private source lookup
 
 Keep each reviewer in its own context while following calls and assumptions.
-Give it access to a lookup through the trusted host. For manual review the
-host runs the following command with that reviewer's outstanding ID and relays
-only the returned files. Never expose the journal to reviewers.
+Give it access through the trusted host. Start with a specific question and
+batch related lookups together. Expand to the surrounding logic or full file
+whenever omitted context could change the answer. Never expose the journal
+to reviewers. For manual review the host supplies that reviewer's outstanding
+ID and relays only the result.
 
 ```sh
+audit-tools coordinate source --state review-dir --request ID --symbol total
+audit-tools coordinate source --state review-dir --request ID --callers total --context 2
+audit-tools coordinate source --state review-dir --request ID --find 'total' -- lib/orders.ts
+audit-tools coordinate source --state review-dir --request ID --enclosing 19 lib/orders.ts
+audit-tools coordinate source --state review-dir --request ID --lines 15-23 lib/orders.ts
+audit-tools coordinate source --state review-dir --request ID --query queries.json
 audit-tools coordinate source --state review-dir --request ID -- path/to/file another/path
 ```
+
+For `--query`, supply a JSON array like this one.
+
+```json
+[
+  {"symbol":"total","path":"lib/orders.ts"},
+  {"callers":"total","context":2},
+  {"find":"subtotal"},
+  {"path":"lib/orders.ts","enclosing":19},
+  {"path":"lib/orders.ts","start":15,"end":23}
+]
+```
+
+Line numbers are one-based and inclusive. A line range or enclosing query
+needs a path. Other selectors search all permitted paths unless you specify
+paths. Each selector accepts optional nonnegative `context` lines on either
+side. Results are `{path,start,end,text}` in original coordinates, with
+original line endings. Overlapping or adjacent hits in one batch appear
+once. A bad range or inaccessible path rejects the entire batch.
+
+`symbol` returns indexed function bodies by name. `callers` returns candidate
+call expressions by name. `enclosing` returns the innermost indexed body
+containing a line, or the line itself. Indexes cover recovered syntax in
+the review inventory. Support varies by grammar. SQL has definitions only.
+An unrelated method can match, while aliases, dynamic dispatch, parse gaps
+and files outside the selected review scope can hide matches. Verify the
+binding. An empty result cannot establish absence. Use case-sensitive
+single-line literal `find` across permitted frozen text, including comments
+and skipped files, and follow the evidence beyond the index.
 
 For a Node worker with the package installed locally, use the helper in the
 same worker invocation.
 
 ```js
 import { readSource } from 'audit-tools/src/coordinator/lookup.mjs';
+const hits = await readSource([{ symbol: 'total' }, { callers: 'total' }]);
 const files = await readSource(['path/to/file']);
 ```
 
 With a global install, import the helper by its installed file URL. In
 programmatic `session.run((request, lookup) => ..., capacity)`, call
-`lookup(paths)` directly. Manual hosts can use `session.source(requestId, paths)`.
-Each returns an array of `{path,text}` from the frozen inventory. Readers
-can look up any exact frozen path. Assessors can expand only the paths
-indexed in their request. Each lookup records the delivery automatically.
+`lookup(queries)` directly. Manual hosts can use `session.source(requestId, queries)`.
+All three accept the same query array or a list of exact paths for complete
+`{path,text}` files. Readers can look up any frozen path. For assessors,
+both search and expansion are restricted to paths indexed in their request.
 The other reader sees neither requests nor results.
+
+The coordinator records delivered ranges per request. Reader citations must
+fit within the union of lines delivered to that reader. A gap, even in the
+same file, needs a further lookup. A search or expansion earns no credit
+on its own. On restart the host verifies the saved parser index against the
+snapshot before using it. Line, literal and full-file queries work independently
+of this index.
 Lookups belong to the original call. Include their usage in that call.
 Finish lookups before submitting. An accepted reply retires its request ID
 even if an interruption leaves the dispatch marker on disk.
@@ -270,7 +315,7 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-Use a new directory for this protocol (journal version 6). Packet hashes
+Use a new directory for this protocol (journal version 7). Packet hashes
 include the delivery format. Replay older records with the original package,
 for example `npx audit-tools@0.63.0 coordinate status --state review-dir`.
 Replay preserves the original decisions. A previously accepted compound
