@@ -7,7 +7,7 @@ findings without method labels and compare the results case by case.
 ## Try the offline comparison
 
 Use Node.js 22.14 or newer and Git. Run the demo without a checkout
-with `npx audit-tools@0.66.0 bench demo`. For a global install, run
+with `npx audit-tools@0.67.0 bench demo`. For a global install, run
 
 ```sh
 npm install --global audit-tools
@@ -81,9 +81,11 @@ host's reviewer capacity. The host receives new assignments and compact
 progress together. Each request already contains the
 [compact evidence view](docs/coordinator.md#compact-evidence-for-one-reviewer).
 Give each request to a fresh reviewer with private access to frozen source.
-For a numbered display with expanded checklist slots, use
+For numbered source and explicit checklist slots, use
 [`session.reviewer(requestId)`](docs/coordinator.md#private-reviewer-tools)
 in the host or `audit-tools coordinate read packet.json` for one saved packet.
+Revisit just the two sealed accounts with `--section accounts`. The draft
+check shows omitted lines and slots before the assessor submits.
 Reviewers can [look up functions, call sites and lines together](docs/coordinator.md#private-source-lookup)
 and expand to full files whenever context matters. Search the frozen path
 catalog with `coordinate source --state DIR --request ID --paths TEXT`.
@@ -110,7 +112,7 @@ To check the shipped command inventory, run
 node src/cli.mjs . --entry examples/commands.ts --expect examples/expected.json --evidence
 ```
 
-Use `npx audit-tools@0.66.0 .` in a target checkout or
+Use `npx audit-tools@0.67.0 .` in a target checkout or
 `audit-tools /path/to/repo` after a global install. The `audit-code`
 command is an alias for `audit-tools`.
 

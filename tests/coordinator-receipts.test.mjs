@@ -149,7 +149,7 @@ test('journals before version 11 are rejected explicitly before replay', async t
   await openSession(dir, input);
   const path = join(dir, 'snapshot.json');
   const { frozen } = JSON.parse(readFileSync(path, 'utf8'));
-  assert.equal(frozen.version, 12);
+  assert.equal(frozen.version, 13);
   for (const version of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
     frozen.version = version;
     writeFileSync(path, JSON.stringify({ frozen, hash: digest(frozen) }));

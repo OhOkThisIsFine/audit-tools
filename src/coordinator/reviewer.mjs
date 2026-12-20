@@ -24,10 +24,16 @@ function displayFile(file) {
   return result.join('\n');
 }
 
-function slots(checklist) {
+function slots(checklist, compact) {
+  // Validate the original slot sequence even when rendering grouped rows.
+  const entries = expandChecklist(checklist);
+  if (compact && checklist.groups.some(([kind]) => kind.includes('@'))) {
+    return ['kind@line uses inclusive columns. Every row starts with its slot.',
+      ...checklist.groups.flatMap(([kind, items]) => [kind, ...items])].join('\n');
+  }
   const rows = [];
   let last;
-  for (const [slot, kind, label] of expandChecklist(checklist)) {
+  for (const [slot, kind, label] of entries) {
     if (kind !== last) rows.push(kind);
     rows.push(slot + ' ' + label);
     last = kind;
@@ -35,10 +41,11 @@ function slots(checklist) {
   return rows.join('\n');
 }
 
-function display(packet) {
+function brief(packet) {
   const { files, excerpts, read, check, checklist, remaining, connections, anchors, pairs,
     instructions, guide: _guide, catalog, ...other } = packet;
   const rows = [instructions, reviewGuide(packet, true), JSON.stringify(other)];
+  if (read) rows.push('Inspect all sections: brief, source, accounts, checklist. Revisit a delivered file with source:INDEX.');
   if (catalog) {
     rows.push('Directories (' + catalog.count + ' files)');
     for (const [prefix, n] of catalog.directories) rows.push(n + ' ' + JSON.stringify(prefix));
@@ -51,19 +58,102 @@ function display(packet) {
         names.map(([name, first, last]) => ' ' + name + '@' + first + '-' + last).join(''));
     }
   }
-  for (const file of [...files, ...excerpts]) rows.push(displayFile(file));
+  return rows;
+}
+
+function accounts({ read, check, pairs }) {
+  const rows = [];
   for (const [role, paragraphs] of Object.entries({ read, check })) {
     paragraphs?.forEach((body, i) => rows.push(role + ' ' + i + ' ' + body));
   }
   if (pairs) rows.push('Shared lines only (read → check)');
   for (const [left, right] of pairs ?? []) rows.push(left + ' → ' + right);
-  if (checklist) rows.push(slots(checklist));
+  return rows;
+}
+
+function inventory({ checklist, remaining }) {
+  const rows = [];
+  if (checklist) rows.push(slots(checklist, true));
   if (remaining) {
     const { checklist: residual, ...fields } = remaining;
     rows.push('Remaining ' + JSON.stringify(fields));
-    if (residual) rows.push(slots(residual));
+    if (residual) rows.push(slots(residual, false));
   }
-  return rows.join('\n') + '\n';
+  return rows;
+}
+
+function sourceRows(files) {
+  const rows = [], lookup = [];
+  for (const f of files) {
+    if (f.lines && f.spans?.length === 0) lookup.push('#' + f.index + ' ' + f.lines + ' ' + JSON.stringify(f.path));
+    else rows.push(displayFile(f));
+  }
+  if (lookup.length) rows.push('Lookup only (no lines delivered). #index line-count path', lookup.join('\n'));
+  return rows;
+}
+
+// Section selection applies only to this role's immutable display. An
+// accounts-only read must never suppress source on a later expansion.
+function assignmentReader(packet, history) {
+  const sections = {
+    brief: () => brief(packet),
+    source: () => sourceRows([...packet.files, ...packet.excerpts]),
+    accounts: () => accounts(packet),
+    checklist: () => inventory(packet),
+  };
+  const rendered = new Map();
+  let delivered = false;
+  return function read(section = undefined) {
+    requireValue(section === undefined || typeof section === 'string', 'Expected a section name');
+    const index = /^source:(0|[1-9]\d*)$/.exec(section);
+    if (index) {
+      const file = packet.files[Number(index[1])];
+      requireValue(file, 'File index outside packet');
+      const text = displayFile(file) + '\n';
+      history.remember(file);
+      return text;
+    }
+    const text = section === undefined ? Object.keys(sections).map(readSection).join('') : readSection(section);
+    // Formatting a later section can fail. Cached text alone is not delivery.
+    if (!delivered && (section === undefined || section === 'source')) {
+      for (const row of [...packet.files, ...packet.excerpts]) history.remember(row);
+      delivered = true;
+    }
+    return text;
+  };
+
+  function readSection(key) {
+    requireValue(Object.hasOwn(sections, key), 'Expected brief, source, source:INDEX, accounts or checklist');
+    if (!rendered.has(key)) {
+      const rows = sections[key]();
+      rendered.set(key, rows.length ? rows.join('\n') + '\n' : '');
+    }
+    return rendered.get(key);
+  }
+}
+
+// The validator has already checked every selected range. Report omissions
+// without interpreting a calculation, filling a child slot or issuing credit.
+export function unselected(lines, count, facts) {
+  const missing = (key, assigned) => {
+    // Keep ranges compressed, including when many facts cover the same span.
+    const picked = facts.flatMap(f => f[key] ?? []).sort((a, b) => a[0] - b[0]);
+    const rest = [];
+    let pos = 0;
+    for (const [first, last] of assigned) {
+      let next = first;
+      while (pos < picked.length && picked[pos][0] <= last) {
+        const [start, end] = picked[pos++];
+        if (start > next) rest.push([next, start - 1]);
+        next = Math.max(next, end + 1);
+      }
+      if (next <= last) rest.push([next, last]);
+    }
+    return rest;
+  };
+  const rest = missing('lines', lines);
+  const slots = missing('slots', [[0, count - 1]]);
+  return rest.length || slots.length ? { lines: rest, slots } : undefined;
 }
 
 // Accept raw callback/IPC results as well as the compact host response.
@@ -137,12 +227,15 @@ export function createReviewer(request, lookup = undefined, validate = lookup?.v
     }
     return text;
   }
+  async function validateDraft(draft) {
+    requireValue(draft?.requestId === requestId, 'Draft belongs to a different request');
+    const result = await validate(draft);
+    if (result?.ok === false) throw new Error(result.error);
+    requireValue(result === true || (result?.ok && result.requestId === requestId), 'Expected validation result');
+    return true;
+  }
   return {
-    read() {
-      const text = display(packet);
-      for (const row of [...packet.files, ...packet.excerpts]) history.remember(row);
-      return text;
-    },
+    read: assignmentReader(packet, history),
     source,
     async expand(paths) {
       requireValue(Array.isArray(paths) && paths.length && paths.every(p => typeof p === 'string'),
@@ -164,12 +257,12 @@ export function createReviewer(request, lookup = undefined, validate = lookup?.v
       const queries = targetQueries(packet);
       return queries.length ? source(queries) : '(no additional indexed targets)\n';
     },
-    async validate(draft) {
-      requireValue(draft?.requestId === requestId, 'Draft belongs to a different request');
-      const result = await validate(draft);
-      if (result?.ok === false) throw new Error(result.error);
-      requireValue(result === true || (result?.ok && result.requestId === requestId), 'Expected validation result');
-      return true;
+    validate: validateDraft,
+    async inspect(draft) {
+      const copy = structuredClone(draft);
+      await validateDraft(copy);
+      const remaining = copy.facts && unselected(packet.lines, packet.checklist.count, copy.facts);
+      return remaining ? { ok: true, requestId, remaining } : { ok: true, requestId };
     },
   };
 }

@@ -9,7 +9,7 @@ import { boundaries } from './boundaries.mjs';
 import { comparison, followups, questions, pendingQuestions } from './followups.mjs';
 import { mergeRanges } from './selection.mjs';
 
-export async function review(snapshot, collectDependencies = true) {
+export async function review(snapshot, collectDependencies = true, nestedSeeds = true) {
   const { files, task, settings, excluded = [] } = snapshot;
   const edges = boundaries(files);
   const plan = planScope(files, settings, edges);
@@ -49,7 +49,7 @@ export async function review(snapshot, collectDependencies = true) {
   const credited = new Map(), activeFindings = new Set();
   const decisions = [], parked = [], reopened = [];
   const limits = gaps.concat(excluded.map(e => e.path + ': ' + e.reason));
-  const leads = followups(queue, parked, revoke);
+  const leads = followups(queue, parked, revoke, nestedSeeds);
   const user = clarifications();
 
   // Findings and credits may outlive their original assignment. Invalidate
@@ -116,16 +116,18 @@ export async function review(snapshot, collectDependencies = true) {
     if (comparing) {
       for (const { path } of [...current.slices.read, ...current.slices.check]) paths.add(path);
     }
+    const mixed = lead?.batch?.some(q => q.paths.length !== current.paths.length);
     const packet = {
       phase, task, settings, focus, question, files: [...paths].map(p => index.get(p)),
       ...user.context(current, phase),
       ...(retired.has(focus) ? { retirementCandidate: true } : {}),
       excerpts,
       ...(lead ? { assigned: current.paths, cases: (lead.batch ?? [lead]).map(q => q.question) } : {}),
+      ...(mixed ? { casePaths: lead.batch.map(q => q.paths) } : {}),
     };
     if (comparing) {
       return {
-        ...packet, instructions: [assessment, manual && reconcile, lead && answerGuide,
+        ...packet, instructions: [assessment, manual && reconcile, lead && answerGuide(mixed),
           current.reconsider.length && 'Reassess changed premises against each new answer before restoring credit.',
         ].filter(Boolean).join('\n'),
         ...targets(current.units),
@@ -145,7 +147,7 @@ export async function review(snapshot, collectDependencies = true) {
     const guidance = manual ? identify : canSupplement(current) ? supplement : '';
     const connections = current.units.filter(u => u.kind === 'interaction').map(u => [u.start, u.target]);
     return {
-      ...packet, instructions: [brief, perspective, guidance, lead && caseGuide].filter(Boolean).join('\n'),
+      ...packet, instructions: [brief, perspective, guidance, lead && caseGuide(mixed)].filter(Boolean).join('\n'),
       excerpts: mergeRanges([...excerpts, ...current.slices[phase]])
         .filter(e => !paths.has(e.path)).map(e => ({
           ...e, text: sourceLines.get(e.path).slice(e.start - 1, e.end).join(''),

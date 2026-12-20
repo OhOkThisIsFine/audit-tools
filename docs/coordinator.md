@@ -102,7 +102,7 @@ one and includes previously outstanding work.
 | `{"op":"source","requestId":"ID","queries":[{"paths":"orders"}]}` | Private `files` containing [matching paths and directory groups](#private-source-lookup). |
 | `{"op":"source","requestId":"ID","queries":[{"paths":"orders"},{"symbol":"total"}]}` | Private `paths` with matching names and `files` with the requested source. |
 | `{"op":"source","requestId":"ID","queries":[{"symbol":"total"},{"callers":"total"}]}` | Private `files` with [source matches](#private-source-lookup). A list of exact path strings returns whole files. |
-| `{"op":"validate","value":{"requestId":"ID","text":"..."}}` | Optional draft check for the active manual reservation. Success returns only `ok` and `requestId`. |
+| `{"op":"validate","value":{"requestId":"ID","text":"..."}}` | Check the active reviewer's draft. Success returns `ok` and `requestId`, plus `remaining` for a partial assessment. |
 | `{"op":"submit","value":{"requestId":"ID","text":"..."}}` | Record a reply or [host envelope](#delivery-and-overhead). Return `submission` with the outcome, then refill. |
 | `{"op":"answer","value":{"requestId":"ID","answer":"..."}}` | Record operator clarification and refill. |
 | `{"op":"retry"}` | Reopen parked work once pending work is settled, then refill. |
@@ -119,6 +119,13 @@ records a call nor grants credit. Include usage for all turns in the final
 attempt. Report actual failures and submit host receipts even if the attempt
 failed. A recorded attempt returns `ok:true` even when `submission.outcome`
 is `failed`. Its ID is retired. Any retry requires a fresh context.
+
+Before submission, check any `remaining.lines` and `remaining.slots` against
+the two calculations. Each list gives inclusive ranges in this assignment.
+They identify omissions even when selected facts overlap. Correct an oversight
+only if the evidence justifies it. Leave unsupported items for fresh review.
+This preview concerns line and slot selections only. Questions can remain
+open even when every slot is selected.
 
 For new journals a routine accepted manual submission returns four counts
 in `progress`. Retire `submission.requestId` and add the newly returned
@@ -205,11 +212,26 @@ journal private and avoids a full replay per draft.
 
 | Method | Result |
 |---|---|
-| `reviewer.read()` | The assignment with original line numbers, expanded checklist slots, use sites or numbered accounts. |
+| `reviewer.read()` | The complete assignment with original line numbers, explicit checklist slots, use sites or numbered accounts. |
+| `reviewer.read(section)` | One section of that same assignment or one indexed file's delivered spans. |
 | `await reviewer.targets()` | Candidate target definitions in one private reader lookup. Inspect aliases and expand surrounding code as needed. |
 | `await reviewer.source(queries)` | A numbered lookup, including complete rereads and expanded filename results. |
 | `await reviewer.expand(paths)` | Fetch whole files and print only lines missing from earlier returns on this instance. Use `source(paths)` if earlier output was clipped or needs rereading. |
 | `await reviewer.validate(draft)` | Check the current draft with its original ID. Returns true or throws diagnostics. Submission is separate. |
+| `await reviewer.inspect(draft)` | Validate once and return the same omission preview as the manual `validate` command. |
+
+The complete display concatenates `brief`, `source`, `accounts` and
+`checklist` in order. A host can deliver these separately and revisit
+only the part the reviewer needs. Read every section. Reader packets
+have no accounts. In an assessment, `expression@7` or `function@7`
+puts the source line in the heading. The last two numbers in each row
+are the inclusive column range. The first number is always the slot.
+
+Use `source:2` to reread the spans already supplied for file 2. The
+lookup-only list gives file numbers, total line counts and paths with
+no delivered lines. Use private lookup to inspect them. A section read
+remembers only source returned by that call. If the host clips output,
+reread the affected section or request the source explicitly.
 
 For a Node worker, import `createReviewer` from
 `audit-tools/src/coordinator/reviewer.mjs` and call `createReviewer(request)`.
@@ -227,6 +249,8 @@ draft check reopens the journal. Prefer the persistent tool for repeated calls.
 
 ```sh
 audit-tools coordinate read packet.json
+audit-tools coordinate read packet.json --section accounts
+audit-tools coordinate read packet.json --section source:2
 audit-tools coordinate read packet.json --state review-dir --targets
 audit-tools coordinate read packet.json --state review-dir --find total
 audit-tools coordinate read packet.json --state review-dir --validate draft.json
@@ -391,6 +415,8 @@ paths. Each selector accepts optional nonnegative `context` lines on either
 side. Results are `{path,start,end,text}` in original coordinates, with
 original line endings. Overlapping or adjacent hits in one batch appear
 once. A bad range or inaccessible path rejects the entire batch.
+For out-of-bounds ranges the diagnostic lists the affected paths, their
+line counts and the requested ranges together.
 
 `symbol` returns indexed function bodies by name. `callers` returns candidate
 call expressions by name. `enclosing` returns the innermost indexed body
@@ -506,10 +532,11 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-New journals use version 12. Existing version 11 journals keep their
-original packet digests and full progress responses, including on later
-assignments. The numbered display works on those saved packets. Automatic
-anchors, citation matches and shorter refills require a new journal.
+New journals use version 13. Version 11 and 12 journals retain their
+original scheduling and packet digests, including outstanding assignments.
+Version 11 also retains full progress responses and lacks automatic anchors
+and citation matches. The section display and draft preview work on all
+three versions. Grouping follow-ups with nested file sets requires version 13.
 Never change a journal version by hand. Combined
 lookups can record whole files and ranges together. Follow-up grouping
 affects the dispatch order and request IDs. Packet hashes include
@@ -698,7 +725,7 @@ For example, either a reader or an assessor can raise this lead.
 
 These cases share one investigation. Each reader receives the same neutral
 `cases` list and returns `caseParagraphs` in that order. Give the zero-based
-index of a distinct calculation citing every assigned path for each case,
+index of a distinct calculation citing every path assigned to that case,
 or `null` for a case without a paragraph. To explain uncertainty, supply
 the index of an `Open:` paragraph. The case then remains open without
 creating a new question. This also applies to single-case follow-ups.
@@ -736,6 +763,16 @@ what the prose establishes. The coordinator cannot infer omitted cases.
   from those with a reused calculation. Opposite roles never share their
   reused evidence. Retries and returns from prerequisites stay individual
   and require two fresh readings.
+- On the first attempt, cases reusing distinct paragraphs from the same
+  account can also share an investigation when one file set contains the
+  others. The same decision, waiting parents and ordered premises must
+  match, with no grouping hints or conflicts. The coordinator uses the
+  smallest containing maximal set, breaking ties by first appearance.
+  This never combines unrelated file sets into a new larger scope.
+  In such a batch, `assigned` lists all files in the investigation.
+  `casePaths[i]` lists exactly the paths required for `cases[i]`.
+  Both readers still need evidence for that case on each of those paths.
+  A retry uses the original case's file set.
 - For an assessor packet with `batch`, use separate facts with `"answers":0`, `"answers":1`
   and so on, each with its own impact on that question's premises.
   A reader or assessor can set `forQuestion` on a child lead to limit it to
@@ -748,7 +785,8 @@ what the prose establishes. The coordinator cannot infer omitted cases.
 Only assessors see `premises`, answers to prerequisite questions in
 `children`, and any changed claims in `reconsider`. Keep readers blind.
 An answer needs shared evidence with a source term on each nonblank
-`assigned` path. For a single question, mark one decisive fact with
+path in `casePaths[i]` when present, otherwise in `assigned`.
+For a single question, mark one decisive fact with
 `"answers":true`. Explain the consequence for the original reasoning in
 each answer's conclusion.
 

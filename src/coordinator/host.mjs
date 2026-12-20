@@ -40,8 +40,8 @@ export function exchange(session, jobs, command) {
       requestId = (isEnvelope(value) ? value.reply : value)?.requestId;
       requireValue(session.outstanding().some(r => r.requestId === requestId), 'Unknown reservation');
       if (op === 'validate') {
-        session.validate(value);
-        return { ok: true, requestId };
+        const remaining = session.inspect(value);
+        return remaining ? { ok: true, requestId, remaining } : { ok: true, requestId };
       }
       submission = session.submitResult(value);
     } else if (op === 'answer') {

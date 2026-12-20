@@ -15,9 +15,9 @@ Reply {requestId,facts:[{read,check,conclusion,lines?,slots?,finding?,resolves?}
 Use every unassigned paragraph in a fact or lead. Route unassigned Open: observations to leads. Add resolves:[raised indexes] to a fact only for identical origins of one case decided on every raisedPaths file. Use separate evidence pairs for distinct cases. Others stay open automatically.
 Investigate material uncertainties only. Split different inputs, exits or outcomes into separate standalone questions in cases, even on the same files. Cite relevant paragraph indexes. Reuse only for a single case fully established by one unpaired paragraph. Give that case its own lead with reuse:true and only that role's index. Give related leads with identical paths the same group label. Omit unsupported work for reassignment.`;
 
-export const answerGuide = `Pair assigned paragraphs only with their counterpart in caseParagraphs. Withhold an answer if either is null or Open:, the calculations cover different cases or a prerequisite remains open. For a single case set answers:true. For a batch give each settled case a separate fact with answers set to its zero-based batch index instead. Both accounts need shared citations and source terms on every assigned path. Compare with that case's premises and child decisions. Explain its effect once. Set impact:"holds" if all premises stand, or impact:{reopen:[zero-based premise indexes]} for those that change. On a batch lead set forQuestion to the affected index if only one answer depends on it.`;
+export const answerGuide = mixed => `Pair assigned paragraphs only with their counterpart in caseParagraphs. Withhold an answer if either is null or Open:, the calculations cover different cases or a prerequisite remains open. For a single case set answers:true. For a batch give each settled case a separate fact with answers set to its zero-based batch index instead. Both accounts need shared citations and source terms on every ${mixed ? 'path in casePaths[i] for case i' : 'assigned path'}. Compare with that case's premises and child decisions. Explain its effect once. Set impact:"holds" if all premises stand, or impact:{reopen:[zero-based premise indexes]} for those that change. On a batch lead set forQuestion to the affected index if only one answer depends on it.`;
 
-export const caseGuide = `Include caseParagraphs in your reply. For each entry in cases, in order, give its distinct zero-based paragraph index or null if absent. For example [0,null] addresses only the first of two cases. Cite every assigned file in each calculation. Index an Open: paragraph to explain why a case remains undecided. On a batch lead set forQuestion to the affected case index if only one depends on it.`;
+export const caseGuide = mixed => `Include caseParagraphs in your reply. For each entry in cases, in order, give its distinct zero-based paragraph index or null if absent. For example [0,null] addresses only the first of two cases. ${mixed ? 'The assigned list covers the batch. For case i, cite every file in casePaths[i].' : 'Cite every assigned file in each calculation.'} Index an Open: paragraph to explain why a case remains undecided. On a batch lead set forQuestion to the affected case index if only one depends on it.`;
 
 export function requireValue(condition, message) {
   if (!condition) throw new Error(message);
@@ -169,9 +169,10 @@ export function validateCaseParagraphs(indexes, job, parts, sourceLines) {
     const part = parts[index];
     if (part.open) continue;
     const cited = intersection(part, part);
-    requireValue(job.paths.every(p => cited.has(p)),
+    const paths = job.lead.batch?.[i].paths ?? job.paths;
+    requireValue(paths.every(p => cited.has(p)),
       'Paragraph ' + index + ' must establish case ' + i + ' on every assigned path or use null');
-    grounded(part, cited, sourceLines, new Set(job.paths), 'Reader paragraph ' + index + ' — ');
+    grounded(part, cited, sourceLines, new Set(paths), 'Reader paragraph ' + index + ' — ');
   }
 }
 
@@ -222,7 +223,10 @@ export function links(reply, job, sourceLines) {
     onlyFields(fact, ['read', 'check', 'lines', 'slots', 'conclusion', 'answers', 'impact', 'finding', 'resolves']);
     const { lines = [], slots = [], conclusion, answers: target, finding, impact, resolves = [] } = fact;
     const selection = new Set();
-    const required = new Set(target !== undefined ? job.paths : []);
+    const lead = job.lead?.batch
+      ? Number.isSafeInteger(target) && job.lead.batch[target]
+      : target === true && job.lead;
+    const required = new Set(target !== undefined ? lead?.paths ?? job.paths : []);
     requireValue(nonempty(conclusion) && Array.isArray(lines) && Array.isArray(slots), 'Invalid fact');
     const left = passage(fact, 'read'), right = passage(fact, 'check');
     requireValue(!left.open && !right.open, 'An open observation cannot supply evidence');
@@ -299,14 +303,11 @@ export function links(reply, job, sourceLines) {
       entry.finding = { claim: finding, evidence };
     }
     if (target !== undefined) {
-      const lead = job.lead?.batch
-        ? Number.isSafeInteger(target) && job.lead.batch[target]
-        : target === true && job.lead;
       requireValue(lead, 'Expected true for one question or a question index for a batch');
       const index = target === true ? 0 : target;
       requireValue(caseIndex.get(left) === index,
         'Answer needs both readers’ evidence for case ' + index);
-      requireValue(job.paths.every(p => common.has(p)),
+      requireValue(lead.paths.every(p => common.has(p)),
         'A lead answer needs shared citations for each assigned path');
       requireValue(!answers.has(lead), 'Give one decisive answer per question');
       if (impact !== 'holds') {

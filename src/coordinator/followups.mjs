@@ -121,19 +121,58 @@ export function comparison(lead) {
 // Keys live for one decision, before any work can be reserved. Existing
 // groups start with a path array. A conflict (null) or a seed inside a
 // suggested group keeps that case separate from the rest of the group.
-function investigationKey(lead, parents) {
+function investigationKey(lead, parents, paths = lead.paths) {
   if (lead.together === null) return lead;
   if (lead.together !== undefined) return lead.seed ? lead : lead.together;
   const waiting = lead.parents.map(parent => parents.indexOf(parent)).sort((a, b) => a - b);
-  return JSON.stringify([lead.seed?.role ?? 'fresh', lead.paths, waiting, lead.premises.map(p => p.index)]);
+  return JSON.stringify([lead.seed?.role ?? 'fresh', paths, waiting, lead.premises.map(p => p.index)]);
 }
 
-export function followups(queue, parked, revoke) {
+// Only an automatic seed can borrow a larger first investigation. Resolve
+// exact groups first, so a subset cannot bridge two incomparable scopes.
+function investigations(pending, parents, nestedSeeds) {
+  const exact = new Map(), peers = new Map(), order = new Map();
+  for (const lead of pending) {
+    if (lead.answerFact !== undefined) continue;
+    const key = investigationKey(lead, parents);
+    if (!exact.has(key)) {
+      const group = { paths: lead.paths, items: [] };
+      exact.set(key, group);
+      if (nestedSeeds && lead.seed && lead.together === undefined) {
+        const context = investigationKey(lead, parents, []);
+        if (!peers.has(context)) peers.set(context, []);
+        peers.get(context).push(group);
+      }
+    }
+    order.set(lead, exact.get(key));
+  }
+
+  const hosts = new Map();
+  const contains = (a, b) => a.paths.length > b.paths.length && b.paths.every(path => a.paths.includes(path));
+  for (const groups of peers.values()) {
+    const maximal = groups.filter(g => !groups.some(other => contains(other, g)))
+      .sort((a, b) => a.paths.length - b.paths.length);
+    for (const group of groups) {
+      const host = maximal.find(candidate => contains(candidate, group));
+      if (host) hosts.set(group, host);
+    }
+  }
+  // Preserve the original case and queue order even if the host came last.
+  const batches = new Set();
+  for (const [lead, group] of order) {
+    const batch = hosts.get(group) ?? group;
+    batch.items.push(lead);
+    batches.add(batch);
+  }
+  return batches;
+}
+
+export function followups(queue, parked, revoke, nestedSeeds) {
   const leads = [];
 
-  function schedule(items, destination, original = undefined) {
+  function schedule(items, destination, original = undefined, paths = items[0].paths) {
     const lead = items.length === 1 ? items[0] : {
-      ...items[0], batch: items, question: items.map((q, i) => i + '. ' + q.question).join('\n'),
+      ...items[0], paths, batch: items, question: items.map((q, i) => i + '. ' + q.question).join('\n'),
     };
     const next = job(lead.focus, [], lead.paths, lead.last, lead);
     for (const item of items) {
@@ -163,7 +202,6 @@ export function followups(queue, parked, revoke) {
   function apply(work, decision, result, { pending, repeats }) {
     const { requestId, focus } = decision;
     const parents = members(work.lead);
-    const groups = new Map();
     for (const { prior, origin } of repeats) prior.origins.push(origin);
     for (const lead of pending) {
       Object.assign(lead, { focus, initial: requestId, last: requestId, children: [], answer: '' });
@@ -172,13 +210,11 @@ export function followups(queue, parked, revoke) {
       if (lead.answerFact !== undefined) {
         const { conclusion } = result.support[lead.answerFact].fact;
         Object.assign(lead, { answer: requestId, conclusion, impact: 'holds' });
-        continue;
       }
-      const key = investigationKey(lead, parents);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(lead);
     }
-    for (const items of groups.values()) schedule(items, queue, work);
+    for (const { items, paths } of investigations(pending, parents, nestedSeeds)) {
+      schedule(items, queue, work, paths);
+    }
 
     for (const lead of parents) {
       lead.last = requestId;
