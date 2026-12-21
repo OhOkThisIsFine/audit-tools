@@ -66,6 +66,28 @@ test('grouped readers see both complete tests, keep lookups private and inspect 
   assert.throws(() => s.validate(account(check)), /outside delivered/);
 });
 
+test('a clarification seen by a grouped assessor stays private across every member', async () => {
+  const s = await openSession(null, input);
+  for (const p of s.claim(2).requests) {
+    s.source(p.requestId, [implementation]);
+    s.submit(account(p));
+  }
+  const { requestId } = s.next();
+  s.submit({ requestId, ask: 'What policy applies?' });
+  s.answer({ requestId, answer: 'Private P.' });
+  const draft = decision(s.next());
+  draft.tests[1].rows[0][2] = 'Input 1 => policy P applies.';
+  draft.tests[1].rows[0][3] = [1];
+  s.submit(draft);
+  for (const p of s.claim(4).requests.filter(p => p.focus === paths[1])) {
+    s.source(p.requestId, [implementation]);
+    s.submit({ requestId: p.requestId, text: 'Calling `step` => result two. [test/second.js:2] [utils/step.js:1]' });
+  }
+  const [a] = s.claim(3).requests;
+  assert.equal(a.focus, paths[1]);
+  assert.ok(!a.previous);
+});
+
 test('every grouped reply must match the ordered test files exactly once', async () => {
   const s = await openSession(null, input);
   const [p] = s.claim(1).requests;

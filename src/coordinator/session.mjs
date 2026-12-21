@@ -19,7 +19,7 @@ import { compileDraft, previewTests, testPacket } from './test-groups.mjs';
 import { readerGaps } from './reader-gaps.mjs';
 export { sourceFor } from './lookup.mjs';
 
-const version = 16;
+const version = 17;
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -87,7 +87,7 @@ export async function openSession(dir, input = undefined) {
   } else {
     const stored = read(file('snapshot'));
     frozen = stored.frozen;
-    requireValue([11, 12, 13, 14, 15, version].includes(frozen?.version),
+    requireValue([11, 12, 13, 14, 15, 16, version].includes(frozen?.version),
       'Unsupported journal version. Replay with the original coordinator or start a new review.');
     requireValue(stored.hash === hash(frozen), 'Changed snapshot');
     validateCases([frozen.item]);
@@ -97,7 +97,7 @@ export async function openSession(dir, input = undefined) {
   // exact investigation groups, including work not yet reserved.
   const combineSource = frozen.version >= 14;
   const state = await review({ ...frozen.item, settings: frozen.settings }, fresh,
-    frozen.version >= 13, combineSource, frozen.version >= 15, frozen.version >= 16);
+    frozen.version >= 13, combineSource, frozen.version >= 15, frozen.version >= 16, frozen.version >= 17);
   const dependencies = dependencyIndex(() => fresh ? state.dependencies : readDependencies(dir, frozen.dependencyDigest));
   if (fresh) frozen.dependencyDigest = hash(state.dependencies);
   if (dir && input !== undefined) {

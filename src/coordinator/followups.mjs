@@ -333,5 +333,6 @@ export function followups(queue, parked, revoke, nestedSeeds, files) {
     }));
   }
 
-  return { apply, progress, report };
+  const provisional = id => leads.some(q => q.initial === id && !q.answer);
+  return { apply, progress, report, provisional };
 }

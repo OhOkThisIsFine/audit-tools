@@ -10,8 +10,9 @@ import { caseScope, comparison, followups, questions, pendingQuestions } from '.
 import { mergeRanges } from './selection.mjs';
 import { previewSelections } from './preview.mjs';
 import { testGroups } from './test-groups.mjs';
+import { repeatGuide, settledEvidence } from './settled.mjs';
 
-export async function review(snapshot, collectDependencies = true, nestedSeeds = true, combineSource = true, overlapSeeds = true, groupTests = false) {
+export async function review(snapshot, collectDependencies = true, nestedSeeds = true, combineSource = true, overlapSeeds = true, groupTests = false, compareSettled = false) {
   const { files, task, settings, excluded = [] } = snapshot;
   const edges = boundaries(files);
   const plan = planScope(files, settings, edges);
@@ -60,6 +61,15 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
   const limits = gaps.concat(excluded.map(e => e.path + ': ' + e.reason));
   const leads = followups(queue, parked, revoke, nestedSeeds, overlapSeeds ? index : undefined);
   const user = clarifications();
+  const history = compareSettled ? settledEvidence(sourceLines, (id, fact) =>
+    !leads.provisional(id) && !reopened.some(r => r.decision === id && r.facts.includes(fact.index)) &&
+    fact.ids.every(unit => credited.get(unit) === id)) : undefined;
+
+  // Clarifications are local to one assignment. Never carry a conclusion
+  // across that boundary, even when all cited source lines are identical.
+  function priorEvidence(work) {
+    if (history && !user.context(groups.get(work)?.[0] ?? work, 'assess').clarifications) return history;
+  }
 
   // Findings and credits may outlive their original assignment. Invalidate
   // only the original decision, never a fresh review of the same unit.
@@ -138,12 +148,14 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
       ...scope,
     };
     if (comparing) {
+      const previous = priorEvidence(current)?.previous(current);
       return {
-        ...packet, instructions: [assessment, manual && reconcile, lead && answerGuide(mixed),
+        ...packet, instructions: [assessment, previous && repeatGuide, manual && reconcile, lead && answerGuide(mixed),
           current.alongside && 'Assess the full focus file separately. Select lines and slots only with non-case paragraphs. Use forSource:true on independent leads about the focus file. Other leads are prerequisites. Link source paragraphs explicitly if a prerequisite affects their credit.',
           current.reconsider.length && 'Reassess changed premises against each new answer before restoring credit.',
         ].filter(Boolean).join('\n'),
         ...targets(current.units),
+        ...(previous ? { previous } : {}),
         ...(lead ? { ...comparison(lead), caseParagraphs: current.caseParagraphs } : {}),
         ...(current.reconsider.length ? { reconsider: current.reconsider } : {}),
         ...(current.raised.length ? { raised: current.raised.map(q => q.question),
@@ -223,7 +235,9 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
       };
     }
     const structure = current.units.find(u => u.kind === 'structure');
+    const settled = priorEvidence(current);
     const fields = phase === 'assess' ? ['facts'] : ['text'];
+    if (phase === 'assess' && settled) fields.push('repeats');
     if (phase !== 'assess') {
       if (current.lead) fields.push('caseParagraphs');
       if (structure) fields.push('structure');
@@ -265,10 +279,12 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
           }
         }
         current.raised.push(...proposed);
+        if (readings.read.length && readings.check.length) settled?.seal(current);
       };
     }
 
-    const result = links(reply, current, sourceLines);
+    const repeats = reply.repeats === undefined ? [] : settled.account(current, reply.repeats);
+    const result = links(reply, current, sourceLines, repeats);
     const raised = pendingQuestions(current, proposed, result);
     if (structure && result.credited.has(structure.id)) {
       const issue = structureIssue(current);
@@ -283,10 +299,12 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
       for (const entry of result.support) if (entry.finding) activeFindings.add(entry.finding);
       const decision = { requestId, focus, question: current.question, parent: current.parent,
         sources: current.receipts, facts: reply.facts,
+        ...(repeats.length ? { repeats } : {}),
         ...(Object.keys(current.structures).length ? { structures: current.structures } : {}) };
       decisions.push(decision);
       const firstNew = queue.length;
       leads.apply(current, decision, result, raised);
+      settled?.remember(current, decision, result.support);
       const rest = current.units.filter(u => !result.credited.has(u.id));
       if (rest.length) route(current, rest, requestId);
       if (untouched.size && !retired.has(focus)) pairSources(queue.slice(firstNew), requestId, busy);
