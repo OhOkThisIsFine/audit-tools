@@ -102,7 +102,7 @@ one and includes previously outstanding work.
 | `{"op":"source","requestId":"ID","queries":[{"paths":"orders"}]}` | Private `files` containing [matching paths and directory groups](#private-source-lookup). |
 | `{"op":"source","requestId":"ID","queries":[{"paths":"orders"},{"symbol":"total"}]}` | Private `paths` with matching names and `files` with the requested source. |
 | `{"op":"source","requestId":"ID","queries":[{"symbol":"total"},{"callers":"total"}]}` | Private `files` with [source matches](#private-source-lookup). A list of exact path strings returns whole files. |
-| `{"op":"validate","value":{"requestId":"ID","text":"..."}}` | Check the active reviewer's draft. Success returns `ok` and `requestId`, plus `remaining` for a partial assessment. |
+| `{"op":"validate","value":{"requestId":"ID","text":"..."}}` | Check the active reviewer's draft. Success returns `ok` and `requestId`, plus `remaining` for detected omissions. |
 | `{"op":"submit","value":{"requestId":"ID","text":"..."}}` | Record a reply or [host envelope](#delivery-and-overhead). Return `submission` with the outcome, then refill. |
 | `{"op":"answer","value":{"requestId":"ID","answer":"..."}}` | Record operator clarification and refill. |
 | `{"op":"retry"}` | Reopen parked work once pending work is settled, then refill. |
@@ -120,7 +120,22 @@ attempt. Report actual failures and submit host receipts even if the attempt
 failed. A recorded attempt returns `ok:true` even when `submission.outcome`
 is `failed`. Its ID is retired. Any retry requires a fresh context.
 
-Before submission, check any `remaining.lines` and `remaining.slots` against
+During a follow-up, distinguish assigned cases and outstanding coverage
+from background evidence. Keep supporting reasoning in the relevant
+case paragraph. Check all contrary evidence. Escalate material
+uncertainty, including new issues that could change the result. Avoid
+turning a demonstrated outcome into another question. An `alongside`
+assignment also requires the complete first reading of its focus file.
+
+For readers, `remaining.lines` gives uncited ranges and `remaining.functions`
+lists assigned bodies lacking a continuous citation within one paragraph.
+`remaining.interactions` gives pairs of use line and target path still
+missing a joint citation. Only this reader's own paragraphs count. In
+an `alongside` assignment, case paragraphs cannot also earn source credit.
+Check each omission against the source before changing the draft. A citation
+cannot establish correctness on its own. An unresolved issue stays open.
+
+For assessors, check any `remaining.lines` and `remaining.slots` against
 the two calculations. Each list gives inclusive ranges in this assignment.
 They identify omissions even when selected facts overlap. Correct an oversight
 only if the evidence justifies it. Leave unsupported items for fresh review.
@@ -539,13 +554,15 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-New journals use version 15. Versions 11 through 14 retain their
+New journals use version 16. Versions 11 through 15 retain their
 original scheduling and packet digests, including outstanding assignments.
 Version 11 also retains full progress responses and lacks automatic anchors
 and citation matches. The section display and draft preview work on all
-five versions. Nested file sets require version 13 or later, and scheduling
+six versions. Nested file sets require version 13 or later, and scheduling
 questions alongside first source reviews requires version 14 or later.
-Pairing partially overlapping follow-ups requires version 15.
+Pairing partially overlapping follow-ups requires version 15 or later.
+Grouped test assignments and automatic function spans for the reader
+preview require version 16. Older journals can still accept compact rows.
 Never change a journal version by hand. Combined
 lookups can record whole files and ranges together. Follow-up grouping
 affects the dispatch order and request IDs. Packet hashes include
@@ -646,6 +663,59 @@ For example, `render` receives an empty list => no heading is emitted.
 [page.txt:2] [template.txt:8-10]. The host checks the two readers share
 cited evidence on each side. A missing interaction stays open and receives
 both files in a subsequent assignment.
+
+### Compact evidence rows
+
+Each reader can write a list of rows in place of `text`. Write a concrete
+calculation followed by one or more citations. A citation gives the index
+in the request's shared file list or an exact path, the first line and an
+optional inclusive last line. Use a path for a private lookup. A single
+unresolved `Open:` paragraph may omit citations.
+
+```json
+{"requestId":"ID","rows":[["Empty `items` => no rows emitted.",[0,2,5],["lib/list.js",7]]]}
+```
+
+An assessor can use rows in place of `facts`. Supply the two paragraph
+indexes and conclusion, followed by line and slot selections. Use sorted
+disjoint indexes or inclusive pairs in each list. Use an empty list to
+skip one selection. The final field may be a finding string or an object
+with the same `finding`, `answers`, `impact` or `resolves` fields as a fact.
+Keep `leads` and any other assignment fields outside the rows.
+
+```json
+{"requestId":"ID","rows":[[0,1,"Empty `items` => no rows emitted.",[2,[4,5]],[0,[3,6]]]],"leads":[]}
+```
+
+The host expands paths and adjacent selections and checks the resulting
+reply against the same evidence and credit rules. Every selected child
+slot must be explicit. An unsupported selection still fails validation.
+
+### Related test assignments
+
+When `tests` is present, keep the whole request in one fresh context for
+that role. Send the other reader a separate request in a fresh context.
+Only the assessor sees both accounts. The host displays the source once
+per role. Inspect each test's setup, behavior, assertions, other effects
+and contrary evidence separately. File indexes are shared. Lines,
+paragraphs, checklist slots, questions and findings belong to each test.
+
+Return `{requestId,tests:[{focus,rows},...]}` in request order with each
+exact focus path. Include `leads` on every assessment member. The original
+`text` and `facts` forms also work per member. Put usage on the outer
+reply only. Send a request for clarification as a separate top-level
+reply instead of test results. The host validates the whole submission
+before recording it. `remaining.tests` lists only members with omissions.
+`calls[].tests` maps each accepted group to individual decision or account
+IDs. Pending file counts still include each member. A retry for missing
+coverage or a new question keeps its own evidence obligations.
+
+The scheduler groups active parsed files in test directories or with
+`.test` or `.spec` suffixes when they all reference one common non-test
+file. It uses the original inventory order for ties. The group budget
+of 1,765 items matches the observed upper quartile across 365 test files.
+Larger tests keep their own assignments. Grouping does not combine
+partially completed files, manual inventories or follow-up jobs.
 
 ### Assessment
 
@@ -920,8 +990,9 @@ observed fresh processes. A fresh process cannot attest to model history.
 Missing receipts stay unknown. Submit actual worker failures so they remain
 in the record. A rejected manual edit without a receipt is not a dispatch.
 
-`responseBytes.readers` measures UTF-8 text from completed readings.
-`assessments` measures the compact JSON facts arrays. `selections` is the
+`responseBytes.readers` measures UTF-8 text or compact JSON row arrays from
+completed readings. `assessments` measures the compact JSON fact or row
+arrays. For grouped tests these figures sum the member payloads. `selections` is the
 portion attributable to paragraph indexes and line and slot fields. These
 are transport diagnostics. Use provider `usage` for token comparisons.
 

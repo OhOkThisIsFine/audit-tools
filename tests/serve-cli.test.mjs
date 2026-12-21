@@ -54,7 +54,7 @@ test('serve groups private path results without granting access to unseen lines'
   rejected(denied, requestId);
   assert.match(denied.error, /outside delivered source/);
   assert.deepEqual(source, { ok: true, files: [{ path, text: files[1].text }] });
-  assert.deepEqual(accepted, { ok: true, requestId });
+  assert.deepEqual(accepted, { ok: true, requestId, remaining: { lines: [[1, 1]] } });
 });
 
 test('serve separates grouped names from delivered source in a single private response', t => {
@@ -80,7 +80,7 @@ test('serve separates grouped names from delivered source in a single private re
     ok: true, paths: [['supporting/', ['a.js', 'units.js']]],
     files: [{ ...line, text: 'export const units = "miles";' }],
   });
-  assert.deepEqual(accepted, { ok: true, requestId: left.requestId });
+  assert.deepEqual(accepted, { ok: true, requestId: left.requestId, remaining: { lines: [[1, 1]] } });
   rejected(other, right.requestId);
 });
 
@@ -109,7 +109,7 @@ test('serve resumes without redispatch, isolates lookups and accepts corrected r
   assert.deepEqual(source, { ok: true, files: [{ ...query.queries[0], text: 'export const units = "miles";' }] });
   rejected(invalid, requestId);
   assert.match(invalid.error, /outside delivered source/);
-  assert.deepEqual(valid, { ok: true, requestId });
+  assert.deepEqual(valid, { ok: true, requestId, remaining: { lines: [[1, 1]] } });
   assert.deepEqual(unchanged, { ok: true, progress: start.progress });
 
   const [again, accepted, recovered, denied, corrected, stale, status, last] = serve(slots, [

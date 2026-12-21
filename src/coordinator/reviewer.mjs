@@ -7,6 +7,8 @@ import { mergeRanges } from './selection.mjs';
 import { reviewGuide, reviewerView } from './view.mjs';
 import { physicalSource } from './windows.mjs';
 import { unselected } from './preview.mjs';
+import { readerGaps } from './reader-gaps.mjs';
+import { compileDraft, previewTests } from './test-groups.mjs';
 export { unselected };
 
 function numbered(lines, first, last) {
@@ -45,13 +47,24 @@ function slots(checklist, compact) {
 }
 
 function brief(packet) {
-  const { files, excerpts, read, check, checklist, remaining, connections, anchors, pairs,
+  const { files, excerpts, read, check, checklist, remaining, connections, anchors, pairs, tests,
     instructions, guide: _guide, catalog, ...other } = packet;
   const rows = [instructions, reviewGuide(packet, true), JSON.stringify(other)];
+  // Distinguish the outstanding work from the larger source display.
+  // Assigning every visible behavior again can recreate settled questions.
+  if (!packet.alongside && (packet.cases || remaining)) {
+    const scope = [packet.cases && 'listed cases', remaining && 'remaining coverage'].filter(Boolean).join(' and ');
+    rows.unshift('Assignment: ' + scope + '. Inspect all relevant context and contrary evidence. ' +
+      (packet.cases && !read ? 'Keep each case and its supporting reasoning in its own paragraph. ' : '') +
+      'Use literal => outside backticks. Escalate material uncertainty. Do not turn a demonstrated outcome into another question.');
+  }
   if (read) rows.push('Inspect all sections: brief, source, accounts, checklist. Revisit a delivered file with source:INDEX.');
   if (catalog) {
     rows.push('Directories (' + catalog.count + ' files)');
     for (const [prefix, n] of catalog.directories) rows.push(n + ' ' + JSON.stringify(prefix));
+  }
+  if (tests) {
+    for (const { read, check, checklist, pairs, ...member } of tests) rows.push('Test ' + JSON.stringify(member));
   }
   if (connections) {
     const targets = new Map(anchors);
@@ -72,6 +85,14 @@ function accounts({ read, check, pairs }) {
   if (pairs) rows.push('Shared lines only (read → check)');
   for (const [left, right] of pairs ?? []) rows.push(left + ' → ' + right);
   return rows;
+}
+
+function perTest(packet, render) {
+  if (!packet.tests) return render(packet);
+  return packet.tests.flatMap(part => {
+    const lines = render(part);
+    return lines.length ? ['Test ' + JSON.stringify(part.focus), ...lines] : [];
+  });
 }
 
 function inventory({ checklist, remaining }) {
@@ -101,8 +122,8 @@ function assignmentReader(packet, history) {
   const sections = {
     brief: () => brief(packet),
     source: () => sourceRows([...packet.files, ...packet.excerpts]),
-    accounts: () => accounts(packet),
-    checklist: () => inventory(packet),
+    accounts: () => perTest(packet, accounts),
+    checklist: () => perTest(packet, inventory),
   };
   const rendered = new Map();
   let delivered = false;
@@ -149,6 +170,13 @@ export function formatSource(result) {
 
 function targetQueries(packet) {
   const queries = [];
+  if (packet.tests) {
+    const unique = new Map();
+    for (const test of packet.tests) {
+      for (const q of targetQueries({ ...test, files: packet.files })) unique.set(JSON.stringify(q), q);
+    }
+    return [...unique.values()];
+  }
   const delivered = new Set(packet.files.map(f => f.path));
   for (const [index, definitions] of packet.anchors ?? []) {
     const path = packet.connections[index][1];
@@ -242,12 +270,17 @@ export function createReviewer(request, lookup = undefined, validate = lookup?.v
       const result = await validateDraft(copy, true);
       // A custom validator may only acknowledge the draft, or return a
       // preview for stale selections. Keep the packet's omissions authoritative.
-      const remaining = copy.facts && unselected(packet.lines, packet.checklist.count, copy.facts);
-      if (!remaining) return { ok: true, requestId };
-      const preview = result.remaining;
-      if (Array.isArray(preview?.candidates) && isDeepStrictEqual(preview.lines, remaining.lines) &&
-        isDeepStrictEqual(preview.slots, remaining.slots)) remaining.candidates = preview.candidates;
-      return { ok: true, requestId, remaining };
+      const canonical = compileDraft(packet, copy);
+      const remaining = previewTests(packet, canonical, (member, reply) => {
+        if (!reply.facts) return readerGaps(member, reply);
+        const gaps = unselected(member.lines, member.checklist.count, reply.facts);
+        if (!gaps) return;
+        const preview = packet.tests ? result.remaining?.tests?.find(t => t.focus === member.focus) : result.remaining;
+        if (Array.isArray(preview?.candidates) && isDeepStrictEqual(preview.lines, gaps.lines) &&
+          isDeepStrictEqual(preview.slots, gaps.slots)) gaps.candidates = preview.candidates;
+        return gaps;
+      });
+      return remaining ? { ok: true, requestId, remaining } : { ok: true, requestId };
     },
   };
 }

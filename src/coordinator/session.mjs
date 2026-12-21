@@ -14,9 +14,12 @@ import { reviewGuide, reviewerView } from './view.mjs';
 import { connectionAnchors } from './anchors.mjs';
 import { citationPairs } from './pairing.mjs';
 import { createReviewer } from './reviewer.mjs';
+import { compileGuide } from './compile.mjs';
+import { compileDraft, previewTests, testPacket } from './test-groups.mjs';
+import { readerGaps } from './reader-gaps.mjs';
 export { sourceFor } from './lookup.mjs';
 
-const version = 15;
+const version = 16;
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -84,7 +87,7 @@ export async function openSession(dir, input = undefined) {
   } else {
     const stored = read(file('snapshot'));
     frozen = stored.frozen;
-    requireValue([11, 12, 13, 14, version].includes(frozen?.version),
+    requireValue([11, 12, 13, 14, 15, version].includes(frozen?.version),
       'Unsupported journal version. Replay with the original coordinator or start a new review.');
     requireValue(stored.hash === hash(frozen), 'Changed snapshot');
     validateCases([frozen.item]);
@@ -94,7 +97,7 @@ export async function openSession(dir, input = undefined) {
   // exact investigation groups, including work not yet reserved.
   const combineSource = frozen.version >= 14;
   const state = await review({ ...frozen.item, settings: frozen.settings }, fresh,
-    frozen.version >= 13, combineSource, frozen.version >= 15);
+    frozen.version >= 13, combineSource, frozen.version >= 15, frozen.version >= 16);
   const dependencies = dependencyIndex(() => fresh ? state.dependencies : readDependencies(dir, frozen.dependencyDigest));
   if (fresh) frozen.dependencyDigest = hash(state.dependencies);
   if (dir && input !== undefined) {
@@ -136,7 +139,15 @@ export async function openSession(dir, input = undefined) {
   refresh();
 
   function packet(slot) {
+    const group = state.groups.get(slot.work);
+    if (group) {
+      const members = group.map(work => state.request(work, slot.phase));
+      const view = testPacket(slot.requestId, members, dependencies);
+      view.instructions += '\n' + compileGuide(slot.phase);
+      return structuredClone(view);
+    }
     const raw = { requestId: slot.requestId, ...state.request(slot.work, slot.phase) };
+    if (frozen.version >= 16) raw.instructions += '\n' + compileGuide(slot.phase);
     // Keep the exact dispatch bytes for existing journals, including live
     // reservations. Never try another projection on a digest mismatch.
     return structuredClone(frozen.version === 11 ? reviewerView(raw) : guidedView(raw, dependencies));
@@ -207,8 +218,25 @@ export async function openSession(dir, input = undefined) {
 
   // Review prepares changes without applying them. A draft can exercise the
   // exact same evidence checks while the original context is still alive.
-  function prepare(slot, reply, paths, ranges) {
-    return state.prepare(slot.work, slot.phase, reply, slot.phase === 'assess' ? [] : paths, ranges);
+  function parts(slot, reply) {
+    const group = state.groups.get(slot.work);
+    if (!group || !reply.tests) return [{ work: slot.work, reply }];
+    return group.map((work, index) => {
+      const { focus, ...part } = reply.tests[index];
+      return { work, reply: { ...part, requestId: hash([slot.requestId, index, focus]) } };
+    });
+  }
+
+  function prepare(slot, entries, paths, ranges, request) {
+    const extra = slot.phase === 'assess' ? [] : request?.tests
+      ? [...new Set([...paths, ...request.files.map(f => f.path)])] : paths;
+    // A clarification or need round can carry private ranges into a new ID.
+    // Credit exactly those displayed spans on every member of this role.
+    const spans = request?.tests && request.excerpts.length
+      ? [...ranges, ...request.excerpts.map(({ path, start, end }) => ({ path, start, end }))] : ranges;
+    // Stage every member before journaling or applying any one of them.
+    const actions = entries.map(({ work, reply }) => state.prepare(work, slot.phase, reply, extra, spans));
+    return busy => { for (const action of actions) action(busy); };
   }
 
   function manualEvidence(id) {
@@ -221,10 +249,14 @@ export async function openSession(dir, input = undefined) {
       (lookup || reservations.get(id).channel === 'manual'), 'Expected a draft for this reservation');
     const { paths = [], ranges = [] } = lookup ?? manualEvidence(id) ?? {};
     validateUsage(reply.usage);
-    const copy = structuredClone(reply);
-    prepare(slot, copy, paths, ranges);
+    const request = (reply.rows !== undefined || state.groups.has(slot.work) ||
+      (preview && slot.phase !== 'assess')) ? packet(slot) : undefined;
+    const copy = compileDraft(request ?? {}, structuredClone(reply));
+    const entries = parts(slot, copy);
+    prepare(slot, entries, paths, ranges, request);
     if (!preview) return true;
-    const remaining = state.inspect(slot.work, copy);
+    const remaining = previewTests(request, copy, (part, draft, index) => slot.phase === 'assess'
+      ? state.inspect(entries[index].work, draft) : readerGaps(part, draft));
     return remaining ? { ok: true, requestId: id, remaining } : { ok: true, requestId: id };
   }
 
@@ -261,12 +293,15 @@ export async function openSession(dir, input = undefined) {
     requireValue(Array.isArray(selected) && selected.every(r => allowed(r?.path) &&
       Number.isSafeInteger(r.start) && Number.isSafeInteger(r.end) &&
       r.start >= 1 && r.start <= r.end && r.end <= lengths.get(r.path)), 'Invalid lookup ranges');
-    const apply = failed ? () => state.defer(slot.work) : prepare(slot, reply, extra, selected);
+    const canonical = compileDraft(request, reply);
+    const entries = parts(slot, canonical);
+    const apply = failed ? () => state.defer(slot.work) : prepare(slot, entries, extra, selected, request);
     // Reservation files disappear as replies arrive. Replay must still know
     // which source packets were already issued when these questions arose.
     const candidates = new Set();
-    if (combineSource && assessing && reply.facts && !failed) {
-      for (const lead of [...slot.work.raised, ...reply.leads]) {
+    for (const { work, reply: part } of entries) {
+      if (!combineSource || !assessing || !part.facts || failed) continue;
+      for (const lead of [...work.raised, ...part.leads]) {
         for (const path of lead.paths ?? []) candidates.add(path);
       }
     }
@@ -280,13 +315,22 @@ export async function openSession(dir, input = undefined) {
     apply(new Set(busy.map(id => ready.get(id).work)));
     refresh(slot);
     // Measure the wire cost of selection fields, never infer billed tokens.
-    if (request.phase === 'assess' && reply.facts) {
-      responseBytes.assessments += bytes(reply.facts);
-      for (const fact of reply.facts) {
-        const { read, check, slots, lines, ...analysis } = fact;
-        responseBytes.selections += bytes(fact) - bytes(analysis);
-      }
-    } else if (reply.text) responseBytes.readers += Buffer.byteLength(reply.text);
+    for (const part of reply.tests ?? [reply]) {
+      if (part.rows) {
+        if (assessing) {
+          responseBytes.assessments += bytes(part.rows);
+          for (const row of part.rows) {
+            responseBytes.selections += bytes(row) - bytes([row[2], ...row.slice(5)]);
+          }
+        } else responseBytes.readers += bytes(part.rows);
+      } else if (assessing && part.facts) {
+        responseBytes.assessments += bytes(part.facts);
+        for (const fact of part.facts) {
+          const { read, check, slots, lines, ...analysis } = fact;
+          responseBytes.selections += bytes(fact) - bytes(analysis);
+        }
+      } else if (part.text) responseBytes.readers += Buffer.byteLength(part.text);
+    }
     if (receipt) contexts.add(receipt.contextId);
     const excerpts = request.excerpts.map(({ path, start, end }) => ({ path, start, end }));
     const paths = [...new Set([...indexed, ...extra, ...selected.map(r => r.path)])];
@@ -303,6 +347,8 @@ export async function openSession(dir, input = undefined) {
     const ranges = [...spans, ...full, ...excerpts.filter(e => !expanded.has(e.path))];
     calls.push({
       requestId: request.requestId, phase: request.phase, focus: request.focus,
+      ...(canonical.tests ? { tests: entries.map(({ work, reply: part }) =>
+        ({ focus: work.focus, requestId: part.requestId })) } : {}),
       paths, usage: reply.usage, excerpts,
       dispatch: { ...dispatch, ranges: selected.length ? mergeRanges([...ranges, ...selected]) : ranges,
         outcome: failed ? 'failed' : 'accepted' },
