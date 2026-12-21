@@ -1,6 +1,6 @@
 {
   "name": "audit-tools",
-  "version": "0.70.0",
+  "version": "0.71.0",
   "type": "module",
   "description": "Compare audit methods on frozen repositories with blind adjudication, paired results and usage accounting.",
   "license": "ISC",

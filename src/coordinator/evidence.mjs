@@ -99,7 +99,7 @@ function intersection(a, b) {
 
 // A check on evidence form and grounding, never a claim to decide truth.
 // Ignore arrows inside code spans. Open observations can still become leads.
-function calculation(text) {
+export function calculation(text) {
   const parts = text.replace(/`[^`\r\n]+`/g, ' term ').split(/=>|→/);
   return parts.length > 1 && parts.every(part => part.trim());
 }
@@ -139,7 +139,7 @@ function grounded(paragraph, common, sourceLines, required, prefix = '') {
 
 // A narrow deterministic contradiction test. Compare only identical cases
 // with explicit scalar results. The assessor judges all freer explanations.
-function literalOutcome(prose) {
+export function literalOutcome(prose) {
   const match = /^(.+?)\s*(?:=>|→)\s*(-?\d+(?:\.\d+)?|true|false|null|"[^"\n]*")\s*\.?\s*$/u.exec(prose.trim());
   if (!match) return;
   const value = match[2];
@@ -160,6 +160,21 @@ function checkCalculation(fact, left, right, common, sourceLines, required) {
       'Conflicting observed results. Open a deciding question.');
     results.set(outcome.input, outcome.value);
   }
+}
+
+// Only retain lines both independent accounts actually established. A
+// bookkeeping fact or a quotation grounded on just one file is insufficient.
+export function demonstratedLines({ fact, ids }, readings, sourceLines) {
+  if (!ids.length && !fact.finding && fact.answers === undefined && !fact.resolves?.length) return;
+  const left = readings.read[fact.read], right = readings.check[fact.check];
+  const common = intersection(left, right);
+  try {
+    checkCalculation(fact, left, right, common, sourceLines, new Set(common.keys()));
+  } catch (error) {
+    if (error.constructor !== Error) throw error;
+    return;
+  }
+  return common;
 }
 
 // Only for an already validated draft. A failed additional check removes
@@ -235,7 +250,7 @@ function checkItems(label, items, inspect) {
   requireValue(!problems.length, problems.join('\n'));
 }
 
-export function links(reply, job, sourceLines) {
+export function links(reply, job, sourceLines, repeats = []) {
   const readings = job.readings;
   requireValue(Array.isArray(reply.facts) && Array.isArray(reply.leads), 'Expected facts and leads');
   // A one-sided calculation belongs to its still-open case. Don't force a
@@ -386,6 +401,11 @@ export function links(reply, job, sourceLines) {
       assigned.add(paragraph);
     }
   });
+  for (const repeat of repeats) {
+    const role = repeat.read === undefined ? 'check' : 'read';
+    requireValue(!used[role].has(repeat[role]), 'Repeat must identify an unused extra paragraph');
+    passage(repeat, role);
+  }
   const missing = [];
   for (const role of ['read', 'check']) {
     for (const i of readings[role].keys()) {

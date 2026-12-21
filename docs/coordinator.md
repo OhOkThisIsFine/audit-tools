@@ -554,15 +554,16 @@ in ambiguous headers. These are hints. Columns in parser labels count UTF-16
 code units. The status field `syntax` records the selected grammar, diagnostics
 and whether independent inventory is required (`manual`). Inspect `missing`
 to see what remains unchecked. A failed parse keeps recovered candidates.
-New journals use version 16. Versions 11 through 15 retain their
+New journals use version 17. Versions 11 through 16 retain their
 original scheduling and packet digests, including outstanding assignments.
 Version 11 also retains full progress responses and lacks automatic anchors
 and citation matches. The section display and draft preview work on all
-six versions. Nested file sets require version 13 or later, and scheduling
+seven versions. Nested file sets require version 13 or later, and scheduling
 questions alongside first source reviews requires version 14 or later.
 Pairing partially overlapping follow-ups requires version 15 or later.
 Grouped test assignments and automatic function spans for the reader
-preview require version 16. Older journals can still accept compact rows.
+preview require version 16 or later. Earlier proof for repeated observations
+requires version 17. Older journals can still accept compact rows.
 Never change a journal version by hand. Combined
 lookups can record whole files and ranges together. Follow-up grouping
 affects the dispatch order and request IDs. Packet hashes include
@@ -783,6 +784,50 @@ differ, ask a deciding question in `leads` and leave disputed work open.
 A lead can reference either or both paragraph indexes to identify affected
 facts. Without indexes the coordinator includes all facts from that
 decision within the question's scope.
+
+### Repeated observations
+
+An extra paragraph in a follow-up can repeat behavior already established
+by two independent readers and an assessor. Before opening another question,
+compare the paragraph to `previous` when present. Only the assessor gets
+these suggestions. Each match names an extra `read` or `check` paragraph
+and lists pairs of fact index and conclusion from one settled decision.
+The list is fixed when both readings arrive.
+
+For example, suppose `previous[0]` names `check` paragraph 2 and its
+fact 3 demonstrates why a price assertion misses a change in tie order.
+After checking the complete observation and the source, the assessor
+can include this field alongside `facts` (or `rows`) and `leads`.
+
+```json
+{
+  "repeats": [
+    {
+      "match": 0,
+      "facts": [3],
+      "reason": "The same two equal-price items in the same order => returning the second still passes the price assertion."
+    }
+  ]
+}
+```
+
+Use this only when the same inputs, behavior and consequences account
+for the **entire** paragraph. The assessor decides that equivalence.
+Overlapping citations can also describe different inputs or effects.
+Keep new or conflicting observations in the ordinary facts and leads.
+The selected pairs must jointly cover every cited line. Across files,
+one earlier paragraph must span the observation with independent
+corroboration for all those lines in its cross-file pairs. Unrelated
+facts cannot be joined to infer a new interaction.
+
+The coordinator excludes provisional or withdrawn proof, private
+clarifications, assigned case paragraphs and `Open:` observations.
+It checks prior evidence again on submission. A paragraph already
+used by a fact or lead cannot be marked as repeated. Each accepted
+link in `decisions[].repeats` records the paragraph, earlier decision ID,
+fact indexes and reasoning. It grants no credit, answers no case,
+creates no finding and cannot itself supply evidence. An unanswered
+case or uncovered unit still needs review.
 
 ### Answering and revisiting questions
 
