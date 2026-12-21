@@ -9,8 +9,9 @@ import { boundaries } from './boundaries.mjs';
 import { caseScope, comparison, followups, questions, pendingQuestions } from './followups.mjs';
 import { mergeRanges } from './selection.mjs';
 import { previewSelections } from './preview.mjs';
+import { testGroups } from './test-groups.mjs';
 
-export async function review(snapshot, collectDependencies = true, nestedSeeds = true, combineSource = true, overlapSeeds = true) {
+export async function review(snapshot, collectDependencies = true, nestedSeeds = true, combineSource = true, overlapSeeds = true, groupTests = false) {
   const { files, task, settings, excluded = [] } = snapshot;
   const edges = boundaries(files);
   const plan = planScope(files, settings, edges);
@@ -53,6 +54,7 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
     const info = syntaxByPath.get(focus);
     return combineSource && !retired.has(focus) && counts.get(focus) && info.grammar && !info.manual;
   }));
+  const groups = groupTests ? testGroups(untouched) : new WeakMap();
   const credited = new Map(), activeFindings = new Set();
   const decisions = [], parked = [], reopened = [];
   const limits = gaps.concat(excluded.map(e => e.path + ': ' + e.reason));
@@ -105,6 +107,8 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
   // Each reader has private inputs. Only their assessor joins the two accounts.
   function* ready() {
     for (const work of queue) {
+      const group = groups.get(work);
+      if (group && group[0] !== work) continue;
       const { read, check } = work.readings;
       if (!read.length && !user.waiting(work, 'read')) yield { work, phase: 'read' };
       if (!check.length && !user.waiting(work, 'check')) yield { work, phase: 'check' };
@@ -157,6 +161,7 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
     const syntaxInfo = syntaxByPath.get(focus);
     const guidance = manual ? identify : canSupplement(current) ? supplement : '';
     const connections = current.units.filter(u => u.kind === 'interaction').map(u => [u.start, u.target]);
+    const functions = groupTests ? current.units.filter(u => u.kind === 'function').map(u => [u.start, u.end]) : [];
     return {
       ...packet, instructions: [brief, perspective, guidance,
         current.alongside && 'Review the entire focus file and its interactions first. Then address each assigned case in a separate paragraph. Use forSource:true on independent leads about the focus file. Other leads are prerequisites.',
@@ -168,6 +173,7 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
       ...(manual ? { structureRequired: true, grammar: syntaxInfo.grammar,
         diagnosticCount: syntaxInfo.diagnostics.length } : {}),
       ...(connections.length ? { connections } : {}),
+      ...(functions.length ? { functions } : {}),
       ...(consumers.get(focus).length ? { consumers: consumers.get(focus) } : {}),
       catalog,
       ...(current.parent && !current.alongside && current.units.length ? { remaining: targets(current.units) } : {}),
@@ -410,5 +416,5 @@ export async function review(snapshot, collectDependencies = true, nestedSeeds =
     queue.splice(queue.indexOf(work), 1);
     queue.push(work);
   }
-  return { ready, request, prepare, inspect, progress, report, retry, defer, user, dependencies };
+  return { ready, request, prepare, inspect, progress, report, retry, defer, user, dependencies, groups };
 }
