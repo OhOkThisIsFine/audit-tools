@@ -48,7 +48,7 @@ export function createLookup(files, dir = undefined, requestId = undefined,
     const full = new Set(whole);
     const spans = selectors.length ? selectSource(index, dependencies, selectors, full) : [];
     const ranges = spans.map(({ path, start, end }) => ({ path, start, end }));
-    const files = (paths ? [...full] : whole).map(path => ({ path, text: index.get(path) }));
+    const files = [...full].map(path => ({ path, text: index.get(path) }));
     const rows = [...files, ...spans];
     if (dir && rows.length) record(directory(dir, requestId), [...full, ...ranges]);
     for (const path of full) seen.add(path);
