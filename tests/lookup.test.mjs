@@ -26,6 +26,7 @@ test('lookups are isolated, exact, atomic and free of filesystem reads', () => {
   }
   assert.deepEqual(left.paths, []);
   assert.deepEqual(left(['empty', 'a/source']), [files[2], files[0]]);
+  assert.deepEqual(left(['empty', 'a/source', 'empty', 'a/source']), [files[2], files[0]]);
   left(['a/source'])[0].text = 'changed';
   assert.deepEqual(left(['a/source']), [files[0]]);
   assert.deepEqual(left.paths, ['empty', 'a/source']);
